@@ -1086,24 +1086,24 @@ L_8D94:
   $8D97: C9 FF     CMP #$FF              
   $8D99: F0 05     BEQ L_8DA0            
   $8D9B: CE 0F F2  DEC $F20F             
-  $8D9E: F0 03     BEQ L_8DA3            
+  $8D9E: F0 03     BEQ CHECK_GROUND_TARGET_HIT
 L_8DA0:
   $8DA0: 4C 8C 8E  JMP L_8E8C            
-L_8DA3:
-  $8DA3: AD 14 83  LDA $8314             
+CHECK_GROUND_TARGET_HIT:
+  $8DA3: AD 14 83  LDA NUM_TARGETS_MINUS1
   $8DA6: 85 3D     STA $3D               
 L_8DA8:
   $8DA8: A6 3D     LDX $3D               
-  $8DAA: BD C0 82  LDA $82C0,X           
+  $8DAA: BD C0 82  LDA TARGET_TYPE_FLAGS,X
   $8DAD: 4A        LSR A                 
   $8DAE: 4A        LSR A                 
   $8DAF: 4A        LSR A                 
   $8DB0: A8        TAY                   
   $8DB1: 38        SEC                   
-  $8DB2: BD 5A 81  LDA $815A,X           
-  $8DB5: F9 8D 83  SBC $838D,Y           
+  $8DB2: BD 5A 81  LDA TARGET_X_LO,X     
+  $8DB5: F9 8D 83  SBC TARGET_HITBOX_X,Y 
   $8DB8: 85 4E     STA $4E               
-  $8DBA: BD 86 81  LDA $8186,X           
+  $8DBA: BD 86 81  LDA TARGET_X_HI,X     
   $8DBD: E9 00     SBC #$00              
   $8DBF: CD 18 F2  CMP $F218             
   $8DC2: 90 09     BCC L_8DCD            
@@ -1113,10 +1113,10 @@ L_8DA8:
   $8DCB: B0 57     BCS L_8E24            
 L_8DCD:
   $8DCD: 18        CLC                   
-  $8DCE: BD 5A 81  LDA $815A,X           
-  $8DD1: 79 8D 83  ADC $838D,Y           
+  $8DCE: BD 5A 81  LDA TARGET_X_LO,X     
+  $8DD1: 79 8D 83  ADC TARGET_HITBOX_X,Y 
   $8DD4: 85 4E     STA $4E               
-  $8DD6: BD 86 81  LDA $8186,X           
+  $8DD6: BD 86 81  LDA TARGET_X_HI,X     
   $8DD9: 69 00     ADC #$00              
   $8DDB: CD 18 F2  CMP $F218             
   $8DDE: 90 44     BCC L_8E24            
@@ -1126,10 +1126,10 @@ L_8DCD:
   $8DE7: 90 3B     BCC L_8E24            
 L_8DE9:
   $8DE9: 38        SEC                   
-  $8DEA: BD B2 81  LDA $81B2,X           
-  $8DED: F9 95 83  SBC $8395,Y           
+  $8DEA: BD B2 81  LDA TARGET_Y_LO,X     
+  $8DED: F9 95 83  SBC TARGET_HITBOX_Y,Y 
   $8DF0: 85 4E     STA $4E               
-  $8DF2: BD DE 81  LDA $81DE,X           
+  $8DF2: BD DE 81  LDA TARGET_Y_HI,X     
   $8DF5: E9 00     SBC #$00              
   $8DF7: CD 1A F2  CMP $F21A             
   $8DFA: 90 09     BCC L_8E05            
@@ -1139,10 +1139,10 @@ L_8DE9:
   $8E03: B0 1F     BCS L_8E24            
 L_8E05:
   $8E05: 18        CLC                   
-  $8E06: BD B2 81  LDA $81B2,X           
-  $8E09: 79 95 83  ADC $8395,Y           
+  $8E06: BD B2 81  LDA TARGET_Y_LO,X     
+  $8E09: 79 95 83  ADC TARGET_HITBOX_Y,Y 
   $8E0C: 85 4E     STA $4E               
-  $8E0E: BD DE 81  LDA $81DE,X           
+  $8E0E: BD DE 81  LDA TARGET_Y_HI,X     
   $8E11: 69 00     ADC #$00              
   $8E13: CD 1A F2  CMP $F21A             
   $8E16: 90 0C     BCC L_8E24            
@@ -1157,7 +1157,7 @@ L_8E24:
   $8E28: 4C A8 8D  JMP L_8DA8            
 L_8E2B:
   $8E2B: AC 12 F2  LDY $F212             
-  $8E2E: BD C0 82  LDA $82C0,X           
+  $8E2E: BD C0 82  LDA TARGET_TYPE_FLAGS,X
   $8E31: 8E 3B 8E  STX D_8E3B            
   $8E34: 29 07     AND #$07              
   $8E36: AA        TAX                   
@@ -1184,11 +1184,11 @@ L_8E2B:
   $8E67: E8        INX                   
   $8E68: 20 95 8F  JSR L_8F95            
   $8E6B: A6 3D     LDX $3D               
-  $8E6D: BD 72 82  LDA $8272,X           
+  $8E6D: BD 72 82  LDA TARGET_STATUS,X   
   $8E70: 29 7F     AND #$7F              
-  $8E72: 9D 72 82  STA $8272,X           
+  $8E72: 9D 72 82  STA TARGET_STATUS,X   
   $8E75: 8D 68 8F  STA D_8F68            
-  $8E78: 20 67 8F  JSR L_8F67            
+  $8E78: 20 67 8F  JSR MARK_TILE_OBJECT_DESTROYED
   $8E7B: 4C 89 8E  JMP L_8E89            
 L_8E7E:
   $8E7E: A9 03     LDA #$03              
@@ -1265,7 +1265,7 @@ L_8F09:
   $8F12: 38        SEC                   
   $8F13: E9 04     SBC #$04              
   $8F15: AA        TAX                   
-  $8F16: 20 67 8F  JSR L_8F67            
+  $8F16: 20 67 8F  JSR MARK_TILE_OBJECT_DESTROYED
   $8F19: A9 01     LDA #$01              
   $8F1B: CD E5 83  CMP $83E5             
   $8F1E: 4C 42 8F  JMP L_8F42            
@@ -1308,7 +1308,7 @@ L_8F5D:
   $8F63: CA        DEX                   
   $8F64: 10 F7     BPL L_8F5D            
   $8F66: 60        RTS                   
-L_8F67:
+MARK_TILE_OBJECT_DESTROYED:
   $8F67: A9 00     LDA #$00              
   $8F69: 29 40     AND #$40               ; '@'
   $8F6B: D0 05     BNE L_8F72            
@@ -1317,13 +1317,13 @@ L_8F67:
 L_8F72:
   $8F72: EE 34 F1  INC $F134             
 L_8F75:
-  $8F75: BD 15 83  LDA $8315,X           
+  $8F75: BD 15 83  LDA TARGET_TILE_PTR_LO,X
   $8F78: 85 6F     STA $6F               
   $8F7A: 38        SEC                   
-  $8F7B: BD 3D 83  LDA $833D,X           
+  $8F7B: BD 3D 83  LDA TARGET_TILE_PTR_HI,X
   $8F7E: E9 04     SBC #$04              
   $8F80: 85 70     STA $70               
-  $8F82: BD 65 83  LDA $8365,X           
+  $8F82: BD 65 83  LDA TARGET_MASK_BIT_IDX,X
   $8F85: AA        TAX                   
   $8F86: BD 90 8F  LDA D_8F90,X          
   $8F89: A0 00     LDY #$00              
@@ -2085,7 +2085,7 @@ D_95AB:
   $95DB:  .byte $04, $82, $86, $81, $83, $80, $45, $42 ; |......EB|
   $95E3:  .byte $48, $04, $01, $07, $83, $80, $86, $42 ; |H......B|
   $95EB:  .byte $41, $45, $04, $80, $88, $83, $87, $86 ; |AE......|
-L_95F3:
+RENDER_WORLD_TILES_PASS:
   $95F3: A9 00     LDA #$00              
   $95F5: 85 AB     STA $AB               
   $95F7: 85 48     STA $48               
@@ -2132,13 +2132,13 @@ L_962D:
   $9645: 85 EB     STA $EB               
   $9647: B1 B4     LDA ($B4),Y           
   $9649: AA        TAX                   
-  $964A: BD 91 1A  LDA $1A91,X           
+  $964A: BD 91 1A  LDA TILE_P2_COUNT,X   
   $964D: F0 27     BEQ L_9676            
   $964F: 85 41     STA $41               
   $9651: 8D 22 A2  STA D_A222            
-  $9654: BD 01 1A  LDA $1A01,X           
+  $9654: BD 01 1A  LDA TILE_P2_PTR_LO,X  
   $9657: 85 30     STA $30               
-  $9659: BD 25 1A  LDA $1A25,X           
+  $9659: BD 25 1A  LDA TILE_P2_PTR_HI,X  
   $965C: 85 31     STA $31               
   $965E: A9 00     LDA #$00              
   $9660: 85 59     STA $59               
@@ -2151,13 +2151,13 @@ L_962D:
 L_9670:
   $9670: 20 A1 96  JSR L_96A1            
 L_9673:
-  $9673: 20 7D A0  JSR L_A07D            
+  $9673: 20 7D A0  JSR RENDER_TILE_PLACEMENTS
 L_9676:
   $9676: CE 2E 96  DEC D_962E            
   $9679: 10 B2     BPL L_962D            
   $967B: C6 56     DEC $56               
   $967D: 30 21     BMI L_96A0            
-  $967F: 4C F3 95  JMP L_95F3            
+  $967F: 4C F3 95  JMP RENDER_WORLD_TILES_PASS
 L_9682:
   $9682: BD 00 02  LDA $0200,X           
   $9685: 85 B8     STA $B8               
@@ -2348,7 +2348,7 @@ L_97E3:
   $97F6: 85 86     STA $86               
   $97F8: A9 FF     LDA #$FF              
   $97FA: 85 EB     STA $EB               
-  $97FC: 4C 7D A0  JMP L_A07D            
+  $97FC: 4C 7D A0  JMP RENDER_TILE_PLACEMENTS
 D_97FF:
   $97FF:  .byte $13, $14, $15, $16, $17                ; |.....|
 D_9804:
@@ -2371,11 +2371,11 @@ L_9806:
   $981F: A0 00     LDY #$00              
   $9821: F0 0E     BEQ L_9831            
   $9823: 18        CLC                   
-  $9824: BD 00 09  LDA S_LOADER_MAIN,X   
-  $9827: 79 00 09  ADC S_LOADER_MAIN,Y   
+  $9824: BD 00 09  LDA LOG2_TABLE,X      
+  $9827: 79 00 09  ADC LOG2_TABLE,Y      
   $982A: A8        TAY                   
   $982B: 90 04     BCC L_9831            
-  $982D: B9 00 0B  LDA $0B00,Y           
+  $982D: B9 00 0B  LDA EXP2_TABLE_HI,Y   
   $9830: 2C        .byte $2C              ; BIT-skip next instruction
 L_9831:
   $9831: A9 00     LDA #$00              
@@ -2399,11 +2399,11 @@ L_984E:
   $9852: A6 50     LDX $50               
   $9854: F0 0E     BEQ L_9864            
   $9856: 18        CLC                   
-  $9857: BD 00 09  LDA S_LOADER_MAIN,X   
-  $985A: 79 00 09  ADC S_LOADER_MAIN,Y   
+  $9857: BD 00 09  LDA LOG2_TABLE,X      
+  $985A: 79 00 09  ADC LOG2_TABLE,Y      
   $985D: A8        TAY                   
   $985E: 90 04     BCC L_9864            
-  $9860: B9 00 0B  LDA $0B00,Y           
+  $9860: B9 00 0B  LDA EXP2_TABLE_HI,Y   
   $9863: 2C        .byte $2C              ; BIT-skip next instruction
 L_9864:
   $9864: A9 00     LDA #$00              
@@ -2587,7 +2587,7 @@ L_997E:
   $99C3: 8D 5A 96  STA D_965A            
   $99C6: A9 1A     LDA #$1A              
   $99C8: 8D 5B 96  STA D_965B            
-  $99CB: 20 F3 95  JSR L_95F3            
+  $99CB: 20 F3 95  JSR RENDER_WORLD_TILES_PASS
   $99CE: A9 08     LDA #$08              
   $99D0: 85 56     STA $56               
   $99D2: A9 01     LDA #$01              
@@ -2604,7 +2604,7 @@ L_997E:
   $99EC: 8D 5A 96  STA D_965A            
   $99EF: A9 1A     LDA #$1A              
   $99F1: 8D 5B 96  STA D_965B            
-  $99F4: 20 F3 95  JSR L_95F3            
+  $99F4: 20 F3 95  JSR RENDER_WORLD_TILES_PASS
   $99F7: A9 FF     LDA #$FF              
   $99F9: 85 81     STA $81               
   $99FB: A5 9F     LDA $9F               
@@ -2794,13 +2794,13 @@ L_9B61:
   $9B67: A6 C8     LDX $C8               
   $9B69: 30 3D     BMI L_9BA8            
 L_9B6B:
-  $9B6B: B9 15 83  LDA $8315,Y           
+  $9B6B: B9 15 83  LDA TARGET_TILE_PTR_LO,Y
   $9B6E: DD 08 0E  CMP $0E08,X           
   $9B71: D0 32     BNE L_9BA5            
-  $9B73: B9 3D 83  LDA $833D,Y           
+  $9B73: B9 3D 83  LDA TARGET_TILE_PTR_HI,Y
   $9B76: DD 1C 0E  CMP $0E1C,X           
   $9B79: D0 2A     BNE L_9BA5            
-  $9B7B: B9 65 83  LDA $8365,Y           
+  $9B7B: B9 65 83  LDA TARGET_MASK_BIT_IDX,Y
   $9B7E: DD 30 0E  CMP $0E30,X           
   $9B81: D0 22     BNE L_9BA5            
   $9B83: BD 58 0E  LDA $0E58,X           
@@ -3453,7 +3453,7 @@ L_A069:
   $A076: 8D 66 A0  STA D_A066            
   $A079: 8D 67 A0  STA D_A067            
   $A07C: 60        RTS                   
-L_A07D:
+RENDER_TILE_PLACEMENTS:
   $A07D: A0 00     LDY #$00              
   $A07F: B1 30     LDA ($30),Y           
   $A081: 29 00     AND #$00              
@@ -3484,9 +3484,9 @@ L_A07D:
   $A0B0: 4A        LSR A                 
   $A0B1: 4A        LSR A                 
   $A0B2: AA        TAX                   
-  $A0B3: BD D9 1A  LDA $1AD9,X           
+  $A0B3: BD D9 1A  LDA DESTROYED_MODEL_LO,X
   $A0B6: 85 9B     STA $9B               
-  $A0B8: BD E8 1A  LDA $1AE8,X           
+  $A0B8: BD E8 1A  LDA DESTROYED_MODEL_HI,X
   $A0BB: 85 9C     STA $9C               
   $A0BD: A9 00     LDA #$00              
   $A0BF: 8D ED A1  STA D_A1ED            
@@ -3687,16 +3687,16 @@ L_A220:
   $A221: A9 00     LDA #$00              
   $A223: E5 41     SBC $41               
   $A225: 9D 30 0E  STA $0E30,X           
-  $A228: AC 14 83  LDY $8314             
+  $A228: AC 14 83  LDY NUM_TARGETS_MINUS1
 L_A22B:
   $A22B: BD 30 0E  LDA $0E30,X           
-  $A22E: D9 65 83  CMP $8365,Y           
+  $A22E: D9 65 83  CMP TARGET_MASK_BIT_IDX,Y
   $A231: D0 15     BNE L_A248            
   $A233: BD 08 0E  LDA $0E08,X           
-  $A236: D9 15 83  CMP $8315,Y           
+  $A236: D9 15 83  CMP TARGET_TILE_PTR_LO,Y
   $A239: D0 0D     BNE L_A248            
   $A23B: BD 1C 0E  LDA $0E1C,X           
-  $A23E: D9 3D 83  CMP $833D,Y           
+  $A23E: D9 3D 83  CMP TARGET_TILE_PTR_HI,Y
   $A241: 98        TYA                   
   $A242: 9D BC 0E  STA $0EBC,X           
   $A245: 4C 50 A2  JMP L_A250            
@@ -3725,7 +3725,7 @@ L_A272:
 L_A279:
   $A279: C6 41     DEC $41               
   $A27B: F0 03     BEQ L_A280            
-  $A27D: 4C 7D A0  JMP L_A07D            
+  $A27D: 4C 7D A0  JMP RENDER_TILE_PLACEMENTS
 L_A280:
   $A280: 60        RTS                   
 L_A281:
@@ -4032,11 +4032,11 @@ L_A4F0:
   $A4F2: A4 CF     LDY $CF               
   $A4F4: F0 0E     BEQ L_A504            
   $A4F6: 38        SEC                   
-  $A4F7: B9 00 09  LDA S_LOADER_MAIN,Y   
-  $A4FA: FD 00 09  SBC S_LOADER_MAIN,X   
+  $A4F7: B9 00 09  LDA LOG2_TABLE,Y      
+  $A4FA: FD 00 09  SBC LOG2_TABLE,X      
   $A4FD: F0 08     BEQ L_A507            
   $A4FF: A8        TAY                   
-  $A500: B9 00 0B  LDA $0B00,Y           
+  $A500: B9 00 0B  LDA EXP2_TABLE_HI,Y   
   $A503: 2C        .byte $2C              ; BIT-skip next instruction
 L_A504:
   $A504: A9 00     LDA #$00              
@@ -6356,7 +6356,7 @@ L_B758:
 L_B760:
   $B760: 84 FB     STY $FB               
   $B762: A4 6E     LDY $6E               
-  $B764: B9 C8 77  LDA $77C8,Y           
+  $B764: B9 C8 77  LDA THROTTLE_SPR_Y_TBL,Y
   $B767: 8D 83 88  STA D_8883            
   $B76A: 18        CLC                   
   $B76B: 98        TYA                   
@@ -7130,9 +7130,9 @@ L_BDA7:
 L_BDCF:
   $BDCF: BE F4 0D  LDX $0DF4,Y           
 L_BDD2:
-  $BDD2: BD C1 84  LDA $84C1,X           
+  $BDD2: BD C1 84  LDA TARGET_NAME_PTR_LO,X
   $BDD5: 85 D4     STA HUD_STR_PTR_LO    
-  $BDD7: BD D0 84  LDA $84D0,X           
+  $BDD7: BD D0 84  LDA TARGET_NAME_PTR_HI,X
   $BDDA: 85 D5     STA HUD_STR_PTR_HI    
   $BDDC: 4C FE BD  JMP L_BDFE            
 L_BDDF:
@@ -8408,7 +8408,7 @@ L_C76F:
   $C7A0: A9 23     LDA #$23               ; '#'
   $C7A2: 99 52 81  STA $8152,Y           
   $C7A5: AD 7B F1  LDA $F17B             
-  $C7A8: 99 E8 82  STA $82E8,Y           
+  $C7A8: 99 E8 82  STA TARGET_SCORE_LINK,Y
   $C7AB: AD 8B F0  LDA $F08B             
   $C7AE: 99 8A F0  STA $F08A,Y           
   $C7B1: 60        RTS                   
@@ -8498,7 +8498,7 @@ L_C816:
   $C865: D0 AF     BNE L_C816            
   $C867: A0 4F     LDY #$4F               ; 'O'
   $C869: AE FC 83  LDX $83FC             
-  $C86C: BD DF 84  LDA $84DF,X           
+  $C86C: BD DF 84  LDA TILE_WATER_CRASH_TBL,X
   $C86F: AA        TAX                   
   $C870: BD 2D F1  LDA $F12D,X           
   $C873: 8D F7 57  STA $57F7             
@@ -9328,7 +9328,7 @@ L_CEB2:
   $CEB2: 98        TYA                   
 L_CEB3:
   $CEB3: AA        TAX                   
-  $CEB4: DE E8 82  DEC $82E8,X           
+  $CEB4: DE E8 82  DEC TARGET_SCORE_LINK,X
   $CEB7: F0 16     BEQ L_CECF            
 L_CEB9:
   $CEB9: A9 07     LDA #$07              

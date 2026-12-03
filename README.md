@@ -24,12 +24,14 @@ Reverse-engineering project and Web port of MicroProse's 1987 Commodore 64 steal
 ├── docs/
 │   ├── FILE_INVENTORY.md     # Complete catalog of all 100 files, RLE format & memory map
 │   ├── 3D_MODELS.md          # Binary specification for za-zm aircraft & w0-w4 world 3D models
+│   ├── THEATER_FORMAT.md     # Binary specification for world tilemaps, placements & math tables
 │   └── MEMORY_MAP.md         # Verified runtime zero-page, RAM state & subroutine reference
 └── tools/
     ├── rle.py                # MicroProse RLE decompressor & stealth fighter boot unpacker
     ├── render_vic.py         # Pure-Python VIC-II graphics renderer (PNG exporter)
     ├── disasm6502.py         # C64-aware flow-based (recursive-descent) MOS 6502 disassembler
-    └── extract_3d.py         # 3D enemy aircraft (za-zm) & world objects (w0-w4) extractor
+    ├── extract_3d.py         # 3D enemy aircraft (za-zm) & world objects (w0-w4) extractor
+    └── extract_world.py      # Theater tilemaps, placement tables, tactical PNGs & math tables
 ```
 
 ## Quick Start (Reverse-Engineering Tools)
@@ -43,8 +45,11 @@ python3 tools/rle.py --all --unpack-boot --out build/unpacked
 # Render all 43 VIC-II screens, bitmaps, charsets, sprites & mini-maps to PNG
 python3 tools/render_vic.py --all --out build/images
 
-# Extract all 13 3D enemy aircraft models (LOD 0 & LOD 1) to JSON, OBJ & wireframe PNGs
+# Extract all 13 3D enemy aircraft models & 112 theater ground objects to JSON, OBJ & wireframe PNGs
 python3 tools/extract_3d.py --all --out build/models --render build/images/models
+
+# Extract all 5 theater tilemaps, target/runway placements, math tables & 512x512 tactical map PNGs
+python3 tools/extract_world.py --all --out build/world --render build/images/maps
 
 # Disassemble a game module (auto-loads disasm/symbols/<group>.json) or regenerate all 19 modules
 python3 tools/disasm6502.py --list-modules
@@ -68,6 +73,6 @@ See [docs/FILE_INVENTORY.md](docs/FILE_INVENTORY.md) for the complete file-by-fi
 - [x] Inspect `.d81` disk image and identify all 100 files in `data/extract/`
 - [x] Reverse-engineer MicroProse RLE compression and Side 1 / Side 2 load tables
 - [x] Build reusable tooling (`tools/`) for RLE unpacking, VIC-II bitmap/charset/sprite rendering, and C64-aware MOS 6502 disassembly
-- [ ] Decode theater map formats (`w0`–`w4`, `m0`–`m4`, `j0`–`j4`, `f0`–`f4`) and 3D geometry (`lh`, `za`–`zm`)
+- [x] Decode theater map formats (`w0`–`w4`, `m0`–`m4`, `j0`–`j4`, `f0`–`f4`), 3D geometry (`za`–`zm`, `w0`–`w4`), and math lookup tables (`lt`, `mt`, `ld`)
 - [ ] Disassemble and document flight physics, 3D renderer, stealth/radar model, and weapons/AI (`m`, `sb`, `i`, `n`, `mr`)
 - [ ] Implement Web port (Canvas/WebGL renderer, Web Audio, pre-flight/briefing/debriefing UI, flight simulator)

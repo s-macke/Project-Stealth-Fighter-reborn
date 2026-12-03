@@ -44,24 +44,27 @@ Loaded by `s` (`$0900`) via its load table at `$0C08` (`S_LOAD_TABLE`). The flig
 
 | Range | Module / Asset | Contents |
 |---|---|---|
-| `$0900–$0D60` | `s` | Side 2 loader (`S_LOADER_MAIN`, `S_LOAD_ENTRY` `$0BD3`, `S_LOAD_TABLE` `$0C08`, `S_MEMCPY_UNDER_IO` `$0D00`) |
-| `$1200–$2582` | `w0`–`w4` | Unpacked theater 3D world geometry & ground/airport/ship/landscape vertex/primitive tables (`WORLD_X_BASIS_LO` `$1AF7` .. `WORLD_V_SHIFT_SRC` `$1E20`, see `docs/3D_MODELS.md`) |
-| `$2583–$4000` | `m` | Main loop (`SIM_ENTRY` `$26B7`, `SIM_MAIN_LOOP` `$26FE`), 32-entry keyboard dispatch (`$26BE`/`$26DE`), enemy update (`$2B67`), fixed-point trig & multiply library (`$3897–$39CA`) |
-| `$4000–$4800` | `lt` | Flight/perspective lookup tables |
+| `$0200–$07FF` | `ld` *(relocated from `$6000`)* | 3D tile-grid scratch arrays (`X/Y/Z lo/hi`) + page-tail constant tables (cockpit lamp tables `$02CF`/`$03CF`, pixel masks, render-pass masks `$06EF–$06F7`) |
+| `$0900–$0BFF` | `lt` *(relocated from `$4000`)* | Overwrites `s` loader during `SIM_INIT` (`$4B58`): `LOG2_TABLE` (`$0900`), `EXP2_TABLE_LO` (`$0A00`), `EXP2_TABLE_HI` (`$0B00`) |
+| `$0900–$0D60` | `s` *(boot-time only)* | Side 2 loader (`S_LOAD_ENTRY` `$0BD3`, `S_LOAD_TABLE` `$0C08`, `S_MEMCPY_UNDER_IO` `$0D00`) |
+| `$1200–$2582` | `w0`–`w4` | Unpacked theater world: `WORLD_ALIVE_MASK` (`$1200–$15FF`), `WORLD_TILEMAP` (`$1600–$19FF`), tile two-pass placement pointers/counts (`$1A01–$1AD8`), `DESTROYED_MODEL_LO/HI` (`$1AD9–$1AF6`), 3D basis/models/placements (`$1AF7–$2582`, see `docs/THEATER_FORMAT.md` & `docs/3D_MODELS.md`) |
+| `$2583–$4000` | `m` | Main loop (`SIM_ENTRY` `$26B7`, `SIM_MAIN_LOOP` `$26FE`), 32-entry keyboard dispatch (`$26BE`/`$26DE`), enemy update (`$2B67`), runway landing check (`$33B5`), fixed-point trig & atan2 library (`$3897–$3BC5`) |
+| `$4000–$42FF` | `lt` *(initial load)* | Loaded here by `s`, copied to `$0900–$0BFF` by `SIM_INIT` (`$4B58`) before viewport bitmap takes `$4000–$5FFF` |
 | `$4800–$4FCD` | `i` | Flight simulator initializer (`SIM_INIT` `$4800`, `SIM_INSTALL_NMI_IRQ` `$4B3E`) |
 | `$5240–$5607` | `h3` | HUD bitmap glyph tables (`$5250`/`$528C`, used by `DRAW_HUD_GLYPH` `$C21A`) & lower-HUD row offset tables (`$53E8`/`$53F4`) |
-| `$5608–$595F` | `h2` | Additional HUD graphics/tables |
+| `$5608–$57FF` | `h2` | Additional HUD graphics/tables |
+| `$5800–$5FFF` | `f0`–`f4` | HUD/MFD font (`$5800–$5B7F`, 112 chars) + 36 × 2×2 multicolor MFD tactical map tiles (`$5B80–$5FFF`) |
 | `$5960–$5B5F` | `hd` | HUD/MFD status message strings (`STR_PITCH` `$5960` .. `STR_TARG` `$5AF8`) & `DECOY_COUNT` (`$5B4C`) |
-| `$6000–$67FF` | `ld` | Landing/HUD data |
+| `$6000–$65FF` | `ld` *(initial load)* | Loaded here by `s`, copied to `$0200–$07FF` by `SIM_INIT` (`$4B72`) |
 | `$6800–$6BFF` | `f6` | Fastloader stub (patched to `RTS` in DSD 1581 crack) |
 | `$7000–$725E` | `end` | Post-flight transition loader (`END_LOADER_MAIN` `$7000` — loaded over `$7000` when mission ends to launch `ng`) |
 | `$7040–$723F` | `zf`–`zm` | Pre-relocated 3D enemy aircraft model slot 2 (`AIRCRAFT_MODEL_SLOT2`) |
 | `$7240–$743F` | `za`–`ze` | Pre-relocated 3D enemy aircraft model slot 1 (`AIRCRAFT_MODEL_SLOT1`) |
-| `$7608–$77F7` | `mt` | Math lookup tables: `ABS_SIN_TABLE` (`$7688`, 256 B, `round(255*|sin|)`) & `TAN_TABLE` (`$7788`, 64 B) |
+| `$7608–$77F7` | `mt` | Math lookup tables: `ATAN_TABLE` (`$7608`, 128 B), `ABS_SIN_TABLE` (`$7688`, 256 B), `TAN_TABLE` (`$7788`, 64 B), `THROTTLE_SPR_Y_TBL` (`$77C8`, 30 B), `LOD_THRESHOLDS` (`$77E6`, 16 B) |
 | `$7800–$7A2F` | `m0`–`m4` | Theater MFD mini-map bitmap |
 | `$7A30–$7FFF` | `n` | Low-level 3D pixel/line/viewport/SFX primitives (`SWAP_VIEWPORT_BUFFER` `$7A3C`, `SFX_SILENCE_VOICE2` `$7C22`, `PLOT_PIXEL_3D` `$7C47`, `DRAW_LINE_OR_DOT` `$7C7C`, `DRAW_LINE_3D` `$7C9D`, `SET_DRAW_COLOR` `$7FD4`) |
-| `$8010–$8130` | `ai0`–`ai3` | Theater AI/threat parameters |
-| `$8131–$84FF` | `j0`–`j4` / live state | Camera, player aircraft, enemy active flags, input latches, weapon/flap/brake state (table below) |
+| `$8010–$8130` | `ai0`–`ai3` | Difficulty/AI parameters (Airman / Veteran / Ace / Top Gun) |
+| `$8131–$8502` | `j0`–`j4` | Initialized live theater state (978 B): camera/player/aircraft arrays, 40 destructible ground target sites (`$815A..$838C`), 8 hitbox classes (`$838D/$8395`), 12 runways/carriers (`$83A1..$83E4`), 15 target names (`$83FE–$84DE`), and `TILE_WATER_CRASH_TBL` (`$84DF–$8502`, see `docs/THEATER_FORMAT.md`) |
 | `$8503–$CF7D` | `sb` | Main Simulation Body (~19 KB): raster IRQ, horizon/sky renderer, 3D projection & primitive drawer, HUD sprite unpacker, cockpit indicator lamps, MFD, HUD text renderer |
 | `$CF3A–$CF8C` | Pilot & mission record | Persistent pilot record and mission parameters shared across Side 1, Side 2, and `ng` (Section 3) |
 | `$D040` / `$EE08` | `cp` | Cockpit VIC-II bitmap & color chunks (under I/O / KERNAL) |

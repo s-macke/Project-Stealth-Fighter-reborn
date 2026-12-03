@@ -448,7 +448,7 @@ KEY_TOGGLE_ENGINES:
   $29D0: 8D C8 C5  STA $C5C8             
   $29D3: 8D D2 C5  STA $C5D2             
   $29D6: 85 6E     STA $6E               
-  $29D8: AD C8 77  LDA $77C8             
+  $29D8: AD C8 77  LDA THROTTLE_SPR_Y_TBL
   $29DB: 8D 60 88  STA $8860             
   $29DE: 20 D0 C6  JSR $C6D0             
   $29E1: F0 26     BEQ L_2A09            
@@ -1779,11 +1779,12 @@ L_33A4:
   $33AE: AD 09 82  LDA PLAYER_Z_LO       
   $33B1: C9 06     CMP #$06              
   $33B3: D0 EC     BNE L_33A1            
+CHECK_RUNWAY_LANDING:
   $33B5: A9 0B     LDA #$0B              
   $33B7: 85 3D     STA $3D               
 L_33B9:
   $33B9: A6 3D     LDX $3D               
-  $33BB: BD A1 83  LDA $83A1,X           
+  $33BB: BD A1 83  LDA RUNWAY_FLAGS,X    
   $33BE: 8D A1 34  STA D_34A1            
   $33C1: 29 03     AND #$03              
   $33C3: A8        TAY                   
@@ -1837,7 +1838,7 @@ L_3418:
   $341D: D0 82     BNE L_33A1            
 L_341F:
   $341F: AE FC 83  LDX $83FC             
-  $3422: BD DF 84  LDA $84DF,X           
+  $3422: BD DF 84  LDA TILE_WATER_CRASH_TBL,X
   $3425: D0 08     BNE L_342F            
   $3427: AD 55 81  LDA AIRSPEED          
   $342A: D9 A5 35  CMP L_35A5,Y          
@@ -1974,11 +1975,11 @@ L_3525:
   $3537: 85 58     STA $58               
   $3539: 4C FE 26  JMP SIM_MAIN_LOOP     
 L_353C:
-  $353C: BD C5 83  LDA $83C5,X           
+  $353C: BD C5 83  LDA RUNWAY_COORD_HI,X 
   $353F: 85 50     STA $50               
   $3541: 18        CLC                   
-  $3542: BD AD 83  LDA $83AD,X           
-  $3545: 79 DD 83  ADC $83DD,Y           
+  $3542: BD AD 83  LDA RUNWAY_COORD_LO,X 
+  $3545: 79 DD 83  ADC RUNWAY_HALF_SIZES,Y
   $3548: 85 4E     STA $4E               
   $354A: 90 02     BCC L_354E            
   $354C: E6 50     INC $50               
@@ -1993,11 +1994,11 @@ L_3558:
   $355A: C5 40     CMP $40               
   $355C: 90 1A     BCC L_3578            
 L_355E:
-  $355E: BD C5 83  LDA $83C5,X           
+  $355E: BD C5 83  LDA RUNWAY_COORD_HI,X 
   $3561: 85 50     STA $50               
   $3563: 38        SEC                   
-  $3564: BD AD 83  LDA $83AD,X           
-  $3567: F9 DD 83  SBC $83DD,Y           
+  $3564: BD AD 83  LDA RUNWAY_COORD_LO,X 
+  $3567: F9 DD 83  SBC RUNWAY_HALF_SIZES,Y
   $356A: 85 4E     STA $4E               
   $356C: B0 02     BCS L_3570            
   $356E: C6 50     DEC $50               
@@ -2674,13 +2675,13 @@ L_3A39:
   $3A3E: A4 AA     LDY $AA               
   $3A40: F0 1B     BEQ L_3A5D            
   $3A42: 38        SEC                   
-  $3A43: B9 00 09  LDA S_LOADER_MAIN,Y   
-  $3A46: FD 00 09  SBC S_LOADER_MAIN,X   
+  $3A43: B9 00 09  LDA LOG2_TABLE,Y      
+  $3A46: FD 00 09  SBC LOG2_TABLE,X      
   $3A49: A8        TAY                   
   $3A4A: 90 19     BCC L_3A65            
-  $3A4C: B9 00 0B  LDA $0B00,Y           
+  $3A4C: B9 00 0B  LDA EXP2_TABLE_HI,Y   
   $3A4F: 85 A7     STA $A7               
-  $3A51: B9 00 0A  LDA $0A00,Y           
+  $3A51: B9 00 0A  LDA EXP2_TABLE_LO,Y   
   $3A54: 85 A6     STA $A6               
   $3A56: A9 00     LDA #$00              
   $3A58: 85 3E     STA $3E               
@@ -2693,31 +2694,31 @@ L_3A5D:
 L_3A65:
   $3A65: A9 00     LDA #$00              
   $3A67: 85 A7     STA $A7               
-  $3A69: B9 00 0B  LDA $0B00,Y           
+  $3A69: B9 00 0B  LDA EXP2_TABLE_HI,Y   
   $3A6C: 85 A6     STA $A6               
-  $3A6E: B9 00 0A  LDA $0A00,Y           
+  $3A6E: B9 00 0A  LDA EXP2_TABLE_LO,Y   
   $3A71: 85 3E     STA $3E               
 L_3A73:
   $3A73: 38        SEC                   
 L_3A74:
   $3A74: A4 A9     LDY $A9               
   $3A76: F0 2E     BEQ L_3AA6            
-  $3A78: B9 00 09  LDA S_LOADER_MAIN,Y   
-  $3A7B: FD 00 09  SBC S_LOADER_MAIN,X   
+  $3A78: B9 00 09  LDA LOG2_TABLE,Y      
+  $3A7B: FD 00 09  SBC LOG2_TABLE,X      
   $3A7E: A8        TAY                   
   $3A7F: 90 16     BCC L_3A97            
   $3A81: 18        CLC                   
-  $3A82: B9 00 0A  LDA $0A00,Y           
+  $3A82: B9 00 0A  LDA EXP2_TABLE_LO,Y   
   $3A85: 65 3E     ADC $3E               
   $3A87: 85 3E     STA $3E               
   $3A89: A5 A6     LDA $A6               
-  $3A8B: 79 00 0B  ADC $0B00,Y           
+  $3A8B: 79 00 0B  ADC EXP2_TABLE_HI,Y   
   $3A8E: 85 A6     STA $A6               
   $3A90: 90 14     BCC L_3AA6            
   $3A92: E6 A7     INC $A7               
   $3A94: 4C A6 3A  JMP L_3AA6            
 L_3A97:
-  $3A97: B9 00 0B  LDA $0B00,Y           
+  $3A97: B9 00 0B  LDA EXP2_TABLE_HI,Y   
   $3A9A: 65 3E     ADC $3E               
   $3A9C: 85 3E     STA $3E               
   $3A9E: 90 06     BCC L_3AA6            
@@ -2815,7 +2816,7 @@ L_3B38:
   $3B40: A9 F0     LDA #$F0              
   $3B42: 8D A8 3A  STA $3AA8             
   $3B45: E0 05     CPX #$05              
-  $3B47: F0 1D     BEQ L_3B66            
+  $3B47: F0 1D     BEQ MATH_ATAN2_OCTANT 
   $3B49: 90 0F     BCC L_3B5A            
   $3B4B: A5 3E     LDA $3E               
 L_3B4D:
@@ -2825,7 +2826,7 @@ L_3B4D:
   $3B52: CA        DEX                   
   $3B53: E0 05     CPX #$05              
   $3B55: D0 F6     BNE L_3B4D            
-  $3B57: 4C 66 3B  JMP L_3B66            
+  $3B57: 4C 66 3B  JMP MATH_ATAN2_OCTANT 
 L_3B5A:
   $3B5A: A5 A7     LDA $A7               
 L_3B5C:
@@ -2835,7 +2836,7 @@ L_3B5C:
   $3B60: E0 05     CPX #$05              
   $3B62: D0 F8     BNE L_3B5C            
   $3B64: 85 A7     STA $A7               
-L_3B66:
+MATH_ATAN2_OCTANT:
   $3B66: A0 0D     LDY #$0D              
   $3B68: 18        CLC                   
   $3B69: A5 A6     LDA $A6               
@@ -2866,7 +2867,7 @@ L_3B73:
   $3B8C: 30 02     BMI L_3B90            
   $3B8E: A0 7F     LDY #$7F              
 L_3B90:
-  $3B90: B9 08 76  LDA $7608,Y           
+  $3B90: B9 08 76  LDA ATAN_TABLE,Y      
   $3B93: 85 3E     STA $3E               
   $3B95: A0 00     LDY #$00              
   $3B97: A9 01     LDA #$01              
@@ -3078,19 +3079,19 @@ L_3D1B:
   $3D22: 69 00     ADC #$00              
   $3D24: A8        TAY                   
   $3D25: 18        CLC                   
-  $3D26: BD 00 09  LDA S_LOADER_MAIN,X   
-  $3D29: 79 00 09  ADC S_LOADER_MAIN,Y   
+  $3D26: BD 00 09  LDA LOG2_TABLE,X      
+  $3D29: 79 00 09  ADC LOG2_TABLE,Y      
   $3D2C: A4 C6     LDY $C6               
   $3D2E: BE 9E 3F  LDX D_3F9E,Y          
-  $3D31: 7D 00 09  ADC S_LOADER_MAIN,X   
+  $3D31: 7D 00 09  ADC LOG2_TABLE,X      
   $3D34: A8        TAY                   
   $3D35: B0 07     BCS L_3D3E            
-  $3D37: B9 00 0B  LDA $0B00,Y           
+  $3D37: B9 00 0B  LDA EXP2_TABLE_HI,Y   
   $3D3A: A2 00     LDX #$00              
   $3D3C: F0 06     BEQ L_3D44            
 L_3D3E:
-  $3D3E: B9 00 0A  LDA $0A00,Y           
-  $3D41: BE 00 0B  LDX $0B00,Y           
+  $3D3E: B9 00 0A  LDA EXP2_TABLE_LO,Y   
+  $3D41: BE 00 0B  LDX EXP2_TABLE_HI,Y   
 L_3D44:
   $3D44: 86 50     STX $50               
   $3D46: 46 50     LSR $50               
@@ -3107,11 +3108,11 @@ L_3D44:
   $3D57: BD A8 3F  LDA D_3FA8,X          
   $3D5A: AA        TAX                   
   $3D5B: 18        CLC                   
-  $3D5C: BD 00 09  LDA S_LOADER_MAIN,X   
-  $3D5F: 79 00 09  ADC S_LOADER_MAIN,Y   
+  $3D5C: BD 00 09  LDA LOG2_TABLE,X      
+  $3D5F: 79 00 09  ADC LOG2_TABLE,Y      
   $3D62: A8        TAY                   
   $3D63: B0 0A     BCS L_3D6F            
-  $3D65: B9 00 0B  LDA $0B00,Y           
+  $3D65: B9 00 0B  LDA EXP2_TABLE_HI,Y   
   $3D68: C9 00     CMP #$00              
   $3D6A: B0 03     BCS L_3D6F            
   $3D6C: 4C AD 3E  JMP L_3EAD            

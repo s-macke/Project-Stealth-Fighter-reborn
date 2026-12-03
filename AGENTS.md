@@ -53,6 +53,11 @@ All tools in `tools/` use only the Python 3 standard library (zero external depe
   - Examples:
     - `python3 tools/extract_3d.py --list` — list all 13 aircraft and all 5 theaters' 3D ground object summaries
     - `python3 tools/extract_3d.py --all --out build/models --render build/images/models` — export `aircraft.json`, `world_objects.json`, 138 Wavefront `.obj` files, and 19 wireframe preview PNGs
+- **[`tools/extract_world.py`](tools/extract_world.py)** — Theater world tilemap (`w0`–`w4`, `j0`–`j4`, `f0`–`f4`), target/runway placement table & math lookup-table (`lt`, `mt`, `ld`) extractor and tactical map PNG renderer.
+  - Decodes all 5 theaters' 32×32 tilemaps, per-cell destruction bitmasks, 36 tile definitions (Pass 1 & Pass 2 4-byte 3D placement records + water/crash flags), 40 target sites, 12 runways/carriers, plus `lt` (`LOG2`/`EXP2` relocated to `$0900`), `mt` (`ATAN`/`ABS_SIN`/`TAN`/throttle/LOD), and `ld` (`$0200–$07FF` constant tails) per [`docs/THEATER_FORMAT.md`](docs/THEATER_FORMAT.md).
+  - Examples:
+    - `python3 tools/extract_world.py --list` — print summary of all 5 theaters and math tables
+    - `python3 tools/extract_world.py --all --out build/world --render build/images/maps` — export `theaters.json`, `math_tables.json`, and 10 clean/annotated 512×512 tactical map PNGs
 
 ## 4. Recommended Directory Layout for Future Work
 

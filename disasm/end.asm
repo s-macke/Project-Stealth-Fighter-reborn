@@ -88,9 +88,9 @@ L_7096:
   $70B8: A9 20     LDA #$20               ; ' '
 L_70BA:
   $70BA: 9D 00 08  STA $0800,X           
-  $70BD: 9D 00 09  STA S_LOADER_MAIN,X   
-  $70C0: 9D 00 0A  STA $0A00,X           
-  $70C3: 9D 00 0B  STA $0B00,X           
+  $70BD: 9D 00 09  STA LOG2_TABLE,X      
+  $70C0: 9D 00 0A  STA EXP2_TABLE_LO,X   
+  $70C3: 9D 00 0B  STA EXP2_TABLE_HI,X   
   $70C6: CA        DEX                   
   $70C7: D0 F1     BNE L_70BA            
   $70C9: A0 82     LDY #$82              

@@ -5,7 +5,7 @@
 ; Mode:   flow-based recursive descent (group: s, m, i, n, sb, mr)
 ; Stats:  213 instructions, 461 B code (41.1%), 661 B data/unreached
 
-S_LOADER_MAIN:
+LOG2_TABLE:
   $0900: 4C 03 09  JMP L_0903            
 L_0903:
   $0903: 78        SEI                   
@@ -125,6 +125,7 @@ L_09A8:
   $09FA: 85 A6     STA $A6               
   $09FC: A9 D8     LDA #$D8              
   $09FE: 85 A8     STA $A8               
+EXP2_TABLE_LO:
   $0A00: A9 E8     LDA #$E8              
   $0A02: 85 A9     STA $A9               
   $0A04: A9 03     LDA #$03              
@@ -196,7 +197,7 @@ L_0A8C:
   $0AEF:  .byte $A9, $97, $8D, $00, $DD, $A9, $7F, $8D ; |........|
   $0AF7:  .byte $0D, $DD, $A9, $91, $8D, $0D, $DD, $AD ; |........|
   $0AFF:  .byte $0D                                    ; |.|
-D_0B00:
+EXP2_TABLE_HI:
   $0B00:  .byte $DD, $A9, $FF, $8D, $04, $DD, $A9, $BF ; |........|
   $0B08:  .byte $85, $AA, $A9, $0A, $85, $AB, $A9, $27 ; |.......'|
   $0B10:  .byte $8D, $FA, $FF, $A9, $0B, $8D, $FB, $FF ; |........|

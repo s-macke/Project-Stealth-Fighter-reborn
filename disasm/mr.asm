@@ -123,16 +123,16 @@ L_F2A5:
 L_F2A8:
   $F2A8: A9 00     LDA #$00              
   $F2AA: 85 A9     STA $A9               
-  $F2AC: AE 14 83  LDX $8314             
+  $F2AC: AE 14 83  LDX NUM_TARGETS_MINUS1
 L_F2AF:
   $F2AF: A5 CE     LDA $CE               
-  $F2B1: DD 65 83  CMP $8365,X           
+  $F2B1: DD 65 83  CMP TARGET_MASK_BIT_IDX,X
   $F2B4: D0 15     BNE L_F2CB            
   $F2B6: A5 C9     LDA $C9               
-  $F2B8: DD 15 83  CMP $8315,X           
+  $F2B8: DD 15 83  CMP TARGET_TILE_PTR_LO,X
   $F2BB: D0 0E     BNE L_F2CB            
   $F2BD: A5 78     LDA $78               
-  $F2BF: DD 3D 83  CMP $833D,X           
+  $F2BF: DD 3D 83  CMP TARGET_TILE_PTR_HI,X
   $F2C2: D0 07     BNE L_F2CB            
   $F2C4: 18        CLC                   
   $F2C5: 8A        TXA                   
@@ -501,11 +501,11 @@ L_F57B:
   $F58F: F0 0F     BEQ L_F5A0            
   $F591: AA        TAX                   
   $F592: 18        CLC                   
-  $F593: BD 00 09  LDA S_LOADER_MAIN,X   
-  $F596: 79 00 09  ADC S_LOADER_MAIN,Y   
+  $F593: BD 00 09  LDA LOG2_TABLE,X      
+  $F596: 79 00 09  ADC LOG2_TABLE,Y      
   $F599: A8        TAY                   
   $F59A: 90 04     BCC L_F5A0            
-  $F59C: B9 00 0B  LDA $0B00,Y           
+  $F59C: B9 00 0B  LDA EXP2_TABLE_HI,Y   
   $F59F: 2C        .byte $2C              ; BIT-skip next instruction
 L_F5A0:
   $F5A0: A9 00     LDA #$00              
@@ -531,11 +531,11 @@ L_F5C7:
   $F5CD: F0 0F     BEQ L_F5DE            
   $F5CF: AA        TAX                   
   $F5D0: 18        CLC                   
-  $F5D1: BD 00 09  LDA S_LOADER_MAIN,X   
-  $F5D4: 79 00 09  ADC S_LOADER_MAIN,Y   
+  $F5D1: BD 00 09  LDA LOG2_TABLE,X      
+  $F5D4: 79 00 09  ADC LOG2_TABLE,Y      
   $F5D7: A8        TAY                   
   $F5D8: 90 04     BCC L_F5DE            
-  $F5DA: B9 00 0B  LDA $0B00,Y           
+  $F5DA: B9 00 0B  LDA EXP2_TABLE_HI,Y   
   $F5DD: 2C        .byte $2C              ; BIT-skip next instruction
 L_F5DE:
   $F5DE: A9 00     LDA #$00              
@@ -561,11 +561,11 @@ L_F5FA:
   $F608: 0A        ASL A                 
   $F609: A8        TAY                   
   $F60A: 18        CLC                   
-  $F60B: BD 00 09  LDA S_LOADER_MAIN,X   
-  $F60E: 79 00 09  ADC S_LOADER_MAIN,Y   
+  $F60B: BD 00 09  LDA LOG2_TABLE,X      
+  $F60E: 79 00 09  ADC LOG2_TABLE,Y      
   $F611: A8        TAY                   
   $F612: 90 04     BCC L_F618            
-  $F614: B9 00 0B  LDA $0B00,Y           
+  $F614: B9 00 0B  LDA EXP2_TABLE_HI,Y   
   $F617: 2C        .byte $2C              ; BIT-skip next instruction
 L_F618:
   $F618: A9 00     LDA #$00              
@@ -814,11 +814,11 @@ L_F7CC:
   $F7E7: A8        TAY                   
 L_F7E8:
   $F7E8: 18        CLC                   
-  $F7E9: BD 00 09  LDA S_LOADER_MAIN,X   
-  $F7EC: 79 00 09  ADC S_LOADER_MAIN,Y   
+  $F7E9: BD 00 09  LDA LOG2_TABLE,X      
+  $F7EC: 79 00 09  ADC LOG2_TABLE,Y      
   $F7EF: A8        TAY                   
   $F7F0: 90 04     BCC L_F7F6            
-  $F7F2: B9 00 0B  LDA $0B00,Y           
+  $F7F2: B9 00 0B  LDA EXP2_TABLE_HI,Y   
   $F7F5: 2C        .byte $2C              ; BIT-skip next instruction
 L_F7F6:
   $F7F6: A9 00     LDA #$00              
@@ -851,11 +851,11 @@ L_F80D:
   $F826: A8        TAY                   
 L_F827:
   $F827: 18        CLC                   
-  $F828: BD 00 09  LDA S_LOADER_MAIN,X   
-  $F82B: 79 00 09  ADC S_LOADER_MAIN,Y   
+  $F828: BD 00 09  LDA LOG2_TABLE,X      
+  $F82B: 79 00 09  ADC LOG2_TABLE,Y      
   $F82E: A8        TAY                   
   $F82F: 90 04     BCC L_F835            
-  $F831: B9 00 0B  LDA $0B00,Y           
+  $F831: B9 00 0B  LDA EXP2_TABLE_HI,Y   
   $F834: 2C        .byte $2C              ; BIT-skip next instruction
 L_F835:
   $F835: A9 00     LDA #$00              
@@ -1351,30 +1351,30 @@ L_FC0E:
   $FC11: 60        RTS                   
 L_FC12:
   $FC12: A4 4E     LDY $4E               
-  $FC14: B9 00 09  LDA S_LOADER_MAIN,Y   
+  $FC14: B9 00 09  LDA LOG2_TABLE,Y      
   $FC17: 0A        ASL A                 
   $FC18: A8        TAY                   
   $FC19: B0 07     BCS L_FC22            
-  $FC1B: B9 00 0B  LDA $0B00,Y           
+  $FC1B: B9 00 0B  LDA EXP2_TABLE_HI,Y   
   $FC1E: A2 00     LDX #$00              
   $FC20: F0 06     BEQ L_FC28            
 L_FC22:
-  $FC22: B9 00 0A  LDA $0A00,Y           
-  $FC25: BE 00 0B  LDX $0B00,Y           
+  $FC22: B9 00 0A  LDA EXP2_TABLE_LO,Y   
+  $FC25: BE 00 0B  LDX EXP2_TABLE_HI,Y   
 L_FC28:
   $FC28: 8D 46 FC  STA D_FC46            
   $FC2B: 8E 4B FC  STX D_FC4B            
   $FC2E: A4 50     LDY $50               
-  $FC30: B9 00 09  LDA S_LOADER_MAIN,Y   
+  $FC30: B9 00 09  LDA LOG2_TABLE,Y      
   $FC33: 0A        ASL A                 
   $FC34: A8        TAY                   
   $FC35: B0 07     BCS L_FC3E            
-  $FC37: B9 00 0B  LDA $0B00,Y           
+  $FC37: B9 00 0B  LDA EXP2_TABLE_HI,Y   
   $FC3A: A2 00     LDX #$00              
   $FC3C: F0 06     BEQ L_FC44            
 L_FC3E:
-  $FC3E: B9 00 0A  LDA $0A00,Y           
-  $FC41: BE 00 0B  LDX $0B00,Y           
+  $FC3E: B9 00 0A  LDA EXP2_TABLE_LO,Y   
+  $FC41: BE 00 0B  LDX EXP2_TABLE_HI,Y   
 L_FC44:
   $FC44: 18        CLC                   
   $FC45: 69 00     ADC #$00              
@@ -1392,15 +1392,15 @@ L_FC50:
   $FC59: D0 F5     BNE L_FC50            
 L_FC5B:
   $FC5B: A4 F4     LDY $F4               
-  $FC5D: B9 00 09  LDA S_LOADER_MAIN,Y   
+  $FC5D: B9 00 09  LDA LOG2_TABLE,Y      
   $FC60: 18        CLC                   
   $FC61: 7D 73 FC  ADC D_FC73,X          
 L_FC64:
   $FC64: 6A        ROR A                 
   $FC65: A8        TAY                   
-  $FC66: B9 00 0B  LDA $0B00,Y           
+  $FC66: B9 00 0B  LDA EXP2_TABLE_HI,Y   
   $FC69: 85 F5     STA $F5               
-  $FC6B: B9 00 0A  LDA $0A00,Y           
+  $FC6B: B9 00 0A  LDA EXP2_TABLE_LO,Y   
   $FC6E: 10 02     BPL L_FC72            
   $FC70: E6 F5     INC $F5               
 L_FC72:
@@ -1421,7 +1421,7 @@ L_FC86:
   $FC8B: 4A        LSR A                 
   $FC8C: 66 4E     ROR $4E               
   $FC8E: A4 4E     LDY $4E               
-  $FC90: B9 00 09  LDA S_LOADER_MAIN,Y   
+  $FC90: B9 00 09  LDA LOG2_TABLE,Y      
   $FC93: 18        CLC                   
   $FC94: 20 64 FC  JSR L_FC64            
   $FC97: A9 00     LDA #$00              
@@ -1734,7 +1734,7 @@ L_FEEA:
   $FEEA: A9 00     LDA #$00              
   $FEEC: 8D 1D FF  STA D_FF1D            
   $FEEF: A6 05     LDX $05               
-  $FEF1: BD 00 16  LDA $1600,X           
+  $FEF1: BD 00 16  LDA WORLD_TILEMAP,X   
   $FEF4: 0A        ASL A                 
   $FEF5: 0A        ASL A                 
   $FEF6: 18        CLC                   
