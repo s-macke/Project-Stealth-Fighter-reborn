@@ -37,9 +37,9 @@ All tools in `tools/` use only the Python 3 standard library (zero external depe
     - `python3 tools/rle.py --all --unpack-boot --out build/unpacked` — unpack every RLE stream plus `cracktro_c000.prg` and `boot_loader_0801.prg`
     - `python3 tools/rle.py data/extract/am -o build/am.bin` — decompress a single file
 - **[`tools/render_vic.py`](tools/render_vic.py)** — Pure-Python VIC-II graphics renderer & PNG exporter (Colodore C64 palette).
-  - Exports all 9 character-mode screens (`am`, `cb`, `cl`, `nb`, `gd`, `bd`, `gr`, `dh`, `ts`) using their embedded `$0BE8–$0BEB` VIC-II color registers, multicolor bitmaps (`rc`, `r0`–`r6`, `l0`–`l4`, `bq[0..2]`, `cp`), hi-res bitmaps (`cr`, `lg`, `wd`), parallax tile banks (`mm`), charsets (`tn`, `f0`–`f4`), hardware sprites (`is`), and theater mini-maps (`m0`–`m4`).
+  - Exports all 9 character-mode screens (`am`, `cb`, `cl`, `nb`, `gd`, `bd`, `gr`, `dh`, `ts`) using their embedded `$0BE8–$0BEB` VIC-II color registers, multicolor bitmaps (`rc`, `r0`–`r6`, `l0`–`l4`, `bq[0..2]`, `cp`), hi-res bitmaps (`cr`, `lg`, `wd`), parallax tile banks (`mm`), charsets (`tn`, `f0`–`f4`), hardware sprites (`is`, `lh`, `mm_sprites`), and theater mini-maps (`m0`–`m4`).
   - Examples:
-    - `python3 tools/render_vic.py --all --out build/images` — batch-render all 42 visual assets to PNG
+    - `python3 tools/render_vic.py --all --out build/images` — batch-render all visual assets (incl. `lh` 62 HUD sprites) to PNG
     - `python3 tools/render_vic.py --file cp --out build/cp.png` — render one named asset
     - `python3 tools/render_vic.py --composite r6 l4 --out build/r6_l4.png` — composite a medal overlay (`l0`–`l4`) onto a rank screen (`r0`–`r6`)
 - **[`tools/disasm6502.py`](tools/disasm6502.py)** — Flow-based (recursive-descent) C64-aware MOS 6502 disassembler.
@@ -53,11 +53,16 @@ All tools in `tools/` use only the Python 3 standard library (zero external depe
   - Examples:
     - `python3 tools/extract_3d.py --list` — list all 13 aircraft and all 5 theaters' 3D ground object summaries
     - `python3 tools/extract_3d.py --all --out build/models --render build/images/models` — export `aircraft.json`, `world_objects.json`, 138 Wavefront `.obj` files, and 19 wireframe preview PNGs
-- **[`tools/extract_world.py`](tools/extract_world.py)** — Theater world tilemap (`w0`–`w4`, `j0`–`j4`, `f0`–`f4`), target/runway placement table & math lookup-table (`lt`, `mt`, `ld`) extractor and tactical map PNG renderer.
-  - Decodes all 5 theaters' 32×32 tilemaps, per-cell destruction bitmasks, 36 tile definitions (Pass 1 & Pass 2 4-byte 3D placement records + water/crash flags), 40 target sites, 12 runways/carriers, plus `lt` (`LOG2`/`EXP2` relocated to `$0900`), `mt` (`ATAN`/`ABS_SIN`/`TAN`/throttle/LOD), and `ld` (`$0200–$07FF` constant tails) per [`docs/THEATER_FORMAT.md`](docs/THEATER_FORMAT.md).
+- **[`tools/extract_world.py`](tools/extract_world.py)** — Theater world tilemap (`w0`–`w4`, `j0`–`j4`, `f0`–`f4`), target/runway placement table & math lookup-table (`lt`, `mt`, `ld`, 31 cockpit lamps) extractor and tactical map PNG renderer.
+  - Decodes all 5 theaters' 32×32 tilemaps, per-cell destruction bitmasks, 36 tile definitions (Pass 1 & Pass 2 4-byte 3D placement records with exact 1:1 `offset_xyz` world coordinates + water/crash flags), 40 target sites, 12 runways/carriers, plus `lt` (`LOG2`/`EXP2` relocated to `$0900`), `mt` (`ATAN`/`ABS_SIN`/`TAN`/throttle/LOD), `ld` (`$0200–$07FF` constant tails), and 31 cockpit warning lamp coordinates per [`docs/THEATER_FORMAT.md`](docs/THEATER_FORMAT.md).
   - Examples:
     - `python3 tools/extract_world.py --list` — print summary of all 5 theaters and math tables
     - `python3 tools/extract_world.py --all --out build/world --render build/images/maps` — export `theaters.json`, `math_tables.json`, and 10 clean/annotated 512×512 tactical map PNGs
+- **[`tools/extract_missions.py`](tools/extract_missions.py)** — Weapons, enemy aircraft/SAM stats, difficulty & theater airspace config extractor (`in`, `ai0`–`ai3`).
+  - Decodes all 18 internal-bay weapons (`$4048`), 15 enemy aircraft profiles (`$4392`), 9 SAM profiles (`$43FA`), 3 landing modes (`$3D79`), 9 tension×quality matrices (`$3D95`), friendly airspace boxes (`$3DE2`), and `ai0`–`ai3` per [`docs/GAMEPLAY_FORMULAS.md`](docs/GAMEPLAY_FORMULAS.md).
+  - Examples:
+    - `python3 tools/extract_missions.py --list` — print summary of all 18 weapons and friendly airspace boxes
+    - `python3 tools/extract_missions.py --all --out build/world` — export `weapons.json`, `enemies.json`, and `mission_configs.json`
 
 ## 4. Recommended Directory Layout for Future Work
 

@@ -178,6 +178,52 @@ def parse_j_target_names(raw_j: bytes) -> list[str]:
     return names
 
 
+def decode_world_shared_vertices(w: bytes) -> list[list[int]]:
+    """Decode the shared 3D vertex pool (indices 0..N-1) from unpacked w0-w4 bytes ($1200 base).
+
+    Each entry is `[x, y, z]` in exact 16-bit world units (tile = 2048x2048, centered at 0).
+    Indices are used both by 3D world object vertex lists and by 4-byte tile placement `subtile_index`.
+    """
+    base = 0x1200
+
+    def rd(addr: int) -> int:
+        return w[addr - base]
+
+    def s16(lo: int, hi: int) -> int:
+        v = lo | (hi << 8)
+        return v - 0x10000 if v >= 0x8000 else v
+
+    nv_base = rd(0x1E18) + 1
+    n_neg = 8
+
+    pos = len(w)
+    obj_ptrs: set[int] = set()
+    while pos >= 4 and 0x1D <= w[pos - 1] <= 0x25 and w[pos - 4] in (0, 2, 4, 6, 8, 10, 12, 14):
+        obj_ptrs.add(w[pos - 2] | (w[pos - 1] << 8))
+        pos -= 4
+    n_shift = (min(obj_ptrs) - 0x1E20) // 2
+    shift_amt_addr = 0x1E20 + n_shift
+
+    x_idxs = [rd(0x1CEF + i) for i in range(nv_base)]
+    y_idxs = [rd(0x1D52 + i) for i in range(nv_base)]
+    z_idxs = [rd(0x1DB5 + i) for i in range(nv_base)]
+    x_basis = [s16(rd(0x1AF7 + i), rd(0x1B50 + i)) for i in range(max(x_idxs) + 1)]
+    y_basis = [s16(rd(0x1BA9 + i), rd(0x1C05 + i)) for i in range(max(y_idxs) + 1)]
+    z_basis = [s16(rd(0x1C61 + i), rd(0x1CA8 + i)) for i in range(max(z_idxs) + 1)]
+
+    shared_v: list[list[int]] = [
+        [x_basis[x_idxs[i]], y_basis[y_idxs[i]], z_basis[z_idxs[i]]] for i in range(nv_base)
+    ]
+    for x in range(n_neg):
+        vx, vy, vz = shared_v[rd(0x1E18 + x)]
+        shared_v.append([-vx, -vy, -vz])
+    for x in range(n_shift):
+        vx, vy, vz = shared_v[rd(0x1E20 + x)]
+        sh = rd(shift_amt_addr + x)
+        shared_v.append([vx >> sh, vy >> sh, vz >> sh])
+    return shared_v
+
+
 def parse_world_models(
     extract_dir: Path,
     theater_idx: int,

@@ -315,6 +315,30 @@ def render_mm(
     return w, h, bytes(rgb)
 
 
+def render_lh_sprites(lh_data: bytes) -> tuple[int, int, bytes]:
+    """Unpack and render all compressed 24x21 HUD/cockpit hardware sprites from `lh` ($E000)."""
+    ptrs: list[int] = []
+    first_tgt = 0xFFFF
+    for i in range(0, min(128, len(lh_data) - 1), 2):
+        addr = lh_data[i] | (lh_data[i + 1] << 8)
+        if 0xE000 + i >= first_tgt:
+            break
+        if 0xE000 <= addr < 0xE000 + len(lh_data):
+            ptrs.append(addr)
+            if addr < first_tgt:
+                first_tgt = addr
+        else:
+            break
+    unpacked = bytearray()
+    for p in ptrs:
+        o = p - 0xE000
+        lead_z, n_copy, tail_z = lh_data[o], lh_data[o + 1], lh_data[o + 2]
+        spr = bytes(lead_z) + lh_data[o + 3 : o + 3 + n_copy] + bytes(tail_z)
+        spr = (spr + bytes(64))[:64]
+        unpacked.extend(spr)
+    return render_sprites(bytes(unpacked), fg=1, bg=0, border=11)
+
+
 def render_mm_sprites(mm_data: bytes) -> tuple[int, int, bytes]:
     """Extract and render the 18 hardware sprites embedded inside `mm` (clouds, moon, STEALTH FIGHTER)."""
     ptrs = (0x1E, 0x1F, *range(0x38, 0x40), *range(0x58, 0x60))
@@ -451,6 +475,8 @@ def render_single(extract_dir: Path, name: str, out_path: Path, bg: int = 0) -> 
         w, h, rgb = render_charset_sheet(data, fg=1, bg=bg)
     elif name == "is":
         w, h, rgb = render_sprites(data)
+    elif name == "lh":
+        w, h, rgb = render_lh_sprites(data)
     elif name in MINIMAPS:
         w, h, rgb = render_minimap(data)
     else:
@@ -506,7 +532,7 @@ def main(argv: list[str] | None = None) -> int:
             ("screens", CHARSET_SCREENS),
             ("bitmaps", (*MULTICOLOR_BITMAPS, "bq", *HIRES_BITMAPS, *SPECIAL_SCREENS)),
             ("charsets", CHARSETS),
-            ("sprites", ("is", "mm_sprites")),
+            ("sprites", ("is", "lh", "mm_sprites")),
             ("minimaps", MINIMAPS),
         ]
         total = 0

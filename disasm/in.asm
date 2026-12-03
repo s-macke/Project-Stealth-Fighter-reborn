@@ -554,14 +554,14 @@ L_3DC8:
   $3DCC: A9 3D     LDA #$3D               ; '='
   $3DCE: 85 F1     STA $F1               
   $3DD0: A9 09     LDA #$09              
-  $3DD2: 4C F2 95  JMP BR_DRAW_WEAPON_ICON
+  $3DD2: 4C F2 95  JMP BR_INDEX_2D_TABLE 
 L_3DD5:
   $3DD5: A9 95     LDA #$95              
   $3DD7: 85 F0     STA $F0               
   $3DD9: A9 3D     LDA #$3D               ; '='
   $3DDB: 85 F1     STA $F1               
   $3DDD: A9 0A     LDA #$0A              
-  $3DDF: 4C F2 95  JMP BR_DRAW_WEAPON_ICON
+  $3DDF: 4C F2 95  JMP BR_INDEX_2D_TABLE 
   $3DE2:  .byte $00, $01, $80, $50, $00, $00, $90, $60 ; |...P...`|
   $3DEA:  .byte $00, $00, $94, $B4, $00, $00, $AC, $F0 ; |........|
   $3DF2:  .byte $00, $00, $FF, $FF, $FF, $FF, $FF, $FF ; |........|
@@ -625,7 +625,7 @@ L_3FA7:
   $3FAB: A9 3D     LDA #$3D               ; '='
   $3FAD: 85 F1     STA $F1               
   $3FAF: A9 57     LDA #$57               ; 'W'
-  $3FB1: 4C F2 95  JMP BR_DRAW_WEAPON_ICON
+  $3FB1: 4C F2 95  JMP BR_INDEX_2D_TABLE 
   $3FB4:  .byte $10, $01, $50, $60, $E0, $0E, $02, $00 ; |..P`....|
   $3FBC:  .byte $68, $0F, $0C, $0C, $BC, $0B, $03, $02 ; |h.......|
   $3FC4:  .byte $68, $01, $50, $60, $E0, $0E, $02, $00 ; |h.P`....|
@@ -643,7 +643,7 @@ L_4005:
   $4009: A9 3F     LDA #$3F               ; '?'
   $400B: 85 F1     STA $F1               
   $400D: A9 08     LDA #$08              
-  $400F: 4C F2 95  JMP BR_DRAW_WEAPON_ICON
+  $400F: 4C F2 95  JMP BR_INDEX_2D_TABLE 
   $4012:  .byte $08, $23, $25, $11, $57, $5E, $07, $28 ; |.#%.W^.(|
   $401A:  .byte $90, $23, $25, $11, $57, $5E, $07, $28 ; |.#%.W^.(|
   $4022:  .byte $90, $22, $27, $10, $4D, $54, $07, $2F ; |."'.MT./|
@@ -656,7 +656,7 @@ L_403B:
   $403F: A9 40     LDA #$40               ; '@'
   $4041: 85 F1     STA $F1               
   $4043: A9 08     LDA #$08              
-  $4045: 4C F2 95  JMP BR_DRAW_WEAPON_ICON
+  $4045: 4C F2 95  JMP BR_INDEX_2D_TABLE 
   $4048:  .byte $00, $0A                               ; |..|
   $404A:  .text "SIDEWINDER"
   $4054:  .byte $90, $51, $04, $41, $17, $11, $20, $00 ; |.Q.A.. .|
@@ -718,7 +718,7 @@ L_420B:
   $420F: A9 40     LDA #$40               ; '@'
   $4211: 85 F1     STA $F1               
   $4213: A9 19     LDA #$19              
-  $4215: 4C F2 95  JMP BR_DRAW_WEAPON_ICON
+  $4215: 4C F2 95  JMP BR_INDEX_2D_TABLE 
   $4218:  .byte $00, $10, $00, $01, $02, $0B, $0C, $0D ; |........|
   $4220:  .byte $12, $15, $16, $1A, $1F, $20, $28, $29 ; |..... ()|
   $4228:  .byte $2A, $2B, $00, $00, $00, $00, $00, $00 ; |*+......|
@@ -766,28 +766,28 @@ L_435E:
   $4362: A9 42     LDA #$42               ; 'B'
   $4364: 85 F1     STA $F1               
   $4366: A9 1F     LDA #$1F              
-  $4368: 4C F2 95  JMP BR_DRAW_WEAPON_ICON
+  $4368: 4C F2 95  JMP BR_INDEX_2D_TABLE 
 L_436B:
   $436B: A9 3C     LDA #$3C               ; '<'
   $436D: 85 F0     STA $F0               
   $436F: A9 43     LDA #$43               ; 'C'
   $4371: 85 F1     STA $F1               
   $4373: A9 01     LDA #$01              
-  $4375: 4C F2 95  JMP BR_DRAW_WEAPON_ICON
+  $4375: 4C F2 95  JMP BR_INDEX_2D_TABLE 
 L_4378:
   $4378: A9 B4     LDA #$B4              
   $437A: 85 F0     STA $F0               
   $437C: A9 42     LDA #$42               ; 'B'
   $437E: 85 F1     STA $F1               
   $4380: A9 01     LDA #$01              
-  $4382: 4C F2 95  JMP BR_DRAW_WEAPON_ICON
+  $4382: 4C F2 95  JMP BR_INDEX_2D_TABLE 
 L_4385:
   $4385: A9 4C     LDA #$4C               ; 'L'
   $4387: 85 F0     STA $F0               
   $4389: A9 43     LDA #$43               ; 'C'
   $438B: 85 F1     STA $F1               
   $438D: A9 01     LDA #$01              
-  $438F: 4C F2 95  JMP BR_DRAW_WEAPON_ICON
+  $438F: 4C F2 95  JMP BR_INDEX_2D_TABLE 
   $4392:  .byte $00, $00, $00, $00, $00, $00, $00, $08 ; |........|
   $439A:  .byte $08, $00, $00, $00, $00, $08, $08, $00 ; |........|
   $43A2:  .byte $00, $00, $00, $0B, $0B, $00, $00, $00 ; |........|
@@ -806,7 +806,7 @@ L_43ED:
   $43F1: A9 43     LDA #$43               ; 'C'
   $43F3: 85 F1     STA $F1               
   $43F5: A9 06     LDA #$06              
-  $43F7: 4C F2 95  JMP BR_DRAW_WEAPON_ICON
+  $43F7: 4C F2 95  JMP BR_INDEX_2D_TABLE 
   $43FA:  .byte $00, $00, $00, $00, $00, $00, $2A, $0D ; |......*.|
   $4402:  .byte $17, $21, $10, $30, $0E, $13, $21, $10 ; |.!.0..!.|
   $440A:  .byte $34, $0E, $16, $21, $10, $46, $0A, $24 ; |4..!.F.$|
@@ -819,7 +819,7 @@ L_4428:
   $442C: A9 43     LDA #$43               ; 'C'
   $442E: 85 F1     STA $F1               
   $4430: A9 05     LDA #$05              
-  $4432: 4C F2 95  JMP BR_DRAW_WEAPON_ICON
+  $4432: 4C F2 95  JMP BR_INDEX_2D_TABLE 
   $4435:  .byte $00, $00, $00, $00, $00, $00, $00, $00 ; |........|
   $443D:  .byte $06, $04, $41, $08, $7E, $41, $0E, $0B ; |..A.~A..|
   $4445:  .byte $06, $3C, $09, $CD, $41, $10, $0B, $04 ; |.<..A...|
@@ -841,7 +841,7 @@ L_44AD:
   $44B1: A9 44     LDA #$44               ; 'D'
   $44B3: 85 F1     STA $F1               
   $44B5: A9 07     LDA #$07              
-  $44B7: 4C F2 95  JMP BR_DRAW_WEAPON_ICON
+  $44B7: 4C F2 95  JMP BR_INDEX_2D_TABLE 
   $44BA:  .byte $28, $10, $0E, $08, $07, $B0, $01, $10 ; |(.......|
   $44C2:  .byte $0E, $08, $07, $0C, $10, $D0, $07, $B0 ; |........|
   $44CA:  .byte $01, $0C, $10, $D0, $07, $03, $03, $F8 ; |........|
@@ -1544,7 +1544,7 @@ L_5A73:
   $5A77: A9 44     LDA #$44               ; 'D'
   $5A79: 85 F1     STA $F1               
   $5A7B: A9 0A     LDA #$0A              
-  $5A7D: 4C F2 95  JMP BR_DRAW_WEAPON_ICON
+  $5A7D: 4C F2 95  JMP BR_INDEX_2D_TABLE 
 D_5A80:
   $5A80:  .byte $00                                    ; |.|
 IN_LOAD_FILE_BY_IDX:

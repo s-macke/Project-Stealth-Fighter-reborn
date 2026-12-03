@@ -402,7 +402,7 @@ L_5FA9:
   $5FAD: A9 5F     LDA #$5F               ; '_'
   $5FAF: 85 F1     STA $F1               
   $5FB1: A9 01     LDA #$01              
-  $5FB3: 4C F2 95  JMP BR_DRAW_WEAPON_ICON
+  $5FB3: 4C F2 95  JMP BR_INDEX_2D_TABLE 
   $5FB6:  .byte $2E, $01, $00, $01, $00, $01, $00, $01 ; |........|
   $5FBE:  .byte $00, $01, $01, $02, $00, $02, $00, $02 ; |........|
   $5FC6:  .byte $00, $02, $00, $02, $00, $02, $00, $02 ; |........|
@@ -1147,28 +1147,28 @@ L_871E:
   $8722: A9 5F     LDA #$5F               ; '_'
   $8724: 85 F1     STA $F1               
   $8726: A9 02     LDA #$02              
-  $8728: 4C F2 95  JMP BR_DRAW_WEAPON_ICON
+  $8728: 4C F2 95  JMP BR_INDEX_2D_TABLE 
 L_872B:
   $872B: A9 9D     LDA #$9D              
   $872D: 85 F0     STA $F0               
   $872F: A9 60     LDA #$60               ; '`'
   $8731: 85 F1     STA $F1               
   $8733: A9 07     LDA #$07              
-  $8735: 4C F2 95  JMP BR_DRAW_WEAPON_ICON
+  $8735: 4C F2 95  JMP BR_INDEX_2D_TABLE 
 L_8738:
   $8738: A9 11     LDA #$11              
   $873A: 85 F0     STA $F0               
   $873C: A9 86     LDA #$86              
   $873E: 85 F1     STA $F1               
   $8740: A9 04     LDA #$04              
-  $8742: 4C F2 95  JMP BR_DRAW_WEAPON_ICON
+  $8742: 4C F2 95  JMP BR_INDEX_2D_TABLE 
 L_8745:
   $8745: A9 99     LDA #$99              
   $8747: 85 F0     STA $F0               
   $8749: A9 83     LDA #$83              
   $874B: 85 F1     STA $F1               
   $874D: A9 08     LDA #$08              
-  $874F: 4C F2 95  JMP BR_DRAW_WEAPON_ICON
+  $874F: 4C F2 95  JMP BR_INDEX_2D_TABLE 
   $8752:  .byte $04, $03, $01, $04, $04, $03, $01, $04 ; |........|
   $875A:  .byte $04, $03, $05, $06, $06, $03, $01, $04 ; |........|
   $8762:  .byte $04, $03, $02, $04, $04, $36, $01, $07 ; |.....6..|
@@ -1242,14 +1242,14 @@ L_8999:
   $899D: A9 87     LDA #$87              
   $899F: 85 F1     STA $F1               
   $89A1: A9 01     LDA #$01              
-  $89A3: 4C F2 95  JMP BR_DRAW_WEAPON_ICON
+  $89A3: 4C F2 95  JMP BR_INDEX_2D_TABLE 
 L_89A6:
   $89A6: A9 67     LDA #$67               ; 'g'
   $89A8: 85 F0     STA $F0               
   $89AA: A9 87     LDA #$87              
   $89AC: 85 F1     STA $F1               
   $89AE: A9 06     LDA #$06              
-  $89B0: 20 F2 95  JSR BR_DRAW_WEAPON_ICON
+  $89B0: 20 F2 95  JSR BR_INDEX_2D_TABLE 
   $89B3: E0 00     CPX #$00              
   $89B5: F0 07     BEQ L_89BE            
   $89B7: A2 92     LDX #$92              
@@ -1267,14 +1267,14 @@ L_89C5:
   $89C9: A9 88     LDA #$88              
   $89CB: 85 F1     STA $F1               
   $89CD: A9 02     LDA #$02              
-  $89CF: 4C F2 95  JMP BR_DRAW_WEAPON_ICON
+  $89CF: 4C F2 95  JMP BR_INDEX_2D_TABLE 
 L_89D2:
   $89D2: A9 10     LDA #$10              
   $89D4: 85 F0     STA $F0               
   $89D6: A9 89     LDA #$89              
   $89D8: 85 F1     STA $F1               
   $89DA: A9 02     LDA #$02              
-  $89DC: 4C F2 95  JMP BR_DRAW_WEAPON_ICON
+  $89DC: 4C F2 95  JMP BR_INDEX_2D_TABLE 
   $89DF:  .byte $24, $02, $01, $01, $10, $02, $01, $01 ; |$.......|
   $89E7:  .byte $0F, $02, $02, $01, $0F, $02, $01, $01 ; |........|
   $89EF:  .byte $10, $02, $01, $01, $0F, $04, $03, $01 ; |........|
@@ -1330,14 +1330,14 @@ L_8B2B:
   $8B2F: A9 89     LDA #$89              
   $8B31: 85 F1     STA $F1               
   $8B33: A9 04     LDA #$04              
-  $8B35: 4C F2 95  JMP BR_DRAW_WEAPON_ICON
+  $8B35: 4C F2 95  JMP BR_INDEX_2D_TABLE 
 L_8B38:
   $8B38: A9 94     LDA #$94              
   $8B3A: 85 F0     STA $F0               
   $8B3C: A9 8A     LDA #$8A              
   $8B3E: 85 F1     STA $F1               
   $8B40: A9 02     LDA #$02              
-  $8B42: 4C F2 95  JMP BR_DRAW_WEAPON_ICON
+  $8B42: 4C F2 95  JMP BR_INDEX_2D_TABLE 
   $8B45:  .byte $00, $4C, $8B, $53, $8B, $5C, $8B, $03 ; |.L.S.\..|
   $8B4D:  .byte $67, $72, $65, $65, $6E, $00, $03      ; |green..|
   $8B54:  .text "regular"
@@ -1350,7 +1350,7 @@ L_8B65:
   $8B69: A9 8B     LDA #$8B              
   $8B6B: 85 F1     STA $F1               
   $8B6D: A9 02     LDA #$02              
-  $8B6F: 4C F2 95  JMP BR_DRAW_WEAPON_ICON
+  $8B6F: 4C F2 95  JMP BR_INDEX_2D_TABLE 
   $8B72:  .byte $5C, $00, $00, $01, $01, $00, $01, $01 ; |\.......|
   $8B7A:  .byte $02, $00, $01, $01, $02, $00, $01, $01 ; |........|
   $8B82:  .byte $02, $00, $00, $01, $01, $00, $01, $02 ; |........|
@@ -1415,7 +1415,7 @@ L_8D3F:
   $8D43: A9 8B     LDA #$8B              
   $8D45: 85 F1     STA $F1               
   $8D47: A9 04     LDA #$04              
-  $8D49: 4C F2 95  JMP BR_DRAW_WEAPON_ICON
+  $8D49: 4C F2 95  JMP BR_INDEX_2D_TABLE 
 L_8D4C:
   $8D4C: 20 E8 8D  JSR L_8DE8            
   $8D4F: A9 30     LDA #$30               ; '0'
@@ -2485,7 +2485,7 @@ D_95B1:
   $95E1:  .byte $00, $00, $00, $00, $00, $00, $00, $00 ; |........|
   $95E9:  .byte $00, $00, $00, $00, $00, $00, $00, $00 ; |........|
   $95F1:  .byte $00                                    ; |.|
-BR_DRAW_WEAPON_ICON:
+BR_INDEX_2D_TABLE:
   $95F2: 8E 3A 96  STX D_963A            
   $95F5: 85 F4     STA $F4               
   $95F7: 84 F5     STY $F5               
@@ -2748,11 +2748,11 @@ L_9EB9:
   $9EBD: A9 96     LDA #$96              
   $9EBF: 85 F1     STA $F1               
   $9EC1: A9 02     LDA #$02              
-  $9EC3: 4C F2 95  JMP BR_DRAW_WEAPON_ICON
+  $9EC3: 4C F2 95  JMP BR_INDEX_2D_TABLE 
 L_9EC6:
   $9EC6: A9 21     LDA #$21               ; '!'
   $9EC8: 85 F0     STA $F0               
   $9ECA: A9 97     LDA #$97              
   $9ECC: 85 F1     STA $F1               
   $9ECE: A9 02     LDA #$02              
-  $9ED0: 4C F2 95  JMP BR_DRAW_WEAPON_ICON
+  $9ED0: 4C F2 95  JMP BR_INDEX_2D_TABLE 

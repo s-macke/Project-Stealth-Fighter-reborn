@@ -1,0 +1,157 @@
+# Verified Gameplay Formulas & Constants
+
+Exact mathematical equations, thresholds, and data formats reversed directly from the C64 *Project: Stealth Fighter* (1987, MicroProse) 6502 binaries (`m.asm`, `sb.asm`, `n.asm`, `mr.asm`, `in.asm`, `ng.asm`, `d3.asm`).
+
+---
+
+## 1. 3D World Sub-Tile Positioning (`w0`–`w4` + `sb.asm` `$AFDB–$B14E`)
+
+Every 4-byte tile placement record `{pass_mask, subtile_index, model_ptr}` uses `subtile_index` (`0..147`) to index the **exact same shared 3D vertex pool** decoded by `extract_3d.decode_world_shared_vertices(w)` (and exported as `"offset_xyz"` in `build/world/theaters.json`).
+
+- **Scale**: **1:1 with 16-bit world coordinates**!
+- A tile `(col, row)` is centered at `(col * 2048, row * 2048, 0)` (spanning `[-1024, +1024]` on X and Y).
+- An object placed in tile `(col, row)` with `offset_xyz = [dx, dy, dz]` sits at world position:
+  ```text
+  world_x = col * 2048 + dx
+  world_y = row * 2048 + dy
+  world_z = dz
+  ```
+  Verified directly against `j0` target sites (e.g. `w0` tile 17 objects `[0]` `dx=64, dy=-256` and `[2]` `dx=0, dy=+512` match `j0` `site[6]` and `site[8]` to the exact world unit).
+
+---
+
+## 2. Flight Physics, Fuel, Drag & Landing (`m.asm` `$2FDD–$35B6`)
+
+### 2.1 Fuel Consumption (`UPDATE_ENGINE_AND_FUEL` `$2FDD–$3036`)
+- `ENGINE_STATE` (`$8145`) ranges `0..35` (`$00..$23`):
+  ```text
+  if ENGINE_STATE <= 32:  base_burn = ENGINE_STATE >> 2
+  elif ENGINE_STATE == 33: base_burn = 9   # Afterburner stage 1
+  elif ENGINE_STATE == 34: base_burn = 11  # Afterburner stage 2
+  elif ENGINE_STATE == 35: base_burn = 13  # Full afterburner
+  ```
+- **Fuel leak damage** (`$83FA & $30`): one bit set adds `+3`, both bits (`$30`) add `+6`.
+- **Time compression** (`$04FF != 0`): multiplies total burn by `4` (`<< 2`).
+- Subtracted from 16-bit `FUEL_LO/HI` (`$63/$64`) each tick; underflow (`FUEL_HI >= $F8`) triggers flameout (`ENGINE_STATE = 0`, `FUEL = 0`).
+
+### 2.2 Target Airspeed & Drag (`UPDATE_DRAG_AND_AIRSPEED` `$3037–$316F`)
+```text
+thrust_speed  = ENGINE_STATE + (ENGINE_STATE >> 1)        # 1.5 * throttle
+gravity_delta = -MATH_SIN_MUL16(sin(PLAYER_PITCH))        # climb slows, dive accelerates
+ab_bonus      = +28 ($1C) if afterburner active else 0
+bay_drag      = 2 * count(non-empty bays in $F002..$F005) # 0..8
+fuel_drag     = FUEL_HI >> 5                              # 0..7
+total_drag    = bay_drag + fuel_drag + gear_drag($E9) + FLAPS_STATE($83F1) + SPEED_BRAKE_STATE($83F0)
+
+target_speed  = thrust_speed + gravity_delta + ab_bonus - total_drag
+AIRSPEED     += clamp(target_speed - AIRSPEED, -1, +1)    # slews +/-1 per C64 tick
+```
+*(Note: `SPEED_BRAKE_STATE` is `$06` when extended, `$00` when retracted.)*
+
+### 2.3 Exact Safe Touchdown Envelope (`CHECK_RUNWAY_LANDING` `$33B5–$34C4`)
+Indexed by landing difficulty `Y = $F15A` (`0` = No Crashes, `1` = Easy Landings, `2` = Realistic Landings):
+- **`Y == 0` (No Crashes)**: Touchdown always succeeds (`TOUCHDOWN_LEVEL_AIRCRAFT` `$3586`).
+- **`Y in {1, 2}` on one of the 12 runways/carriers** (`$3458–$349F`):
+
+| Parameter | Table | Easy (`Y = 1`) | Realistic (`Y = 2`) |
+|---|---|---|---|
+| Flaps deployed | `FLAPS_STATE` | Required (`!= 0`) | Required (`!= 0`) |
+| Max Airspeed | `D_35B1[Y]` | `< 25` (`$19`) | `< 19` (`$13`, ~200 kts) |
+| Max Descent Rate (`$E2 == $FF`) | `D_35AF[Y]` | `$E1 >= -23` (`$E9`) | `$E1 >= -7` (`$F9`) |
+| Pitch Range (`PLAYER_PITCH`, 256=360°) | `D_35A9[Y]..D_35A7[Y]` | `-7..+31` (`-9.8°..+43.6°`) | `-1..+16` (`-1.4°..+22.5°`) |
+| Roll Range (`PLAYER_ROLL`, 256=360°) | `D_35AD[Y]..D_35AB[Y]` | `-32..+32` (`±45°`) | `-12..+12` (`±16.9°`) |
+
+- **Off-runway touchdown (`$341F–$3436`)**: Looks up `TILE_WATER_CRASH_TBL[CURRENT_TILE_ID]` (`$84DF`). If `!= 0` (water/rough), crashes immediately; if `0` (flat open ground), succeeds only if `AIRSPEED < L_35A5[Y]`.
+
+---
+
+## 3. Stealth / RCS & Radar/SAM Detection (`m.asm` `$3BD7–$3F57`)
+
+For each active radar/SAM site `X` (`0..$F06B-1`):
+1. **Terrain Masking (`$3C5B–$3C80`)**: If site has a mask zone `Y = $F0E6[X] >= 0`, `PLAYER_Z_HI < $F124[Y]`, and `(PLAYER_X_HI, PLAYER_Y_HI)` is inside `[$F104[Y]..$F10C[Y], $F114[Y]..$F11C[Y]]`, player is terrain-masked -> **undetected**.
+2. **Maximum Radar Range (`$3C82–$3CEE`)**: Computes 3D distance `$F5` (`MATH_NORM_ABS16_VEC` `$FBAA`). If `$F5 > $F0B3[radar_type]` -> **undetected**.
+3. **Log-Domain Radar Return (`$3D1B–$3D6C`)**:
+   - Let `RCS_scale = D_3F9E[$C6]` from `[1, 2, 3, 5, 7, 9, 11, 13, 15]` (indexed by stealth meter level `$C6`).
+   - Let `range_atten = D_3FA8[$F5]` from `[17, 27, 17, 13, 10, 8, 6, 4, 3, 2, 1, 1, 1, 1, 1]`.
+   - Computes `S = (track_gain($E8CC[X]) * (base_RCS + modifiers) * RCS_scale) >> 5` using `LOG2_TABLE` (`$0900`) & `EXP2_TABLE` (`$0A00`/`$0B00`), then multiplies by `range_atten`.
+   - If `S >= threshold`: **DETECTED** -> increments lock counter `$E8EA[X]` (clamped at `$F0AD`):
+     - `$E8EA[X] >= $F0AE`: radar tracking / RWR alert (`$5C = 1`).
+     - `$E8EA[X] >= $F0AF`: **SAM launch** if `$F5 <= $F0C3[sam_type]`, `PLAYER_Z_HI <= $F0CB[sam_type]`, cooldown `$5609 < 0`, and active SAM count `$F20C < $F0A9`.
+4. **Friendly Airspace & Interceptor Spawning (`$3EEF–$3F57`)**:
+   - Checks `(PLAYER_X_HI, PLAYER_Y_HI)` against the theater's 1–4 friendly airspace boxes (`$F0D5–$F0E5`, extracted in `build/world/mission_configs.json`). Inside any box sets `IN_FRIENDLY_AIRSPACE` (`$03FF = 1`) and suppresses spawns; outside decrements `$5608` and spawns enemy fighters via `FIND_NEAREST_AIRBASE` (`$C7B2`) -> `SPAWN_ENEMY_AIRCRAFT` (`$C76F`).
+
+---
+
+## 4. Weapons, Enemies, Sprites & Cockpit Lamps (`in`, `lh`, `sb`, `d3`)
+
+Extracted deterministically by `tools/extract_missions.py`, `tools/extract_world.py`, and `tools/render_vic.py`:
+- **18 Internal-Bay Weapons** (`in` `$4048`, 1-byte header + 18 × 25 B -> `build/world/weapons.json`):
+  - Byte `11` (`$F002,X`): bits `7..5` = category (`$80` AAM, `$40` guided AGM/LGB, `$20` unguided bomb/camera/fuel), bits `4..2` = ammo count per bay (`1..4`), bits `1..0` = bay index (`0..3`).
+  - Byte `18` (`$F16D,X`): target armor-class vulnerability bitmask (ANDed with `$E996[armor_class]` in `CHECK_GROUND_TARGET_HIT` `$8E3C`).
+  - Bytes `19..22` (`$F15C`/`$F164`): 16-bit min and max release altitude (verified in `$8E44–$8E58`).
+- **15 Enemy Aircraft Profiles** (`in` `$4392`, 6 B each) & **9 SAM Profiles** (`in` `$43FA`, 5 B each) & **`ai0`–`ai3`** (289 B each) -> `build/world/enemies.json`.
+- **31 Cockpit Warning Lamps** (`ld` `$02CF`/`$03CF` + `sb` `$C525`/`$C546` -> `build/world/math_tables.json` `"cockpit_lamps"`): exact `(row, col)` Color RAM coordinates and C64 lit color index for all 31 annunciators.
+- **62 Compressed HUD/Effect Sprites** (`lh` `$E000` -> `build/images/sprites/lh.png`): 62 × 24×21 C64 sprites compressed as `[lead_zeros, copy_bytes, tail_zeros, data...]` (`lead + copy + tail == 63`): HUD lock boxes/reticles (0–6), missile launch plumes (8–22), and explosion/flak/chaff clouds (27–61).
+- **F-19 Blueprint Intro (`d3` `$8100`)**: 2D pen-plotter command streams (`$8548`, `$859D`, and pointer table `$81BF`) drawn over `wd` (`$FF` move-to, `$FE` draw-to, `$FC` color/mode, `$FB` offset, `$FA` end).
+
+---
+
+## 5. Post-Mission Scoring, Promotions & Medals (`ng.asm` `$A198–$A97D`)
+
+### 5.1 Mission Score Calculation
+Let `X = World Tension` (`0` Cold War, `1` Limited War, `2` Conventional War):
+```text
+base = primary_pts[X]                               # [125, 100, 100] (if primary complete)
+     + secondary_kills($CF33) * [10, 16, 16][X]
+     + ground_kills($CF34)    * [10, 24, 24][X]
+     - friendly_hits($CF35)   * [45, 40, 40][X]     # clamped >= 0
+```
+Then `base` is multiplied sequentially by 7 fixed-point factors (each stored as numerator over `8` via `L_A850`):
+
+| Factor | Table | Values (× 1/8) |
+|---|---|---|
+| Tension (`$CF58`) | `D_A93C` | Cold War `8`, Limited `10`, Conventional `12` |
+| Region (`$CF57`) | `D_A937` | Libya `8`, Persian Gulf `10`, North Cape `12`, Central Europe `13` *(Training uses `D_A941`: `1, 2, 2`)* |
+| Category (`$CF59`) | `D_A93F` | Air-Air `7`, Strike `9` |
+| Enemy Quality (`$CEA8`) | `D_A944` | Green `8`, Regular `10`, Veteran `12` |
+| Landing Mode (`$CF5A`) | `D_A947` | No Crashes `8`, Easy `10`, Realistic `12` |
+| Outcome (`$CF8C`) | `D_A94A` | Safe Base `8`, Land Rescue `6`, Sea Rescue `4`, Captured `2` |
+| Stealth Rating (`$CFBD`) | `$A240–$A25F` | `<70`: `8`, `70–89`: `9`, `90–114`: `10`, `>=115`: `11` |
+
+### 5.2 Career Rank Promotion Rules (`ng.asm` `$A322–$A363`)
+A pilot at rank `Y` (`0..5`) is promoted to rank `Y + 1` iff **all four** conditions hold (`mission_score > 0`):
+
+| Target Rank | Min Missions (`D_A94E`) | Min Career Score (`D_A954/$A95A`) | Min Avg Score/Mission (`D_A960`) |
+|---|---:|---:|---:|
+| `1` — 1st Lieutenant (`r1`) | 2 | 40 | 15 |
+| `2` — Captain (`r2`) | 5 | 150 | 20 |
+| `3` — Major (`r3`) | 10 | 330 | 23 |
+| `4` — Lt. Colonel (`r4`) | 20 | 725 | 26 |
+| `5` — Colonel (`r5`) | 40 | 1,600 | 28 |
+| `6` — Brigadier General (`r6`) | 99 | 2,200 | 22 |
+
+### 5.3 Medal Award Thresholds (`ng.asm` `$A7F4–$A84F`)
+Checked highest-to-lowest against single-mission score (`$CF53/$CF54`); holding `n` (`0..8`) prior copies scales the threshold by `base + floor(n * base * 9 / 8)`:
+
+| Medal ID | Award | Overlay | Base Score (`D_A846`) | Repeatable? |
+|---:|---|---|---:|---|
+| `4` | Congressional Medal of Honor | `l4` | 220 | Once only (`n == 0`) |
+| `3` | Distinguished Flying Cross | `l3` | 165 | Up to 9× (oak-leaf) |
+| `2` | Silver Star | `l2` | 115 | Up to 9× |
+| `1` | Bronze Star | `l1` | 70 | Up to 9× |
+| `0` | Air Force Commendation | `l0` | 30 | Up to 9× |
+
+---
+
+## 6. 3-Voice SID Audio Specification (`sb.asm` `$C5D3–$C76E`, `n.asm` `$7BCF–$7C46`)
+
+For Web Audio synthesis in the browser port:
+- **Voice 1 — Jet Engine (`$D400–$D406`)**: Sawtooth (`$21`) / noise (`$80`) continuous rumble initialized by `SFX_ENGINE_START` (`$C5D3`, `FREQHI=$80`, `AD=$FF`, `SR=$3D`), modulated each frame by `AIRSPEED` / `ENGINE_STATE` via `SFX_ENGINE_UPDATE_PITCH` (`$C6D0`).
+- **Voice 2 — Weapons & Explosions (`$D407–$D40D`)**:
+  - Pulse alert beep (`$C708`): pulse wave (`$41`), `PWHI=$01`, `FREQLO=$F2`, `AD=$41`, duration 30 frames (`$1E`).
+  - Explosion sweep (`$C72A`): noise/triangle via `SFX_START_VOICE2` (`$7C30`), 40-frame downward sweep (`$28`).
+  - Cannon / impact burst (`$C732`): short 17-frame (`$11`) high-frequency sweep (`$AF`).
+- **Voice 3 — RWR / SAM Lock Tones (`$D40E–$D414`)**:
+  - `SFX_PLAY_SAM_ALERT` (`$7BCF`): sawtooth (`$21`), `FREQHI=$86`, `SR=$F2` pulsing tone.
+  - Low/High cockpit beeps (`$7BF9`/`$7BFD`): `FREQHI=$20` / `$60`.
+- **Title Music (`ms` `$0800–$080C`)**: Standard 50/60 Hz IRQ-driven SID player (`SID_INIT` `$0800`, `SID_PLAY` `$0803`, `SID_SILENCE` `$080C`).

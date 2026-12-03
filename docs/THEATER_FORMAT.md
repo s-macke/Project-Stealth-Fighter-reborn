@@ -59,7 +59,7 @@ For every visible tile around the camera, `sb.asm` runs two passes via `RENDER_W
 Each placement record is **4 bytes**:
 ```text
 Byte 0: pass_mask      (ANDed with active LOD/pass bitmask at $A082; e.g. $06 or $02)
-Byte 1: subtile_index  (0..255 index into transformed sub-tile offset arrays $0200-$07FF)
+Byte 1: subtile_index  (0..147 index into w0-w4's shared 3D vertex pool -> exact 1:1 [dx, dy, dz] world units relative to tile center!)
 Byte 2: model_ptr_lo   (absolute 16-bit pointer into w0-w4 3D models at $1E72-$243E)
 Byte 3: model_ptr_hi
 ```

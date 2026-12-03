@@ -35,6 +35,7 @@ from typing import Any
 
 # Allow running as `python3 tools/extract_world.py` from repo root
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import extract_3d  # noqa: E402
 import render_vic  # noqa: E402
 import rle  # noqa: E402
 
@@ -91,6 +92,7 @@ def decode_theater(extract_dir: Path, region_idx: int) -> dict[str, Any]:
     water_or_crash = list(j[0x3AE:0x3D2])  # $84DF (36 bytes)
 
     # 36 tile definitions: Pass 1 ($1A49/$1A6D/$1AB5) & Pass 2 ($1A01/$1A25/$1A91)
+    shared_v = extract_3d.decode_world_shared_vertices(w)
     tiles: list[dict[str, Any]] = []
     for tid in range(TILE_COUNT):
         p2_addr = w[0x801 + tid] | (w[0x825 + tid] << 8)
@@ -107,6 +109,7 @@ def decode_theater(extract_dir: Path, region_idx: int) -> dict[str, Any]:
                 recs.append({
                     "pass_mask": b0,
                     "subtile_index": b1,
+                    "offset_xyz": shared_v[b1] if b1 < len(shared_v) else [0, 0, 0],
                     "model_addr": f"${(mlo | (mhi << 8)):04X}",
                 })
             return recs
@@ -279,6 +282,23 @@ def decode_math_tables(extract_dir: Path) -> dict[str, Any]:
         "render_pass_tile_counts_06F5":  list(ld[0x4F5:0x4F8]),
     }
 
+    # 4. Cockpit warning lamps ($C525/$C546 in sb + $02CF/$03CF in ld)
+    sb = (extract_dir / "sb").read_bytes()[2:]
+    cockpit_lamps = []
+    for x in range(31):
+        cnt = ld[0x0CF + x]
+        col = ld[0x1CF + x]
+        off = sb[0xC525 - 0x8503 + x]
+        cells = []
+        for k in range(cnt + 1):
+            a = 0xC546 - 0x8503 + off + k * 2
+            if a + 1 < len(sb):
+                addr = sb[a] | (sb[a + 1] << 8)
+                if 0xD800 <= addr < 0xDBE8:
+                    r, c = divmod(addr - 0xD800, 40)
+                    cells.append([r, c])
+        cockpit_lamps.append({"lamp_id": x, "lit_c64_color": col, "cells_row_col": cells})
+
     return {
         "lt": {
             "load_addr": "$4000",
@@ -329,6 +349,7 @@ def decode_math_tables(extract_dir: Path) -> dict[str, Any]:
             "note": "Pages $0200-$07CF are runtime 3D tile-grid scratch arrays (X/Y/Z lo/hi); tails hold constant tables.",
             "constant_tables": ld_constants,
         },
+        "cockpit_lamps": cockpit_lamps,
     }
 
 

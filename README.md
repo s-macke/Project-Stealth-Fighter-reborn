@@ -24,16 +24,18 @@ Reverse-engineering project and Web port of MicroProse's 1987 Commodore 64 steal
 ├── docs/
 │   ├── FILE_INVENTORY.md     # Complete catalog of all 100 files, RLE format & memory map
 │   ├── GAME_FLOW.md          # Complete boot-to-debriefing state machine, menus & career paths
+│   ├── GAMEPLAY_FORMULAS.md  # Exact physics, landing, stealth/RCS, weapons, scoring & SID specs
 │   ├── 3D_MODELS.md          # Binary specification for za-zm aircraft & w0-w4 world 3D models
 │   ├── THEATER_FORMAT.md     # Binary specification for world tilemaps, placements & math tables
 │   ├── MEMORY_MAP.md         # Verified runtime zero-page, RAM state & subroutine reference
 │   └── SIM_ARCHITECTURE.md   # Flight simulator loop, 3D pipeline, physics, stealth & audio specs
 └── tools/
     ├── rle.py                # MicroProse RLE decompressor & stealth fighter boot unpacker
-    ├── render_vic.py         # Pure-Python VIC-II graphics renderer (PNG exporter)
+    ├── render_vic.py         # Pure-Python VIC-II graphics renderer (PNG exporter, incl. lh)
     ├── disasm6502.py         # C64-aware flow-based (recursive-descent) MOS 6502 disassembler
     ├── extract_3d.py         # 3D enemy aircraft (za-zm) & world objects (w0-w4) extractor
-    └── extract_world.py      # Theater tilemaps, placement tables, tactical PNGs & math tables
+    ├── extract_world.py      # Theater tilemaps, 3D placements, lamps, tactical PNGs & math tables
+    └── extract_missions.py   # 18 weapons, enemy/SAM stats, difficulty & airspace config extractor
 ```
 
 ## Quick Start (Reverse-Engineering Tools)
