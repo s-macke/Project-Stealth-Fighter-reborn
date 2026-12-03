@@ -450,7 +450,7 @@ KEY_TOGGLE_ENGINES:
   $29D6: 85 6E     STA $6E               
   $29D8: AD C8 77  LDA THROTTLE_SPR_Y_TBL
   $29DB: 8D 60 88  STA $8860             
-  $29DE: 20 D0 C6  JSR $C6D0             
+  $29DE: 20 D0 C6  JSR SFX_ENGINE_UPDATE_PITCH
   $29E1: F0 26     BEQ L_2A09            
   $29E3: 4C 09 2A  JMP L_2A09            
 L_29E6:
@@ -462,7 +462,7 @@ L_29E6:
   $29F1: A9 06     LDA #$06              
   $29F3: 8D 45 81  STA ENGINE_STATE      
   $29F6: 8D D2 C5  STA $C5D2             
-  $29F9: 20 D3 C5  JSR $C5D3             
+  $29F9: 20 D3 C5  JSR SFX_ENGINE_START  
   $29FC: 2C 09 2A  BIT L_2A09            
   $29FF: A9 2C     LDA #$2C               ; ','
   $2A01: 8D DF BB  STA $BBDF             
@@ -636,8 +636,8 @@ D_2B62:
   $2B62:  .byte $52, $05, $05, $00, $00                ; |R....|
 SIM_UPDATE_ENEMIES:
   $2B67: A9 00     LDA #$00              
-  $2B69: 85 DD     STA $DD               
-  $2B6B: A5 DC     LDA $DC               
+  $2B69: 85 DD     STA ENTITY_LOOP_IDX   
+  $2B6B: A5 DC     LDA AIRBORNE_FLAG     
   $2B6D: F0 13     BEQ L_2B82            
   $2B6F: EE 73 2B  INC D_2B73            
   $2B72: A9 00     LDA #$00              
@@ -648,10 +648,10 @@ SIM_UPDATE_ENEMIES:
   $2B7D: A9 D0     LDA #$D0              
   $2B7F: 8D 6D 2B  STA $2B6D             
 L_2B82:
-  $2B82: A6 DD     LDX $DD               
+  $2B82: A6 DD     LDX ENTITY_LOOP_IDX   
   $2B84: E0 03     CPX #$03              
   $2B86: D0 03     BNE L_2B8B            
-  $2B88: 4C CA 2D  JMP L_2DCA            
+  $2B88: 4C CA 2D  JMP UPDATE_PLAYER_FLIGHT
 L_2B8B:
   $2B8B: BD 6E 82  LDA ENEMY_ACTIVE_FLAGS,X
   $2B8E: 30 03     BMI L_2B93            
@@ -737,8 +737,8 @@ L_2BEB:
   $2C3F: A5 AA     LDA $AA               
   $2C41: E5 50     SBC $50               
   $2C43: 85 AA     STA $AA               
-  $2C45: 20 EB 3A  JSR L_3AEB            
-  $2C48: A6 DD     LDX $DD               
+  $2C45: 20 EB 3A  JSR MATH_ATAN2_16     
+  $2C48: A6 DD     LDX ENTITY_LOOP_IDX   
   $2C4A: BD 62 82  LDA $8262,X           
   $2C4D: 85 AC     STA $AC               
   $2C4F: BD 5E 82  LDA $825E,X           
@@ -961,7 +961,7 @@ L_2DBC:
   $2DC5: E5 AC     SBC $AC               
 L_2DC7:
   $2DC7: 4C 59 2E  JMP L_2E59            
-L_2DCA:
+UPDATE_PLAYER_FLIGHT:
   $2DCA: A5 61     LDA STICK_Y           
   $2DCC: A5 D8     LDA STICK_Y_HOLD_CNT  
   $2DCE: C9 04     CMP #$04              
@@ -981,7 +981,7 @@ L_2DD6:
 L_2DE6:
   $2DE6: A9 01     LDA #$01              
   $2DE8: 8D F6 77  STA $77F6             
-  $2DEB: 85 DC     STA $DC               
+  $2DEB: 85 DC     STA AIRBORNE_FLAG     
   $2DED: 8D 84 F1  STA $F184             
   $2DF0: A5 61     LDA STICK_Y           
   $2DF2: 18        CLC                   
@@ -1109,7 +1109,7 @@ L_2ECA:
   $2ECE: AD 6D 82  LDA PLAYER_ROLL       
   $2ED1: 85 A8     STA $A8               
   $2ED3: 20 C2 38  JSR MATH_COS_MUL16    
-  $2ED6: A6 DD     LDX $DD               
+  $2ED6: A6 DD     LDX ENTITY_LOOP_IDX   
 L_2ED8:
   $2ED8: A5 A6     LDA $A6               
 L_2EDA:
@@ -1197,7 +1197,7 @@ L_2F5F:
   $2F71: 9D 62 82  STA $8262,X           
   $2F74: E0 03     CPX #$03              
   $2F76: F0 03     BEQ L_2F7B            
-  $2F78: 4C 37 30  JMP L_3037            
+  $2F78: 4C 37 30  JMP UPDATE_DRAG_AND_AIRSPEED
 L_2F7B:
   $2F7B: A9 CF     LDA #$CF              
   $2F7D: 85 07     STA $07               
@@ -1209,7 +1209,7 @@ L_2F7B:
   $2F88: E5 E9     SBC $E9               
   $2F8A: 8D 16 BE  STA $BE16             
   $2F8D: CD 55 81  CMP AIRSPEED          
-  $2F90: 90 4B     BCC L_2FDD            
+  $2F90: 90 4B     BCC UPDATE_ENGINE_AND_FUEL
   $2F92: AD 6D 82  LDA PLAYER_ROLL       
   $2F95: 30 0F     BMI L_2FA6            
   $2F97: C9 41     CMP #$41               ; 'A'
@@ -1237,7 +1237,7 @@ L_2FBC:
   $2FBC: AD 69 82  LDA PLAYER_PITCH      
   $2FBF: 10 04     BPL L_2FC5            
   $2FC1: C9 D0     CMP #$D0              
-  $2FC3: 90 18     BCC L_2FDD            
+  $2FC3: 90 18     BCC UPDATE_ENGINE_AND_FUEL
 L_2FC5:
   $2FC5: AD 35 82  LDA PLAYER_Z_HI       
   $2FC8: D0 07     BNE L_2FD1            
@@ -1252,7 +1252,7 @@ L_2FD1:
 L_2FD8:
   $2FD8: A9 00     LDA #$00              
   $2FDA: 8D 69 82  STA PLAYER_PITCH      
-L_2FDD:
+UPDATE_ENGINE_AND_FUEL:
   $2FDD: AD 45 81  LDA ENGINE_STATE      
   $2FE0: C9 23     CMP #$23               ; '#'
   $2FE2: F0 0E     BEQ L_2FF2            
@@ -1301,13 +1301,13 @@ L_3018:
 L_3025:
   $3025: A5 64     LDA FUEL_HI           
   $3027: C9 F8     CMP #$F8              
-  $3029: 90 0C     BCC L_3037            
+  $3029: 90 0C     BCC UPDATE_DRAG_AND_AIRSPEED
   $302B: A9 00     LDA #$00              
   $302D: 8D 45 81  STA ENGINE_STATE      
   $3030: 85 63     STA FUEL_LO           
   $3032: 85 64     STA FUEL_HI           
   $3034: 8D C8 BF  STA $BFC8             
-L_3037:
+UPDATE_DRAG_AND_AIRSPEED:
   $3037: AD 84 F1  LDA $F184             
   $303A: F0 20     BEQ L_305C            
   $303C: AD 51 81  LDA LANDING_GEAR_STATE
@@ -1318,7 +1318,7 @@ L_3037:
   $3047: F0 06     BEQ L_304F            
 L_3049:
   $3049: BD 52 81  LDA $8152,X           
-  $304C: 4C 70 31  JMP L_3170            
+  $304C: 4C 70 31  JMP INTEGRATE_AIRCRAFT_POS
 L_304F:
   $304F: BD 52 81  LDA $8152,X           
   $3052: C9 08     CMP #$08              
@@ -1373,7 +1373,7 @@ L_3098:
   $30AB: BD 66 82  LDA $8266,X           
   $30AE: 85 A8     STA $A8               
   $30B0: 20 CB 38  JSR MATH_SIN_MUL16    
-  $30B3: A6 DD     LDX $DD               
+  $30B3: A6 DD     LDX ENTITY_LOOP_IDX   
   $30B5: 38        SEC                   
   $30B6: A5 4E     LDA $4E               
   $30B8: E5 A6     SBC $A6               
@@ -1448,7 +1448,7 @@ L_3131:
   $3131: 88        DEY                   
   $3132: 10 F4     BPL L_3128            
   $3134: 8E 42 31  STX D_3142            
-  $3137: A6 DD     LDX $DD               
+  $3137: A6 DD     LDX ENTITY_LOOP_IDX   
   $3139: A5 64     LDA FUEL_HI           
   $313B: 4A        LSR A                 
   $313C: 4A        LSR A                 
@@ -1485,7 +1485,7 @@ L_3162:
   $316B: A9 00     LDA #$00              
 L_316D:
   $316D: 9D 52 81  STA $8152,X           
-L_3170:
+INTEGRATE_AIRCRAFT_POS:
   $3170: 0A        ASL A                 
   $3171: 85 AC     STA $AC               
   $3173: A0 00     LDY #$00              
@@ -1508,7 +1508,7 @@ L_3190:
   $3190: BD 66 82  LDA $8266,X           
   $3193: 85 A8     STA $A8               
   $3195: 20 C2 38  JSR MATH_COS_MUL16    
-  $3198: A6 DD     LDX $DD               
+  $3198: A6 DD     LDX ENTITY_LOOP_IDX   
   $319A: A5 A6     LDA $A6               
   $319C: 85 4E     STA $4E               
   $319E: 85 A9     STA $A9               
@@ -1527,7 +1527,7 @@ L_3190:
   $31BA: 85 A8     STA $A8               
   $31BC: 8D 27 32  STA D_3227            
   $31BF: 20 C2 38  JSR MATH_COS_MUL16    
-  $31C2: A6 DD     LDX $DD               
+  $31C2: A6 DD     LDX ENTITY_LOOP_IDX   
   $31C4: A5 A6     LDA $A6               
   $31C6: 85 E5     STA $E5               
   $31C8: A5 A7     LDA $A7               
@@ -1578,7 +1578,7 @@ L_321E:
   $3226: A9 00     LDA #$00              
   $3228: 85 A8     STA $A8               
   $322A: 20 CB 38  JSR MATH_SIN_MUL16    
-  $322D: A6 DD     LDX $DD               
+  $322D: A6 DD     LDX ENTITY_LOOP_IDX   
   $322F: A5 A6     LDA $A6               
   $3231: 85 DF     STA $DF               
   $3233: A5 A7     LDA $A7               
@@ -1640,7 +1640,7 @@ L_3292:
 L_32A6:
   $32A6: 85 A8     STA $A8               
   $32A8: 20 CB 38  JSR MATH_SIN_MUL16    
-  $32AB: A6 DD     LDX $DD               
+  $32AB: A6 DD     LDX ENTITY_LOOP_IDX   
   $32AD: 18        CLC                   
   $32AE: A5 A6     LDA $A6               
   $32B0: 85 E1     STA $E1               
@@ -1651,9 +1651,9 @@ L_32A6:
   $32BC: 7D 3E 81  ADC $813E,X           
   $32BF: 9D 3E 81  STA $813E,X           
   $32C2: E0 03     CPX #$03              
-  $32C4: F0 03     BEQ L_32C9            
+  $32C4: F0 03     BEQ UPDATE_GROUND_ROLL_AND_ALT
   $32C6: 4C 56 33  JMP L_3356            
-L_32C9:
+UPDATE_GROUND_ROLL_AND_ALT:
   $32C9: AD 45 81  LDA ENGINE_STATE      
   $32CC: F0 06     BEQ L_32D4            
   $32CE: 38        SEC                   
@@ -1792,7 +1792,7 @@ L_33B9:
   $33C7: 85 40     STA $40               
   $33C9: AD 85 81  LDA PLAYER_X_HI       
   $33CC: 85 68     STA $68               
-  $33CE: 20 3C 35  JSR L_353C            
+  $33CE: 20 3C 35  JSR CHECK_COORD_IN_RUNWAY_BOUNDS
   $33D1: F0 19     BEQ L_33EC            
   $33D3: 8A        TXA                   
   $33D4: 18        CLC                   
@@ -1806,14 +1806,14 @@ L_33B9:
   $33E0: 85 40     STA $40               
   $33E2: AD DD 81  LDA PLAYER_Y_HI       
   $33E5: 85 68     STA $68               
-  $33E7: 20 3C 35  JSR L_353C            
+  $33E7: 20 3C 35  JSR CHECK_COORD_IN_RUNWAY_BOUNDS
   $33EA: D0 58     BNE L_3444            
 L_33EC:
   $33EC: C6 3D     DEC $3D               
   $33EE: 10 C9     BPL L_33B9            
   $33F0: AC 5A F1  LDY $F15A             
   $33F3: D0 2A     BNE L_341F            
-  $33F5: 20 86 35  JSR L_3586            
+  $33F5: 20 86 35  JSR TOUCHDOWN_LEVEL_AIRCRAFT
   $33F8: AD 55 81  LDA AIRSPEED          
   $33FB: D0 1B     BNE L_3418            
 L_33FD:
@@ -1837,7 +1837,7 @@ L_3418:
   $341A: 8D 39 8C  STA $8C39             
   $341D: D0 82     BNE L_33A1            
 L_341F:
-  $341F: AE FC 83  LDX $83FC             
+  $341F: AE FC 83  LDX CURRENT_TILE_ID   
   $3422: BD DF 84  LDA TILE_WATER_CRASH_TBL,X
   $3425: D0 08     BNE L_342F            
   $3427: AD 55 81  LDA AIRSPEED          
@@ -1856,11 +1856,11 @@ L_3437:
 L_3444:
   $3444: AD F6 77  LDA $77F6             
   $3447: F0 7B     BEQ L_34C4            
-  $3449: A5 DC     LDA $DC               
+  $3449: A5 DC     LDA AIRBORNE_FLAG     
   $344B: F0 53     BEQ L_34A0            
   $344D: AC 5A F1  LDY $F15A             
   $3450: D0 06     BNE L_3458            
-  $3452: 20 86 35  JSR L_3586            
+  $3452: 20 86 35  JSR TOUCHDOWN_LEVEL_AIRCRAFT
   $3455: 4C A0 34  JMP L_34A0            
 L_3458:
   $3458: AD F1 83  LDA FLAPS_STATE       
@@ -1894,7 +1894,7 @@ L_348F:
 L_3494:
   $3494: A9 00     LDA #$00              
   $3496: 8D 6D 82  STA PLAYER_ROLL       
-  $3499: 85 DC     STA $DC               
+  $3499: 85 DC     STA AIRBORNE_FLAG     
   $349B: A9 01     LDA #$01              
   $349D: 8D 2D 8C  STA $8C2D             
 L_34A0:
@@ -1916,8 +1916,8 @@ L_34BD:
   $34BF: D0 FC     BNE L_34BD            
   $34C1: 4C 87 2A  JMP SIM_END_AND_LOAD_END
 L_34C4:
-  $34C4: E6 DD     INC $DD               
-  $34C6: A5 DD     LDA $DD               
+  $34C4: E6 DD     INC ENTITY_LOOP_IDX   
+  $34C6: A5 DD     LDA ENTITY_LOOP_IDX   
   $34C8: C9 04     CMP #$04              
   $34CA: F0 03     BEQ L_34CF            
   $34CC: 4C 82 2B  JMP L_2B82            
@@ -1938,7 +1938,7 @@ L_34EA:
   $34EA: 4C FE 26  JMP SIM_MAIN_LOOP     
 L_34ED:
   $34ED: A9 60     LDA #$60               ; '`'
-  $34EF: 8D F0 C5  STA $C5F0             
+  $34EF: 8D F0 C5  STA SFX_IRQ_TICK      
   $34F2: AD 18 D4  LDA SID_MODVOL        
   $34F5: 85 AC     STA $AC               
   $34F7: A9 70     LDA #$70               ; 'p'
@@ -1957,9 +1957,9 @@ L_34FC:
   $3510: A5 44     LDA $44               
   $3512: 49 20     EOR #$20               ; ' '
   $3514: 85 44     STA $44               
-  $3516: 20 4C C3  JSR $C34C             
+  $3516: 20 4C C3  JSR HUD_SET_TEXT_INVERT_MODE
   $3519: 20 DB C2  JSR VIEWPORT_PRINT_STR
-  $351C: 20 5C C3  JSR $C35C             
+  $351C: 20 5C C3  JSR HUD_SET_TEXT_NORMAL_MODE
   $351F: A5 44     LDA $44               
   $3521: 49 20     EOR #$20               ; ' '
   $3523: 85 44     STA $44               
@@ -1970,11 +1970,11 @@ L_3525:
   $352B: A5 AC     LDA $AC               
   $352D: 8D 18 D4  STA SID_MODVOL        
   $3530: A9 AD     LDA #$AD              
-  $3532: 8D F0 C5  STA $C5F0             
+  $3532: 8D F0 C5  STA SFX_IRQ_TICK      
   $3535: A9 00     LDA #$00              
   $3537: 85 58     STA $58               
   $3539: 4C FE 26  JMP SIM_MAIN_LOOP     
-L_353C:
+CHECK_COORD_IN_RUNWAY_BOUNDS:
   $353C: BD C5 83  LDA RUNWAY_COORD_HI,X 
   $353F: 85 50     STA $50               
   $3541: 18        CLC                   
@@ -2018,8 +2018,8 @@ L_357E:
   $3580: C5 40     CMP $40               
   $3582: B0 F4     BCS L_3578            
   $3584: 90 F5     BCC L_357B            
-L_3586:
-  $3586: A5 DC     LDA $DC               
+TOUCHDOWN_LEVEL_AIRCRAFT:
+  $3586: A5 DC     LDA AIRBORNE_FLAG     
   $3588: F0 0A     BEQ L_3594            
   $358A: AD F1 83  LDA FLAPS_STATE       
   $358D: F0 05     BEQ L_3594            
@@ -2028,7 +2028,7 @@ L_3586:
 L_3594:
   $3594: A9 00     LDA #$00              
   $3596: 8D 6D 82  STA PLAYER_ROLL       
-  $3599: 85 DC     STA $DC               
+  $3599: 85 DC     STA AIRBORNE_FLAG     
   $359B: AD 69 82  LDA PLAYER_PITCH      
   $359E: 10 05     BPL L_35A5            
   $35A0: A9 00     LDA #$00              
@@ -2050,40 +2050,40 @@ D_35B1:
   $35B1:  .byte $F9, $19, $13                          ; |...|
 L_35B4:
   $35B4: 4C E8 35  JMP L_35E8            
-L_35B7:
+CLIP_AND_DRAW_LINE_2D:
   $35B7: A0 00     LDY #$00              
   $35B9: 84 4E     STY $4E               
   $35BB: 8E EC 35  STX D_35EC            
   $35BE: A2 00     LDX #$00              
-  $35C0: 20 ED 36  JSR L_36ED            
+  $35C0: 20 ED 36  JSR CLIP_COMPUTE_OUTCODE
   $35C3: 85 02     STA $02               
   $35C5: 90 02     BCC L_35C9            
   $35C7: E6 4E     INC $4E               
 L_35C9:
   $35C9: A2 04     LDX #$04              
-  $35CB: 20 ED 36  JSR L_36ED            
+  $35CB: 20 ED 36  JSR CLIP_COMPUTE_OUTCODE
   $35CE: 85 06     STA $06               
   $35D0: 90 04     BCC L_35D6            
   $35D2: E6 4E     INC $4E               
   $35D4: E6 4E     INC $4E               
 L_35D6:
   $35D6: A4 4E     LDY $4E               
-  $35D8: F0 14     BEQ L_35EE            
+  $35D8: F0 14     BEQ CLIP_BOTH_OUTSIDE_BISECT
   $35DA: 88        DEY                   
   $35DB: F0 08     BEQ L_35E5            
   $35DD: 88        DEY                   
   $35DE: F0 02     BEQ L_35E2            
   $35E0: D0 06     BNE L_35E8            
 L_35E2:
-  $35E2: 20 32 37  JSR L_3732            
+  $35E2: 20 32 37  JSR CLIP_SWAP_ENDPOINTS
 L_35E5:
-  $35E5: 20 4F 37  JSR L_374F            
+  $35E5: 20 4F 37  JSR CLIP_ONE_ENDPOINT 
 L_35E8:
   $35E8: 20 7C 7C  JSR DRAW_LINE_OR_DOT  
 L_35EB:
   $35EB: A2 00     LDX #$00              
   $35ED: 60        RTS                   
-L_35EE:
+CLIP_BOTH_OUTSIDE_BISECT:
   $35EE: A5 02     LDA $02               
   $35F0: 25 06     AND $06               
   $35F2: F0 06     BEQ L_35FA            
@@ -2130,7 +2130,7 @@ L_361C:
   $363C: 85 16     STA $16               
   $363E: 66 15     ROR $15               
   $3640: A2 0C     LDX #$0C              
-  $3642: 20 ED 36  JSR L_36ED            
+  $3642: 20 ED 36  JSR CLIP_COMPUTE_OUTCODE
   $3645: 85 03     STA $03               
   $3647: F0 3B     BEQ L_3684            
   $3649: 25 02     AND $02               
@@ -2187,7 +2187,7 @@ L_3684:
   $36AA: 85 0D     STA $0D               
   $36AC: A5 1C     LDA $1C               
   $36AE: 85 0E     STA $0E               
-  $36B0: 20 4F 37  JSR L_374F            
+  $36B0: 20 4F 37  JSR CLIP_ONE_ENDPOINT 
   $36B3: A5 0B     LDA $0B               
   $36B5: 85 19     STA $19               
   $36B7: A5 0C     LDA $0C               
@@ -2206,7 +2206,7 @@ L_3684:
   $36D1: 85 0D     STA $0D               
   $36D3: A5 21     LDA $21               
   $36D5: 85 0E     STA $0E               
-  $36D7: 20 4F 37  JSR L_374F            
+  $36D7: 20 4F 37  JSR CLIP_ONE_ENDPOINT 
   $36DA: A5 19     LDA $19               
   $36DC: 85 07     STA $07               
   $36DE: A5 1A     LDA $1A               
@@ -2216,7 +2216,7 @@ L_3684:
   $36E6: A5 1C     LDA $1C               
   $36E8: 85 0A     STA $0A               
   $36EA: 4C B4 35  JMP L_35B4            
-L_36ED:
+CLIP_COMPUTE_OUTCODE:
   $36ED: A9 00     LDA #$00              
   $36EF: 85 03     STA $03               
   $36F1: B5 08     LDA $08,X             
@@ -2262,7 +2262,7 @@ L_372B:
   $3730: 18        CLC                   
 L_3731:
   $3731: 60        RTS                   
-L_3732:
+CLIP_SWAP_ENDPOINTS:
   $3732: A2 03     LDX #$03              
 L_3734:
   $3734: B5 07     LDA $07,X             
@@ -2281,7 +2281,7 @@ D_3749:
   $3749:  .byte $EA, $1F, $41                          ; |..A|
 D_374C:
   $374C:  .byte $37, $38, $38                          ; |788|
-L_374F:
+CLIP_ONE_ENDPOINT:
   $374F: A5 07     LDA $07               
   $3751: 85 04     STA $04               
   $3753: A5 08     LDA $08               
@@ -2648,10 +2648,10 @@ L_3A13:
 L_3A16:
   $3A16: 98        TYA                   
   $3A17: 60        RTS                   
-L_3A18:
+MATH_DIV16_SIGNED:
   $3A18: A5 AA     LDA $AA               
   $3A1A: 85 A8     STA $A8               
-  $3A1C: 10 0D     BPL L_3A2B            
+  $3A1C: 10 0D     BPL MATH_DIV16_UNSIGNED
   $3A1E: 38        SEC                   
   $3A1F: A9 00     LDA #$00              
   $3A21: E5 A9     SBC $A9               
@@ -2659,7 +2659,7 @@ L_3A18:
   $3A25: A9 00     LDA #$00              
   $3A27: E5 AA     SBC $AA               
   $3A29: 85 AA     STA $AA               
-L_3A2B:
+MATH_DIV16_UNSIGNED:
   $3A2B: A2 08     LDX #$08              
   $3A2D: A5 4D     LDA $4D               
   $3A2F: F0 08     BEQ L_3A39            
@@ -2766,7 +2766,7 @@ L_3ADD:
   $3AE1: 4C BF 3A  JMP L_3ABF            
 D_3AE4:
   $3AE4:  .byte $40, $20, $10, $08, $04, $02, $01      ; |@ .....|
-L_3AEB:
+MATH_ATAN2_16:
   $3AEB: A9 00     LDA #$00              
   $3AED: 85 03     STA $03               
   $3AEF: A5 4D     LDA $4D               
@@ -2812,7 +2812,7 @@ L_3B1B:
 L_3B38:
   $3B38: A9 60     LDA #$60               ; '`'
   $3B3A: 8D A8 3A  STA $3AA8             
-  $3B3D: 20 2B 3A  JSR L_3A2B            
+  $3B3D: 20 2B 3A  JSR MATH_DIV16_UNSIGNED
   $3B40: A9 F0     LDA #$F0              
   $3B42: 8D A8 3A  STA $3AA8             
   $3B45: E0 05     CPX #$05              
@@ -2908,10 +2908,10 @@ L_3BC6:
 L_3BCE:
   $3BCE: A9 01     LDA #$01              
   $3BD0: 25 DA     AND FRAME_COUNTER     
-  $3BD2: F0 03     BEQ L_3BD7            
+  $3BD2: F0 03     BEQ UPDATE_RADAR_AND_SAMS
 L_3BD4:
-  $3BD4: 4C 32 B8  JMP $B832             
-L_3BD7:
+  $3BD4: 4C 32 B8  JMP UPDATE_COCKPIT_INSTRUMENTS
+UPDATE_RADAR_AND_SAMS:
   $3BD7: AD FF 04  LDA $04FF             
   $3BDA: D0 03     BNE L_3BDF            
   $3BDC: A9 1F     LDA #$1F              
@@ -2963,7 +2963,7 @@ L_3C30:
   $3C3A: 85 3D     STA $3D               
   $3C3C: 85 02     STA $02               
   $3C3E: 85 5C     STA $5C               
-  $3C40: AD FF 03  LDA $03FF             
+  $3C40: AD FF 03  LDA IN_FRIENDLY_AIRSPACE
   $3C43: F0 06     BEQ L_3C4B            
   $3C45: 4C C3 3E  JMP L_3EC3            
 L_3C48:
@@ -3028,7 +3028,7 @@ L_3C82:
   $3CC1: 85 F2     STA $F2               
   $3CC3: AD 35 82  LDA PLAYER_Z_HI       
   $3CC6: 85 F3     STA $F3               
-  $3CC8: 20 AA FB  JSR $FBAA             
+  $3CC8: 20 AA FB  JSR MATH_NORM_ABS16_VEC
   $3CCB: A6 3D     LDX $3D               
   $3CCD: A5 F5     LDA $F5               
   $3CCF: 9D D0 0E  STA $0ED0,X           
@@ -3230,7 +3230,7 @@ L_3E4D:
   $3E4D: A2 09     LDX #$09              
   $3E4F: 4C 7F 3E  JMP L_3E7F            
 L_3E52:
-  $3E52: 20 EB 3A  JSR L_3AEB            
+  $3E52: 20 EB 3A  JSR MATH_ATAN2_16     
   $3E55: A5 3E     LDA $3E               
   $3E57: 49 80     EOR #$80              
   $3E59: 8D FE 03  STA $03FE             
@@ -3263,7 +3263,7 @@ L_3E8A:
   $3E8E: 85 A5     STA $A5               
   $3E90: EE 0C F2  INC $F20C             
   $3E93: 20 51 F2  JSR MR_RECORD_HIT     
-  $3E96: 20 CF 7B  JSR $7BCF             
+  $3E96: 20 CF 7B  JSR SFX_PLAY_SAM_ALERT
   $3E99: A6 3D     LDX $3D               
   $3E9B: AD AC F0  LDA $F0AC             
   $3E9E: 8D 09 56  STA $5609             
@@ -3293,9 +3293,9 @@ L_3EC3:
   $3ED2: D0 12     BNE L_3EE6            
 L_3ED4:
   $3ED4: A5 9E     LDA $9E               
-  $3ED6: F0 17     BEQ L_3EEF            
+  $3ED6: F0 17     BEQ CHECK_AIRSPACE_AND_SPAWN_AI
   $3ED8: A5 7D     LDA $7D               
-  $3EDA: 10 13     BPL L_3EEF            
+  $3EDA: 10 13     BPL CHECK_AIRSPACE_AND_SPAWN_AI
   $3EDC: E6 9E     INC $9E               
   $3EDE: 4C 9C 3F  JMP L_3F9C            
 L_3EE1:
@@ -3304,13 +3304,13 @@ L_3EE1:
 L_3EE6:
   $3EE6: A5 9E     LDA $9E               
   $3EE8: C9 01     CMP #$01              
-  $3EEA: D0 03     BNE L_3EEF            
+  $3EEA: D0 03     BNE CHECK_AIRSPACE_AND_SPAWN_AI
   $3EEC: 4C 5A 3F  JMP L_3F5A            
-L_3EEF:
+CHECK_AIRSPACE_AND_SPAWN_AI:
   $3EEF: A9 00     LDA #$00              
   $3EF1: 8D 0C 3D  STA D_3D0C            
   $3EF4: A9 00     LDA #$00              
-  $3EF6: 8D FF 03  STA $03FF             
+  $3EF6: 8D FF 03  STA IN_FRIENDLY_AIRSPACE
   $3EF9: AC D5 F0  LDY $F0D5             
 L_3EFC:
   $3EFC: AD 85 81  LDA PLAYER_X_HI       
@@ -3324,7 +3324,7 @@ L_3EFC:
   $3F11: D9 E2 F0  CMP $F0E2,Y           
   $3F14: B0 08     BCS L_3F1E            
   $3F16: A9 01     LDA #$01              
-  $3F18: 8D FF 03  STA $03FF             
+  $3F18: 8D FF 03  STA IN_FRIENDLY_AIRSPACE
   $3F1B: 4C D4 3B  JMP L_3BD4            
 L_3F1E:
   $3F1E: 88        DEY                   
@@ -3340,7 +3340,7 @@ L_3F2C:
   $3F32: AD B0 F0  LDA $F0B0             
   $3F35: 4A        LSR A                 
   $3F36: 8D 08 56  STA $5608             
-  $3F39: 20 B2 C7  JSR $C7B2             
+  $3F39: 20 B2 C7  JSR FIND_NEAREST_AIRBASE
   $3F3C: A4 0A     LDY $0A               
   $3F3E: C0 FF     CPY #$FF              
   $3F40: F0 15     BEQ L_3F57            
@@ -3349,7 +3349,7 @@ L_3F2C:
 L_3F47:
   $3F47: B9 6E 82  LDA ENEMY_ACTIVE_FLAGS,Y
   $3F4A: 30 08     BMI L_3F54            
-  $3F4C: 20 6F C7  JSR $C76F             
+  $3F4C: 20 6F C7  JSR SPAWN_ENEMY_AIRCRAFT
   $3F4F: E6 67     INC $67               
   $3F51: 4C D4 3B  JMP L_3BD4            
 L_3F54:
@@ -3363,7 +3363,7 @@ L_3F5A:
 L_3F5F:
   $3F5F: A9 00     LDA #$00              
   $3F61: 85 9E     STA $9E               
-  $3F63: 4C EF 3E  JMP L_3EEF            
+  $3F63: 4C EF 3E  JMP CHECK_AIRSPACE_AND_SPAWN_AI
   $3F66:  .byte $A6, $08, $E0, $03, $B0, $0A, $C6, $0D ; |........|
   $3F6E:  .byte $BD, $6E, $82, $09, $01, $9D, $6E, $82 ; |.n....n.|
   $3F76:  .byte $A5, $0D, $F0, $1B, $A9, $01, $85, $5C ; |.......\|
@@ -3372,7 +3372,7 @@ L_3F5F:
   $3F8E:  .byte $0D, $D0, $F4, $A9, $00, $85, $67, $A9 ; |......g.|
   $3F96:  .byte $FF, $85, $9E, $4C, $EF, $3E           ; |...L.>|
 L_3F9C:
-  $3F9C: 4C EF 3E  JMP L_3EEF            
+  $3F9C: 4C EF 3E  JMP CHECK_AIRSPACE_AND_SPAWN_AI
   $3F9F:  .byte $01, $02, $03, $05, $07, $09, $0B, $0D ; |........|
   $3FA7:  .byte $0F                                    ; |.|
 D_3FA8:

@@ -35,10 +35,12 @@ Loaded by `s` (`$0900`) via its load table at `$0C08` (`S_LOAD_TABLE`). The flig
 | `$00D7` | `VIEW_ANGLE_OFFSET` | Camera look-direction yaw offset (`$00` front, `$40` right, `$C0` left, `$80` rear) |
 | `$00D8` / `$00D9` | `STICK_Y_HOLD_CNT` / `STICK_X_HOLD_CNT` | Stick hold repeat/damping counters |
 | `$00DA` | `FRAME_COUNTER` | Incremented simulation frame tick counter |
+| `$00DC` | `AIRBORNE_FLAG` | `0` = on ground, nonzero = airborne (cleared by `TOUCHDOWN_LEVEL_AIRCRAFT` `$3586`) |
+| `$00DD` | `ENTITY_LOOP_IDX` | Active aircraft slot index (`0..2` = enemies, `3` = player) in `SIM_UPDATE_ENEMIES` |
 | `$00F8` | `ECM_STATE` | Radar ECM jammer active state (`KEY_TOGGLE_ECM` `$2A38`) |
 | `$00F9` | `IR_JAMMER_STATE` | Infrared jammer active state (`KEY_TOGGLE_IR_JAMMER` `$2A54`) |
 | `$00FA` | `DECOY_TRIGGER` | Chaff/flare decoy deployment trigger (`KEY_DEPLOY_DECOY` `$2A70`) |
-| `$00FF` | `AUTOPILOT_FLAG` | Autopilot engaged flag (`KEY_TOGGLE_AUTOPILOT` `$2A26`) |
+| `$00FF` | `AUTOPILOT_FLAG` | Autopilot engaged / active waypoint index (`KEY_TOGGLE_AUTOPILOT` `$2A26`, `COMPUTE_AUTOPILOT_BEARING` `$7AC0`) |
 
 ### 1.2 Resident Segment Layout (`$0900–$FFF8`)
 
@@ -99,32 +101,36 @@ Loaded by `s` (`$0900`) via its load table at `$0C08` (`S_LOAD_TABLE`). The flig
 
 ### 1.4 Key Flight Simulator Subroutines
 
+See [`docs/SIM_ARCHITECTURE.md`](SIM_ARCHITECTURE.md) for the full per-frame call graph, 3D rendering pipeline, flight physics, stealth/SAM detection, and SID audio architecture. Key entry points across `m`, `n`, `sb`, and `mr`:
+
 | Address | Symbol | Module | Role |
 |---|---|---|---|
-| `$26B7` | `SIM_ENTRY` | `m` | Entry point jumped to by `s` after loading all Side 2 segments |
-| `$26FE` | `SIM_MAIN_LOOP` | `m` | Per-frame simulation & rendering loop (camera sync, VSync wait, `SIM_BLINK_INDICATORS`, `MR_FLIGHT_SYSTEMS_TICK`, `SIM_FRAME_RENDER_TICK`, stick & 32-key dispatch) |
+| `$26B7` / `$26FE` | `SIM_ENTRY` / `SIM_MAIN_LOOP` | `m` | Flight sim entry & main loop (camera sync, VSync, blink/systems/flip tick, stick & 32-key dispatch) |
 | `$2A87` | `SIM_END_AND_LOAD_END` | `m` | Exits flight loop and loads `end` (`$7000`) to transition back to Side 1 debriefing |
-| `$3897` | `MATH_TAN_MUL16` | `m` | Signed 16-bit `($A9/$AA) * tan($A8 & $3F)` via `TAN_TABLE` (`$7788`) |
-| `$38C2` / `$38CB` | `MATH_COS_MUL16` / `MATH_SIN_MUL16` | `m` | Signed 16-bit `($A9/$AA) * cos($A8)` or `sin($A8)` via `ABS_SIN_TABLE` (`$7688`) |
-| `$38DE` | `MATH_MUL16X8_SIGNED` | `m` | Unrolled shift-and-add signed 16x8 multiply `($A9/$AA * A) >> 8` -> `$A6/$A7` |
-| `$7A3C` | `SWAP_VIEWPORT_BUFFER` | `n` | Flip double-buffered 3D viewport |
-| `$7C47` / `$7C9D` | `PLOT_PIXEL_3D` / `DRAW_LINE_3D` | `n` | Viewport bitmap pixel & Bresenham line primitives (`SET_DRAW_COLOR` `$7FD4`) |
-| `$851C` | `SIM_FRAME_RENDER_TICK` | `sb` | Main 3D frame render coordinator |
+| `$2B67` / `$2DCA` | `SIM_UPDATE_ENEMIES` / `UPDATE_PLAYER_FLIGHT` | `m` | Aircraft loop (`0..2` enemies, `3` player: `UPDATE_ENGINE_AND_FUEL` `$2FDD`, `UPDATE_DRAG_AND_AIRSPEED` `$3037`, `INTEGRATE_AIRCRAFT_POS` `$3170`, `UPDATE_GROUND_ROLL_AND_ALT` `$32C9`) |
+| `$33B5` | `CHECK_RUNWAY_LANDING` | `m` | Checks all 12 runways/carriers (`CHECK_COORD_IN_RUNWAY_BOUNDS` `$353C`) or water/crash flag (`$84DF`) on touchdown |
+| `$35B7` | `CLIP_AND_DRAW_LINE_2D` | `m` | 2D viewport line clipper (outcodes `$36ED`, midpoint bisection `$35EE`, single-end clip `$374F`) |
+| `$3897–$3B66` | `MATH_TAN/COS/SIN_MUL16`, `MATH_DIV16_SIGNED/UNSIGNED`, `MATH_ATAN2_16` | `m` | Fixed-point trig, log-domain 16-bit divide (`$3A18`/`$3A2B`), and octant `atan2` (`$3AEB`/`$3B66`) |
+| `$3BD7` / `$3EEF` | `UPDATE_RADAR_AND_SAMS` / `CHECK_AIRSPACE_AND_SPAWN_AI` | `m` | Log-domain stealth RCS detection, SAM tracking/firing, friendly airspace check (`$03FF`), interceptor spawning |
+| `$7A3C` / `$7AC0` | `SWAP_VIEWPORT_BUFFER` / `COMPUTE_AUTOPILOT_BEARING` | `n` | Double-buffer swap & waypoint bearing computation |
+| `$7B87` / `$7BCF` | `DRAW_MFD_RADAR_BLIPS` / `SFX_PLAY_SAM_ALERT` | `n` | MFD radar blip plotting & SID Voice 3 threat alerts |
+| `$7C47` / `$7C9D` / `$7E7D` | `PLOT_PIXEL_3D` / `DRAW_LINE_3D` / `TRACE_POLY_EDGE_A/B` | `n` | Viewport bitmap pixel, line & polygon edge primitives (`SET_DRAW_COLOR` `$7FD4`) |
+| `$851C` | `SIM_FRAME_RENDER_TICK` | `sb` | Flips `VIEWPORT_BUF_IDX`, updates `$44`/`$2E`, arms `VSYNC_WAIT_FLAG` |
 | `$8D29` | `LOAD_HUD_SPRITE_SHAPE` | `sb` | Unpack compressed HUD sprite shape `A` from `lh` (`$E000`) into VIC sprite slot `X` |
-| `$931B` | `DRAW_HORIZON_AND_SKY` | `sb` | Draw pitched/rolled horizon & sky gradient (uses indirect vector `$951E/$951F`) |
-| `$A34E` | `DRAW_3D_PRIMITIVES` | `sb` | Draw projected 3D polygons/lines/dots for aircraft & world objects |
-| `$A900` | `COPY_AIRCRAFT_VERTS` | `sb` | Copy enemy aircraft vertices from `$7040`/`$7240` for transform |
-| `$AE5C` | `TRANSFORM_BASIS_AXES` | `sb` | Transform world object basis axes (`$1AF7–$1CA8`) into camera space |
-| `$AFDB` / `$B07E` / `$B0C6` | `BUILD_SHARED_WORLD_VERTS` / `BUILD_NEGATED_WORLD_VERTS` / `BUILD_SHIFTED_WORLD_VERTS` | `sb` | Reconstruct `w0`–`w4` 3D object vertices from transformed basis vectors |
-| `$B1E0` | `LOAD_AIRCRAFT_MODEL_SLOT` | `sb` | Stream a `za`–`zm` 3D enemy model into `$7240` or `$7040` |
-| `$C21A` | `DRAW_HUD_GLYPH` | `sb` | Render clipped HUD bitmap glyph from `h3` (`$5250`/`$528C`) |
-| `$C2C4` / `$C2DB` | `HUD_PRINT_STR` / `VIEWPORT_PRINT_STR` | `sb` | Print string `($D4/$D5)` onto static cockpit/MFD or active 3D viewport (banks `$01=$30` to read under I/O/KERNAL) |
-| `$C482` / `$C485` / `$C48A` | `SET_COCKPIT_LAMP_ON` / `SET_COCKPIT_LAMP_OFF` / `DRAW_COCKPIT_LAMP` | `sb` | Light or extinguish cockpit warning/status indicator lamps (`$02CF,X` / `$03CF,X` / `$C546+`) |
-| `$C744` | `SID_SILENCE_ALL` | `sb` | Mute all SID sound channels |
-| `$CD0F` | `UPDATE_MFD_DISPLAY` | `sb` | Refresh Multi-Function Display (`CLEAR_MFD_WINDOW` `$B810`) |
-| `$F251` | `MR_RECORD_HIT` | `mr` | Evaluate and record weapon impact & print hit/miss feedback |
-| `$F3FF` | `MR_FLIGHT_SYSTEMS_TICK` | `mr` | Per-frame flight systems & weapon-bay state update |
-| `$FD2A` | `MATH_MUL_COS_PITCH` | `mr` | Multiply `$A6/$A7` by `cos(PLAYER_PITCH)` via `MATH_COS_MUL16` |
+| `$8D94` / `$8DA3` / `$8F67` | `TICK_WEAPON_IMPACT_TIMER` / `CHECK_GROUND_TARGET_HIT` / `MARK_TILE_OBJECT_DESTROYED` | `sb` | Ground ordnance impact check, crater bitmask clearing & primary target check (`$8F95`) |
+| `$9090` / `$931B` | `COMPUTE_HORIZON_LINE` / `DRAW_HORIZON_AND_SKY` | `sb` | Horizon pitch/roll math and sky/ground fill |
+| `$95F3` / `$A07D` / `$A0C4` | `RENDER_WORLD_TILES_PASS` / `RENDER_TILE_PLACEMENTS` / `TRANSFORM_AND_DRAW_3D_OBJ` | `sb` | Two-pass 3D world tile traversal, destruction-model swap & object rendering |
+| `$A34E` / `$A40F` / `$A47A` | `DRAW_3D_PRIMITIVES` / `PROJECT_VERTEX_3D` / `CLIP_3D_SEGMENT_NEAR_Z` | `sb` | 3D perspective projection (`X/Z`, `Y/Z`), near-Z clipping & primitive dispatch |
+| `$AB93` / `$AE5C` / `$AFDB–$B0C6` | `BUILD_ROT_MATRIX_TRIG` / `TRANSFORM_BASIS_AXES` / `BUILD_*_WORLD_VERTS` | `sb` | Euler trig matrix & shared world-object vertex table reconstruction |
+| `$B1E1` / `$B380` | `SELECT_AIRCRAFT_MODEL_PTR` / `RENDER_ENEMY_AIRCRAFT_3D` | `sb` | Enemy aircraft LOD model selection & 3D rendering |
+| `$B6E9` | `SCAN_KEYBOARD_MATRIX` | `sb` | CIA1 keyboard matrix scanner |
+| `$B832` / `$CD0F` | `UPDATE_COCKPIT_INSTRUMENTS` / `UPDATE_MFD_DISPLAY` | `sb` | Per-frame cockpit lamps, HUD digits (`$C365`/`$C4E3`), stealth bar (`$C4C6`), compass (`$C141`) & MFD refresh |
+| `$C2C4` / `$C2DB` | `HUD_PRINT_STR` / `VIEWPORT_PRINT_STR` | `sb` | Print string `($D4/$D5)` onto cockpit/MFD or 3D viewport (banks `$01=$30` under KERNAL) |
+| `$C482` / `$C485` / `$C48A` | `SET_COCKPIT_LAMP_ON` / `SET_COCKPIT_LAMP_OFF` / `DRAW_COCKPIT_LAMP` | `sb` | Light/extinguish/blink (`$C2B1`) cockpit warning indicator lamps |
+| `$C5D3–$C766` | `SFX_ENGINE_START`, `SFX_IRQ_TICK`, `SFX_PLAY_EXPLOSION`, `SID_SILENCE_ALL` | `sb` | 3-voice SID flight sound effects engine |
+| `$C76F` / `$C7B2` | `SPAWN_ENEMY_AIRCRAFT` / `FIND_NEAREST_AIRBASE` | `sb` | Enemy interceptor airbase lookup & aircraft spawning |
+| `$CD64` / `$CE3E` / `$CEE1` | `COMPUTE_MISSILE_LEAD_ANGLES` / `UPDATE_INFLIGHT_WEAPONS` / `CHECK_WEAPON_IN_RETICLE` | `sb` | In-flight weapon updates, lead angles & seeker reticle checks |
+| `$F251` / `$F3FF` / `$FD6D` | `MR_RECORD_HIT` / `MR_FLIGHT_SYSTEMS_TICK` / `UPDATE_MFD_TACTICAL_MAP` | `mr` | Combat hit recording, flight systems tick, speed-brake (`$FD3A`), and Left MFD zoomed tactical map renderer |
 
 ---
 

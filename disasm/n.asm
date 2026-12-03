@@ -89,7 +89,7 @@ L_7A8E:
   $7ABA: 69 BA     ADC #$BA              
   $7ABC: 99 5F 88  STA $885F,Y           
   $7ABF: 60        RTS                   
-L_7AC0:
+COMPUTE_AUTOPILOT_BEARING:
   $7AC0: A6 FF     LDX AUTOPILOT_FLAG    
   $7AC2: BD 27 E9  LDA $E927,X           
   $7AC5: 0A        ASL A                 
@@ -127,7 +127,7 @@ L_7AC0:
   $7B02: A5 AC     LDA $AC               
   $7B04: E5 50     SBC $50               
   $7B06: 85 4D     STA $4D               
-  $7B08: 20 EB 3A  JSR $3AEB             
+  $7B08: 20 EB 3A  JSR MATH_ATAN2_16     
   $7B0B: 38        SEC                   
   $7B0C: A5 3E     LDA $3E               
   $7B0E: E5 A0     SBC $A0               
@@ -154,7 +154,7 @@ L_7B20:
   $7B37: E6 07     INC $07               
   $7B39: 20 47 7C  JSR PLOT_PIXEL_3D     
   $7B3C: 60        RTS                   
-L_7B3D:
+UPDATE_WAYPOINT_MARKER_SPR:
   $7B3D: 18        CLC                   
   $7B3E: A9 05     LDA #$05              
   $7B40: 65 FF     ADC AUTOPILOT_FLAG    
@@ -198,7 +198,7 @@ D_7B84:
   $7B84:  .byte $00                                    ; |.|
 D_7B85:
   $7B85:  .byte $00, $00                               ; |..|
-L_7B87:
+DRAW_MFD_RADAR_BLIPS:
   $7B87: A2 06     LDX #$06              
   $7B89: 86 3D     STX $3D               
 L_7B8B:
@@ -229,39 +229,39 @@ D_7BC1:
   $7BC1:  .byte $FF, $09, $09, $0A, $24, $24, $08      ; |....$$.|
 D_7BC8:
   $7BC8:  .byte $40, $40, $40, $0A, $24, $24, $09      ; |@@@.$$.|
-L_7BCF:
-  $7BCF: 20 66 C7  JSR $C766             
+SFX_PLAY_SAM_ALERT:
+  $7BCF: 20 66 C7  JSR SFX_SILENCE_VOICE3
   $7BD2: A9 07     LDA #$07              
   $7BD4: 8D CB C5  STA $C5CB             
   $7BD7: A9 0E     LDA #$0E              
   $7BD9: 8D D1 C5  STA $C5D1             
   $7BDC: 8D D0 C5  STA $C5D0             
-L_7BDF:
+SFX_PLAY_VOICE3_TONE_A:
   $7BDF: A2 21     LDX #$21               ; '!'
   $7BE1: A0 86     LDY #$86              
   $7BE3: A9 F2     LDA #$F2              
 L_7BE5:
-  $7BE5: 20 08 7C  JSR L_7C08            
+  $7BE5: 20 08 7C  JSR SFX_START_VOICE3  
   $7BE8: A2 00     LDX #$00              
   $7BEA: F0 26     BEQ L_7C12            
-L_7BEC:
+SFX_PLAY_VOICE3_TONE_B:
   $7BEC: A9 60     LDA #$60               ; '`'
   $7BEE: 8D D0 C5  STA $C5D0             
   $7BF1: A2 21     LDX #$21               ; '!'
   $7BF3: A0 37     LDY #$37               ; '7'
   $7BF5: A9 72     LDA #$72               ; 'r'
   $7BF7: D0 EC     BNE L_7BE5            
-L_7BF9:
+SFX_PLAY_VOICE3_LO_BEEP:
   $7BF9: A0 20     LDY #$20               ; ' '
   $7BFB: D0 02     BNE L_7BFF            
-L_7BFD:
+SFX_PLAY_VOICE3_HI_BEEP:
   $7BFD: A0 60     LDY #$60               ; '`'
 L_7BFF:
   $7BFF: A2 11     LDX #$11              
   $7C01: A9 08     LDA #$08              
   $7C03: 8D 13 D4  STA SID_V3_AD         
   $7C06: A9 86     LDA #$86              
-L_7C08:
+SFX_START_VOICE3:
   $7C08: 8D 14 D4  STA SID_V3_SR         
   $7C0B: 8E 12 D4  STX SID_V3_CTRL       
   $7C0E: 8C 0F D4  STY SID_V3_FREQHI     
@@ -269,7 +269,7 @@ L_7C08:
 L_7C12:
   $7C12: 8E CE C5  STX $C5CE             
   $7C15: 60        RTS                   
-L_7C16:
+SFX_PLAY_VOICE2_SWEEP:
   $7C16: A9 18     LDA #$18              
   $7C18: 8D CC C5  STA $C5CC             
   $7C1B: A9 FF     LDA #$FF              
@@ -283,7 +283,7 @@ SFX_SILENCE_VOICE2:
   $7C2C: A9 02     LDA #$02              
 L_7C2E:
   $7C2E: A2 81     LDX #$81              
-L_7C30:
+SFX_START_VOICE2:
   $7C30: 8E 0B D4  STX SID_V2_CTRL       
   $7C33: 8E CD C5  STX $C5CD             
   $7C36: 8D 08 D4  STA SID_V2_FREQHI     
@@ -395,7 +395,7 @@ L_7CF1:
   $7CF5: 90 09     BCC L_7D00            
   $7CF7: A5 11     LDA $11               
   $7CF9: F0 03     BEQ L_7CFE            
-  $7CFB: 4C 2A 7F  JMP L_7F2A            
+  $7CFB: 4C 2A 7F  JMP TRACE_POLY_EDGE_B 
 L_7CFE:
   $7CFE: A5 0F     LDA $0F               
 L_7D00:
@@ -519,7 +519,7 @@ L_7DCE:
   $7DCE: A5 28     LDA $28               
   $7DD0: C9 1E     CMP #$1E              
   $7DD2: 90 03     BCC L_7DD7            
-  $7DD4: 4C 7D 7E  JMP L_7E7D            
+  $7DD4: 4C 7D 7E  JMP TRACE_POLY_EDGE_A 
 L_7DD7:
   $7DD7: 85 4F     STA $4F               
   $7DD9: E6 4F     INC $4F               
@@ -615,7 +615,7 @@ L_7E78:
   $7E7A: D0 C0     BNE L_7E3C            
 L_7E7C:
   $7E7C: 60        RTS                   
-L_7E7D:
+TRACE_POLY_EDGE_A:
   $7E7D: 8E A7 7E  STX D_7EA7            
   $7E80: A9 80     LDA #$80              
   $7E82: 85 4C     STA $4C               
@@ -715,7 +715,7 @@ L_7F25:
   $7F25: C6 11     DEC $11               
   $7F27: D0 C8     BNE L_7EF1            
   $7F29: 60        RTS                   
-L_7F2A:
+TRACE_POLY_EDGE_B:
   $7F2A: 8E 50 7F  STX D_7F50            
   $7F2D: A9 80     LDA #$80              
   $7F2F: 85 4C     STA $4C               

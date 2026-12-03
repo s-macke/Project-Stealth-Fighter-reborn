@@ -487,7 +487,7 @@ L_4C54:
   $4C6F: 85 9F     STA $9F               
   $4C71: 85 DA     STA FRAME_COUNTER     
   $4C73: 85 DB     STA $DB               
-  $4C75: 85 DC     STA $DC               
+  $4C75: 85 DC     STA AIRBORNE_FLAG     
   $4C77: 85 71     STA VSYNC_WAIT_FLAG   
   $4C79: 85 D6     STA KEY_ACTION_IDX    
   $4C7B: 85 D7     STA VIEW_ANGLE_OFFSET 
@@ -583,10 +583,10 @@ L_4D27:
   $4D2D: A9 01     LDA #$01              
   $4D2F: 85 FF     STA AUTOPILOT_FLAG    
   $4D31: 8D C2 FA  STA $FAC2             
-  $4D34: 20 3D 7B  JSR $7B3D             
+  $4D34: 20 3D 7B  JSR UPDATE_WAYPOINT_MARKER_SPR
   $4D37: A9 00     LDA #$00              
   $4D39: 85 FF     STA AUTOPILOT_FLAG    
-  $4D3B: 20 3D 7B  JSR $7B3D             
+  $4D3B: 20 3D 7B  JSR UPDATE_WAYPOINT_MARKER_SPR
   $4D3E: A9 B0     LDA #$B0              
   $4D40: 8D F8 EF  STA $EFF8             
   $4D43: AD 7D F1  LDA $F17D             
@@ -693,7 +693,7 @@ L_4ECF:
   $4ED1: 85 83     STA MFD_MODE          
   $4ED3: 8D F5 83  STA $83F5             
   $4ED6: 20 0F CD  JSR UPDATE_MFD_DISPLAY
-  $4ED9: 20 5C C3  JSR $C35C             
+  $4ED9: 20 5C C3  JSR HUD_SET_TEXT_NORMAL_MODE
   $4EDC: 20 10 B8  JSR CLEAR_MFD_WINDOW  
   $4EDF: A9 8E     LDA #$8E              
   $4EE1: 85 D4     STA HUD_STR_PTR_LO    

@@ -93,7 +93,7 @@ MR_RECORD_HIT:
   $F279: A9 2C     LDA #$2C               ; ','
   $F27B: 20 5E F3  JSR L_F35E            
   $F27E: 60        RTS                   
-L_F27F:
+CHECK_MISSILE_RELEASE_READY:
   $F27F: A5 A1     LDA $A1               
   $F281: 30 01     BMI L_F284            
   $F283: 60        RTS                   
@@ -179,7 +179,7 @@ L_F2E3:
   $F312: 8D 41 5B  STA $5B41             
   $F315: A9 05     LDA #$05              
   $F317: 8D 30 BA  STA $BA30             
-  $F31A: 20 2A C7  JSR $C72A             
+  $F31A: 20 2A C7  JSR SFX_PLAY_EXPLOSION
   $F31D: A9 2C     LDA #$2C               ; ','
   $F31F: 4C 2D F3  JMP L_F32D            
 L_F322:
@@ -228,7 +228,7 @@ MR_UPDATE_WEAPON_COUNT:
   $F37C: B9 01 F0  LDA $F001,Y           
   $F37F: E9 04     SBC #$04              
   $F381: 99 01 F0  STA $F001,Y           
-L_F384:
+CHECK_HUD_REFRESH_BIT:
   $F384: AD E6 83  LDA $83E6             
   $F387: 29 08     AND #$08              
   $F389: F0 05     BEQ L_F390            
@@ -292,7 +292,7 @@ L_F3F6:
   $F3FE: 60        RTS                   
 MR_FLIGHT_SYSTEMS_TICK:
   $F3FF: 20 63 7B  JSR $7B63             
-  $F402: 20 3E CE  JSR $CE3E             
+  $F402: 20 3E CE  JSR UPDATE_INFLIGHT_WEAPONS
   $F405: AD F1 83  LDA FLAPS_STATE       
   $F408: F0 0F     BEQ L_F419            
   $F40A: AD 55 81  LDA AIRSPEED          
@@ -658,7 +658,7 @@ L_F687:
   $F6DE: E5 08     SBC $08               
   $F6E0: 85 08     STA $08               
 L_F6E2:
-  $F6E2: 20 AA FB  JSR L_FBAA            
+  $F6E2: 20 AA FB  JSR MATH_NORM_ABS16_VEC
   $F6E5: A5 20     LDA $20               
   $F6E7: 4A        LSR A                 
   $F6E8: A5 08     LDA $08               
@@ -767,7 +767,7 @@ L_F78C:
   $F790: 85 20     STA $20               
   $F792: D0 38     BNE L_F7CC            
 L_F794:
-  $F794: 20 EB 3A  JSR $3AEB             
+  $F794: 20 EB 3A  JSR MATH_ATAN2_16     
   $F797: A6 1C     LDX $1C               
   $F799: 38        SEC                   
   $F79A: A5 3E     LDA $3E               
@@ -992,7 +992,7 @@ L_F920:
   $F94B: AD 35 82  LDA PLAYER_Z_HI       
   $F94E: FD A8 01  SBC $01A8,X           
   $F951: 85 F3     STA $F3               
-  $F953: 20 AA FB  JSR L_FBAA            
+  $F953: 20 AA FB  JSR MATH_NORM_ABS16_VEC
   $F956: A0 03     LDY #$03              
 L_F958:
   $F958: A5 F5     LDA $F5               
@@ -1055,7 +1055,7 @@ L_F9D1:
   $F9D1: AD EC 83  LDA ACTIVE_WEAPON     
   $F9D4: 29 E0     AND #$E0              
   $F9D6: D0 03     BNE L_F9DB            
-  $F9D8: 20 64 CD  JSR $CD64             
+  $F9D8: 20 64 CD  JSR COMPUTE_MISSILE_LEAD_ANGLES
 L_F9DB:
   $F9DB: A9 00     LDA #$00              
   $F9DD: 8D FF 05  STA $05FF             
@@ -1291,7 +1291,7 @@ L_FB9E:
   $FBA6: 20 7A FC  JSR L_FC7A            
 L_FBA9:
   $FBA9: 60        RTS                   
-L_FBAA:
+MATH_NORM_ABS16_VEC:
   $FBAA: A5 EF     LDA $EF               
   $FBAC: 10 0C     BPL L_FBBA            
   $FBAE: A9 00     LDA #$00              
@@ -1408,7 +1408,7 @@ L_FC72:
 D_FC73:
   $FC73:  .byte $00, $20, $40, $60, $80, $A0, $C0      ; |. @`...|
 L_FC7A:
-  $FC7A: 20 66 C7  JSR $C766             
+  $FC7A: 20 66 C7  JSR SFX_SILENCE_VOICE3
   $FC7D: 60        RTS                   
 L_FC7E:
   $FC7E: AD 35 82  LDA PLAYER_Z_HI       
@@ -1526,7 +1526,7 @@ L_FD68:
   $FD68: A9 05     LDA #$05              
   $FD6A: 85 88     STA BAY_DOOR_STATE    
   $FD6C: 60        RTS                   
-L_FD6D:
+UPDATE_MFD_TACTICAL_MAP:
   $FD6D: 20 E0 FF  JSR L_FFE0            
   $FD70: AD F4 83  LDA $83F4             
   $FD73: F0 19     BEQ L_FD8E            

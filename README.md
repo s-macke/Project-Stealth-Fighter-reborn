@@ -25,7 +25,8 @@ Reverse-engineering project and Web port of MicroProse's 1987 Commodore 64 steal
 │   ├── FILE_INVENTORY.md     # Complete catalog of all 100 files, RLE format & memory map
 │   ├── 3D_MODELS.md          # Binary specification for za-zm aircraft & w0-w4 world 3D models
 │   ├── THEATER_FORMAT.md     # Binary specification for world tilemaps, placements & math tables
-│   └── MEMORY_MAP.md         # Verified runtime zero-page, RAM state & subroutine reference
+│   ├── MEMORY_MAP.md         # Verified runtime zero-page, RAM state & subroutine reference
+│   └── SIM_ARCHITECTURE.md   # Flight simulator loop, 3D pipeline, physics, stealth & audio specs
 └── tools/
     ├── rle.py                # MicroProse RLE decompressor & stealth fighter boot unpacker
     ├── render_vic.py         # Pure-Python VIC-II graphics renderer (PNG exporter)
@@ -74,5 +75,5 @@ See [docs/FILE_INVENTORY.md](docs/FILE_INVENTORY.md) for the complete file-by-fi
 - [x] Reverse-engineer MicroProse RLE compression and Side 1 / Side 2 load tables
 - [x] Build reusable tooling (`tools/`) for RLE unpacking, VIC-II bitmap/charset/sprite rendering, and C64-aware MOS 6502 disassembly
 - [x] Decode theater map formats (`w0`–`w4`, `m0`–`m4`, `j0`–`j4`, `f0`–`f4`), 3D geometry (`za`–`zm`, `w0`–`w4`), and math lookup tables (`lt`, `mt`, `ld`)
-- [ ] Disassemble and document flight physics, 3D renderer, stealth/radar model, and weapons/AI (`m`, `sb`, `i`, `n`, `mr`)
+- [x] Disassemble and document flight physics, 3D renderer, stealth/radar model, and weapons/AI (`m`, `sb`, `i`, `n`, `mr`)
 - [ ] Implement Web port (Canvas/WebGL renderer, Web Audio, pre-flight/briefing/debriefing UI, flight simulator)
