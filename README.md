@@ -18,14 +18,18 @@ Reverse-engineering project and Web port of MicroProse's 1987 Commodore 64 steal
 │   ├── disk/
 │   │   └── F-19_Stealth_Fighter_1987_Microprose.d81   # Source 800 KB 1581 disk image
 │   └── extract/              # 100 extracted C64 PRG files (read-only originals)
+├── disasm/
+│   ├── *.asm                 # Flow-based annotated 6502 disassemblies for all code modules
+│   └── symbols/              # Verified per-group symbol maps (side2, side1, debrief, title)
 ├── docs/
 │   ├── FILE_INVENTORY.md     # Complete catalog of all 100 files, RLE format & memory map
-│   └── 3D_MODELS.md          # Binary specification for za-zm 3D enemy aircraft wireframes
+│   ├── 3D_MODELS.md          # Binary specification for za-zm aircraft & w0-w4 world 3D models
+│   └── MEMORY_MAP.md         # Verified runtime zero-page, RAM state & subroutine reference
 └── tools/
     ├── rle.py                # MicroProse RLE decompressor & stealth fighter boot unpacker
     ├── render_vic.py         # Pure-Python VIC-II graphics renderer (PNG exporter)
     ├── disasm6502.py         # C64-aware flow-based (recursive-descent) MOS 6502 disassembler
-    └── extract_3d.py         # 3D enemy aircraft (za-zm) JSON/OBJ/wireframe PNG extractor
+    └── extract_3d.py         # 3D enemy aircraft (za-zm) & world objects (w0-w4) extractor
 ```
 
 ## Quick Start (Reverse-Engineering Tools)
@@ -42,9 +46,10 @@ python3 tools/render_vic.py --all --out build/images
 # Extract all 13 3D enemy aircraft models (LOD 0 & LOD 1) to JSON, OBJ & wireframe PNGs
 python3 tools/extract_3d.py --all --out build/models --render build/images/models
 
-# Disassemble a game module at its verified runtime load address with C64 symbols
+# Disassemble a game module (auto-loads disasm/symbols/<group>.json) or regenerate all 19 modules
 python3 tools/disasm6502.py --list-modules
 python3 tools/disasm6502.py --module s
+python3 tools/disasm6502.py --all-modules --out-dir disasm
 ```
 
 ## Original Game Architecture (Summary)
@@ -54,9 +59,9 @@ The source `.d81` image is a 1990 1581 conversion by **DSD** merging both sides 
 - **Boot & Title Sequence:** `stealth fighter` (multi-stage crunched PRG containing DSD's 1581 cracktro + MicroProse boot loader), `ms` (SID music), `d3`/`wd` (3D rotating F-19 intro), `tt`/`lg`/`mm`/`tn`/`cr` (title & credits screens).
 - **Pre-Flight & Debriefing (Side 1):** `st` (main menu, pilot logbook, aircraft ID quiz, mission generator), `br` (mission briefing), `in` (weapons bay loadout), `ng` (debriefing, ratings, promotions, medals), plus 9 character-mode UI screens (`am`, `cb`, `cl`, `nb`, `gd`, `bd`, `gr`, `dh`, `ts`) and 15 multicolor bitmap/overlay files (`rc`, `r0`–`r6`, `l0`–`l4`, `bq`).
 - **World Theaters & 3D Aircraft:** 5 regions (`0` Libya Training, `1` Libya, `2` Persian Gulf, `3` North Cape, `4` Central Europe), each defined by 4 RLE-compressed files (`w0`–`w4`, `m0`–`m4`, `j0`–`j4`, `f0`–`f4`), plus 13 pre-relocated 3D enemy aircraft models (`za`–`zm`).
-- **Flight Simulator (Side 2):** Loaded by `s` (`$0900`) into a tightly packed 64 KB memory map: `m` (`$2583`), `lt` (`$4000`), `i` (`$4800`), `h3`/`h2`/`hd`/`ld`, `mt`, `n`, `ai0`–`ai3`, `sb` (`$8503–$CF7D`, 19 KB simulation core), `cp` (cockpit VIC-II graphics), `lh` (3D ground-object geometry), `cd`, `is` (HUD sprites), `mr` (`$F1C8`, combat/ejection results), and `end` (return-to-debriefing loader).
+- **Flight Simulator (Side 2):** Loaded by `s` (`$0900`) into a tightly packed 64 KB memory map: `m` (`$2583`), `lt` (`$4000`), `i` (`$4800`), `h3`/`h2`/`hd`/`ld`, `mt`, `n`, `ai0`–`ai3`, `sb` (`$8503–$CF7D`, 19 KB simulation core), `cp` (cockpit VIC-II graphics), `lh` (compressed HUD/cockpit sprite shapes), `cd`, `is` (hardware sprites), `mr` (`$F1C8`, combat/ejection results), and `end` (return-to-debriefing loader).
 
-See [docs/FILE_INVENTORY.md](docs/FILE_INVENTORY.md) for the complete file-by-file breakdown, exact RLE decompression algorithm, and Side 2 runtime memory map.
+See [docs/FILE_INVENTORY.md](docs/FILE_INVENTORY.md) for the complete file-by-file breakdown and [docs/MEMORY_MAP.md](docs/MEMORY_MAP.md) for the verified runtime symbol and memory reference.
 
 ## Roadmap
 

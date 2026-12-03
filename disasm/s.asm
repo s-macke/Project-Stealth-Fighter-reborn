@@ -1,10 +1,11 @@
 ; Module: s (Side 2 flight simulator loader)
 ; File:   data/extract/s (1124 bytes, PRG header=$8000)
 ; Base:   $0900-$0D62 (1122 bytes)
+; Symbols: disasm/symbols/side2.json
 ; Mode:   flow-based recursive descent (group: s, m, i, n, sb, mr)
 ; Stats:  213 instructions, 461 B code (41.1%), 661 B data/unreached
 
-L_0900:
+S_LOADER_MAIN:
   $0900: 4C 03 09  JMP L_0903            
 L_0903:
   $0903: 78        SEI                   
@@ -92,7 +93,7 @@ L_09A8:
   $09B5: 4D 31 03  EOR LOAD_VEC_HI       
   $09B8: 20 03 68  JSR $6803             
   $09BB: A2 00     LDX #$00              
-  $09BD: 20 D3 0B  JSR L_0BD3            
+  $09BD: 20 D3 0B  JSR S_LOAD_ENTRY      
   $09C0: A9 40     LDA #$40               ; '@'
   $09C2: 85 A5     STA $A5               
   $09C4: 85 A7     STA $A7               
@@ -104,7 +105,7 @@ L_09A8:
   $09D0: 85 A9     STA $A9               
   $09D2: A9 0F     LDA #$0F              
   $09D4: 85 AA     STA $AA               
-  $09D6: 20 00 0D  JSR L_0D00            
+  $09D6: 20 00 0D  JSR S_MEMCPY_UNDER_IO 
   $09D9: A9 08     LDA #$08              
   $09DB: 85 A5     STA $A5               
   $09DD: 85 A7     STA $A7               
@@ -116,7 +117,7 @@ L_09A8:
   $09E9: 85 A9     STA $A9               
   $09EB: A9 01     LDA #$01              
   $09ED: 85 AA     STA $AA               
-  $09EF: 20 00 0D  JSR L_0D00            
+  $09EF: 20 00 0D  JSR S_MEMCPY_UNDER_IO 
   $09F2: A9 00     LDA #$00              
   $09F4: 85 A5     STA $A5               
   $09F6: 85 A7     STA $A7               
@@ -128,7 +129,7 @@ L_09A8:
   $0A02: 85 A9     STA $A9               
   $0A04: A9 03     LDA #$03              
   $0A06: 85 AA     STA $AA               
-  $0A08: 20 0B 0D  JSR L_0D0B            
+  $0A08: 20 0B 0D  JSR S_MEMCPY          
   $0A0B: A9 00     LDA #$00              
   $0A0D: 85 A5     STA $A5               
   $0A0F: 85 A7     STA $A7               
@@ -140,18 +141,18 @@ L_09A8:
   $0A1B: 85 A9     STA $A9               
   $0A1D: A9 08     LDA #$08              
   $0A1F: 85 AA     STA $AA               
-  $0A21: 20 00 0D  JSR L_0D00            
+  $0A21: 20 00 0D  JSR S_MEMCPY_UNDER_IO 
   $0A24: A2 02     LDX #$02              
 L_0A26:
-  $0A26: 20 D3 0B  JSR L_0BD3            
+  $0A26: 20 D3 0B  JSR S_LOAD_ENTRY      
   $0A29: E8        INX                   
   $0A2A: E0 0F     CPX #$0F              
   $0A2C: D0 F8     BNE L_0A26            
   $0A2E: A2 0F     LDX #$0F              
-  $0A30: 20 D3 0B  JSR L_0BD3            
+  $0A30: 20 D3 0B  JSR S_LOAD_ENTRY      
   $0A33: A9 30     LDA #$30               ; '0'
   $0A35: 85 01     STA CPU_PORT          
-  $0A37: 20 00 48  JSR $4800             
+  $0A37: 20 00 48  JSR SIM_INIT          
   $0A3A: A9 35     LDA #$35               ; '5'
   $0A3C: 85 01     STA CPU_PORT          
   $0A3E: AD 11 D0  LDA VIC_CTRL1         
@@ -167,7 +168,7 @@ L_0A4A:
   $0A52: 9A        TXS                   
   $0A53: 20 00 68  JSR $6800             
   $0A56: 78        SEI                   
-  $0A57: 4C B7 26  JMP $26B7             
+  $0A57: 4C B7 26  JMP SIM_ENTRY         
 D_0A5A:
   $0A5A:  .byte $00, $28, $50, $78, $A0, $C8, $F0, $18 ; |.(Px....|
   $0A62:  .byte $40, $68, $90, $B8, $E0, $08, $30, $58 ; |@h....0X|
@@ -227,7 +228,7 @@ D_0BA9:
   $0BD1:  .byte $60                                    ; |`|
 D_0BD2:
   $0BD2:  .byte $00                                    ; |.|
-L_0BD3:
+S_LOAD_ENTRY:
   $0BD3: 20 8C 0A  JSR L_0A8C            
   $0BD6: 8A        TXA                   
   $0BD7: 48        PHA                   
@@ -254,7 +255,7 @@ L_0BD3:
   $0C05: 68        PLA                   
   $0C06: AA        TAX                   
   $0C07: 60        RTS                   
-D_0C08:
+S_LOAD_TABLE:
   $0C08:  .byte $43                                    ; |C|
 D_0C09:
   $0C09:  .byte $50                                    ; |P|
@@ -333,13 +334,13 @@ D_0CD7:
   $0CEF:  .byte $00, $00, $00, $00, $00, $00, $00, $00 ; |........|
   $0CF7:  .byte $00, $00, $00, $00, $00, $00, $00, $00 ; |........|
   $0CFF:  .byte $00                                    ; |.|
-L_0D00:
+S_MEMCPY_UNDER_IO:
   $0D00: 20 2C 0D  JSR L_0D2C            
   $0D03: 78        SEI                   
-  $0D04: 20 0B 0D  JSR L_0D0B            
+  $0D04: 20 0B 0D  JSR S_MEMCPY          
   $0D07: 20 36 0D  JSR L_0D36            
   $0D0A: 60        RTS                   
-L_0D0B:
+S_MEMCPY:
   $0D0B: A0 00     LDY #$00              
   $0D0D: A6 AA     LDX $AA               
   $0D0F: F0 0E     BEQ L_0D1F            

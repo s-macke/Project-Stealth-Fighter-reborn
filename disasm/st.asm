@@ -1,11 +1,12 @@
 ; Module: st (Side 1 main menu, pilot logbook & mission orchestrator)
 ; File:   data/extract/st (12174 bytes, PRG header=$8000)
 ; Base:   $0900-$388C (12172 bytes)
+; Symbols: disasm/symbols/side1.json
 ; Mode:   flow-based recursive descent (group: st, in, br)
 ; Stats:  1900 instructions, 4323 B code (35.5%), 7849 B data/unreached
 ; Notice: indirect JMP(s) at $183E
 
-L_0900:
+ST_MAIN:
   $0900: A9 01     LDA #$01              
   $0902: 8D B9 14  STA D_14B9            
   $0905: A9 36     LDA #$36               ; '6'
@@ -16,7 +17,7 @@ L_0900:
   $0912: 8D 11 D0  STA VIC_CTRL1         
   $0915: 20 FF 17  JSR INLINE_LOAD       
   $0918: 42 52 00 5C  .inline "BR", $5C00
-  $091C: AD 57 CF  LDA $CF57             
+  $091C: AD 57 CF  LDA MISSION_REGION    
   $091F: 8D 39 8E  STA $8E39             
   $0922: AD 58 CF  LDA $CF58             
   $0925: 8D 3A 8E  STA $8E3A             
@@ -34,7 +35,7 @@ L_0900:
   $0948: A9 A0     LDA #$A0              
   $094A: A2 D0     LDX #$D0              
   $094C: A0 10     LDY #$10              
-  $094E: 20 1E 8F  JSR $8F1E             
+  $094E: 20 1E 8F  JSR BR_MEMCPY_PAGES   
   $0951: 20 FF 17  JSR INLINE_LOAD       
   $0954: 43 4C 00 A0  .inline "CL", $A000
   $0958: A2 00     LDX #$00              
@@ -43,7 +44,7 @@ L_0900:
   $095F: A9 A0     LDA #$A0              
   $0961: A2 E0     LDX #$E0              
   $0963: A0 10     LDY #$10              
-  $0965: 20 1E 8F  JSR $8F1E             
+  $0965: 20 1E 8F  JSR BR_MEMCPY_PAGES   
   $0968: 20 FF 17  JSR INLINE_LOAD       
   $096B: 4E 42 00 B0  .inline "NB", $B000
   $096F: A2 00     LDX #$00              
@@ -54,7 +55,7 @@ L_0900:
   $097D: A2 00     LDX #$00              
   $097F: A9 A0     LDA #$A0              
   $0981: 20 22 17  JSR RLE_DECOMPRESS    
-  $0984: 20 E3 36  JSR L_36E3            
+  $0984: 20 E3 36  JSR ST_INIT_SPRITE_BANKS
   $0987: 20 00 04  JSR $0400             
   $098A: A5 52     LDA $52               
   $098C: 8D 30 03  STA LOAD_VEC_LO       
@@ -109,7 +110,7 @@ L_09ED:
   $09F9: A9 D0     LDA #$D0              
   $09FB: A2 F8     LDX #$F8              
   $09FD: A0 04     LDY #$04              
-  $09FF: 20 1E 8F  JSR $8F1E             
+  $09FF: 20 1E 8F  JSR BR_MEMCPY_PAGES   
   $0A02: A9 00     LDA #$00              
   $0A04: 8D 20 D0  STA VIC_BORDER        
   $0A07: 8D 21 D0  STA VIC_BG0           
@@ -227,23 +228,23 @@ L_0AE8:
   $0AF7: 20 58 8F  JSR $8F58             
 L_0AFA:
   $0AFA: 20 2A 37  JSR L_372A            
-  $0AFD: AE 3A CF  LDX $CF3A             
+  $0AFD: AE 3A CF  LDX PILOT_STATUS      
   $0B00: F0 12     BEQ L_0B14            
   $0B02: A9 0C     LDA #$0C              
   $0B04: 8D 26 D0  STA VIC_SPMC1         
   $0B07: A0 03     LDY #$03              
   $0B09: A2 12     LDX #$12              
   $0B0B: A9 14     LDA #$14              
-  $0B0D: 20 30 37  JSR L_3730            
+  $0B0D: 20 30 37  JSR ST_POSITION_CURSOR_SPR
   $0B10: A9 01     LDA #$01              
   $0B12: D0 02     BNE L_0B16            
 L_0B14:
   $0B14: A9 04     LDA #$04              
 L_0B16:
   $0B16: 85 32     STA $32               
-L_0B18:
-  $0B18: 20 84 93  JSR $9384             
-  $0B1B: AD 3A CF  LDA $CF3A             
+ST_MENU_LOOP:
+  $0B18: 20 84 93  JSR BR_CLEAR_DISPLAY  
+  $0B1B: AD 3A CF  LDA PILOT_STATUS      
   $0B1E: F0 07     BEQ L_0B27            
   $0B20: A2 AB     LDX #$AB              
   $0B22: A9 15     LDA #$15              
@@ -267,7 +268,7 @@ L_0B2B:
   $0B45: A2 3A     LDX #$3A               ; ':'
   $0B47: A9 CF     LDA #$CF              
   $0B49: 20 A4 91  JSR $91A4             
-  $0B4C: AD 3A CF  LDA $CF3A             
+  $0B4C: AD 3A CF  LDA PILOT_STATUS      
   $0B4F: F0 04     BEQ L_0B55            
   $0B51: A9 0C     LDA #$0C              
   $0B53: D0 02     BNE L_0B57            
@@ -291,7 +292,7 @@ L_0B65:
   $0B77: A5 32     LDA $32               
   $0B79: C5 3F     CMP $3F               
   $0B7B: F0 E8     BEQ L_0B65            
-  $0B7D: AD 3A CF  LDA $CF3A             
+  $0B7D: AD 3A CF  LDA PILOT_STATUS      
   $0B80: F0 0D     BEQ L_0B8F            
   $0B82: A5 32     LDA $32               
   $0B84: C9 04     CMP #$04              
@@ -310,17 +311,17 @@ L_0B97:
   $0B9E: 20 FF 17  JSR INLINE_LOAD       
   $0BA1: 53 46 00 C0  .inline "SF", $C000
   $0BA5: B0 06     BCS L_0BAD            
-  $0BA7: 20 C8 0C  JSR L_0CC8            
-  $0BAA: 4C 18 0B  JMP L_0B18            
+  $0BA7: 20 C8 0C  JSR ST_DISPLAY_STATUS_MSG
+  $0BAA: 4C 18 0B  JMP ST_MENU_LOOP      
 L_0BAD:
   $0BAD: 20 D8 0C  JSR L_0CD8            
   $0BB0: 20 BD 37  JSR L_37BD            
   $0BB3: F0 06     BEQ L_0BBB            
   $0BB5: 20 B8 0C  JSR L_0CB8            
-  $0BB8: 4C 18 0B  JMP L_0B18            
+  $0BB8: 4C 18 0B  JMP ST_MENU_LOOP      
 L_0BBB:
   $0BBB: 20 E0 0C  JSR L_0CE0            
-  $0BBE: 4C 18 0B  JMP L_0B18            
+  $0BBE: 4C 18 0B  JMP ST_MENU_LOOP      
 L_0BC1:
   $0BC1: C9 01     CMP #$01              
   $0BC3: D0 39     BNE L_0BFE            
@@ -328,7 +329,7 @@ L_0BC1:
   $0BC7: A2 F9     LDX #$F9              
   $0BC9: A9 16     LDA #$16              
   $0BCB: 20 5F 0E  JSR L_0E5F            
-  $0BCE: 20 84 93  JSR $9384             
+  $0BCE: 20 84 93  JSR BR_CLEAR_DISPLAY  
   $0BD1: A9 03     LDA #$03              
   $0BD3: 85 34     STA $34               
   $0BD5: 85 36     STA $36               
@@ -342,13 +343,13 @@ L_0BC1:
   $0BE6: 20 D0 93  JSR $93D0             
   $0BE9: 20 16 90  JSR $9016             
   $0BEC: 10 03     BPL L_0BF1            
-  $0BEE: 4C 18 0B  JMP L_0B18            
+  $0BEE: 4C 18 0B  JMP ST_MENU_LOOP      
 L_0BF1:
   $0BF1: A9 00     LDA #$00              
-  $0BF3: 8D 3A CF  STA $CF3A             
+  $0BF3: 8D 3A CF  STA PILOT_STATUS      
   $0BF6: A0 0A     LDY #$0A              
 L_0BF8:
-  $0BF8: 99 4B CF  STA $CF4B,Y           
+  $0BF8: 99 4B CF  STA PILOT_RANK,Y      
   $0BFB: 88        DEY                   
   $0BFC: 10 FA     BPL L_0BF8            
 L_0BFE:
@@ -362,10 +363,10 @@ L_0BFE:
   $0C0B: 38        SEC                   
   $0C0C: B0 06     BCS L_0C14            
   $0C0E: 20 D0 0C  JSR L_0CD0            
-  $0C11: 4C 18 0B  JMP L_0B18            
+  $0C11: 4C 18 0B  JMP ST_MENU_LOOP      
 L_0C14:
   $0C14: AD 39 8E  LDA $8E39             
-  $0C17: 8D 57 CF  STA $CF57             
+  $0C17: 8D 57 CF  STA MISSION_REGION    
   $0C1A: AD 3A 8E  LDA $8E3A             
   $0C1D: 8D 58 CF  STA $CF58             
   $0C20: AD 3B 8E  LDA $8E3B             
@@ -379,7 +380,7 @@ L_0C14:
   $0C38: A9 DC     LDA #$DC              
   $0C3A: A0 22     LDY #$22               ; '"'
 L_0C3C:
-  $0C3C: 59 3A CF  EOR $CF3A,Y           
+  $0C3C: 59 3A CF  EOR PILOT_STATUS,Y    
   $0C3F: 88        DEY                   
   $0C40: 10 FA     BPL L_0C3C            
   $0C42: 8D 5D CF  STA $CF5D             
@@ -387,10 +388,10 @@ L_0C3C:
   $0C48: 20 F1 37  JSR L_37F1            
   $0C4B: F0 06     BEQ L_0C53            
   $0C4D: 20 C0 0C  JSR L_0CC0            
-  $0C50: 4C 18 0B  JMP L_0B18            
+  $0C50: 4C 18 0B  JMP ST_MENU_LOOP      
 L_0C53:
   $0C53: 20 F0 0C  JSR L_0CF0            
-  $0C56: 4C 18 0B  JMP L_0B18            
+  $0C56: 4C 18 0B  JMP ST_MENU_LOOP      
 L_0C59:
   $0C59: C9 03     CMP #$03              
   $0C5B: F0 03     BEQ L_0C60            
@@ -399,7 +400,7 @@ L_0C60:
   $0C60: 20 D7 37  JSR L_37D7            
   $0C63: 90 06     BCC L_0C6B            
   $0C65: 20 F8 0C  JSR L_0CF8            
-  $0C68: 4C 18 0B  JMP L_0B18            
+  $0C68: 4C 18 0B  JMP ST_MENU_LOOP      
 L_0C6B:
   $0C6B: A9 DC     LDA #$DC              
   $0C6D: A0 22     LDY #$22               ; '"'
@@ -410,14 +411,14 @@ L_0C6F:
   $0C75: CD 23 C0  CMP $C023             
   $0C78: F0 06     BEQ L_0C80            
   $0C7A: 20 00 0D  JSR L_0D00            
-  $0C7D: 4C 18 0B  JMP L_0B18            
+  $0C7D: 4C 18 0B  JMP ST_MENU_LOOP      
 L_0C80:
   $0C80: B9 00 C0  LDA $C000,Y           
-  $0C83: 99 3A CF  STA $CF3A,Y           
+  $0C83: 99 3A CF  STA PILOT_STATUS,Y    
   $0C86: C8        INY                   
   $0C87: C0 23     CPY #$23               ; '#'
   $0C89: 90 F5     BCC L_0C80            
-  $0C8B: AD 57 CF  LDA $CF57             
+  $0C8B: AD 57 CF  LDA MISSION_REGION    
   $0C8E: 8D 39 8E  STA $8E39             
   $0C91: AD 58 CF  LDA $CF58             
   $0C94: 8D 3A 8E  STA $8E3A             
@@ -443,7 +444,7 @@ L_0CC0:
   $0CC2: A9 0D     LDA #$0D              
   $0CC4: 38        SEC                   
   $0CC5: 4C 05 0D  JMP L_0D05            
-L_0CC8:
+ST_DISPLAY_STATUS_MSG:
   $0CC8: A2 7D     LDX #$7D               ; '}'
   $0CCA: A9 0D     LDA #$0D              
   $0CCC: 38        SEC                   
@@ -489,7 +490,7 @@ L_0D05:
   $0D08: 48        PHA                   
   $0D09: A9 01     LDA #$01              
   $0D0B: 85 30     STA $30               
-  $0D0D: 20 84 93  JSR $9384             
+  $0D0D: 20 84 93  JSR BR_CLEAR_DISPLAY  
   $0D10: 68        PLA                   
   $0D11: AA        TAX                   
   $0D12: 68        PLA                   
@@ -621,7 +622,7 @@ L_0ED5:
   $0EDB: E6 31     INC $31               
   $0EDD: 4C A3 0E  JMP L_0EA3            
 L_0EE0:
-  $0EE0: 20 00 5C  JSR $5C00             
+  $0EE0: 20 00 5C  JSR BR_BRIEFING_MAIN  
   $0EE3: A9 04     LDA #$04              
   $0EE5: 85 32     STA $32               
   $0EE7: 4C BD 0F  JMP L_0FBD            
@@ -655,7 +656,7 @@ L_0F04:
   $0F22: A0 04     LDY #$04              
   $0F24: A2 0E     LDX #$0E              
   $0F26: A9 0D     LDA #$0D              
-  $0F28: 20 30 37  JSR L_3730            
+  $0F28: 20 30 37  JSR ST_POSITION_CURSOR_SPR
 L_0F2B:
   $0F2B: 20 58 19  JSR L_1958            
 L_0F2E:
@@ -784,7 +785,7 @@ L_0FF1:
   $103B: 8D 61 13  STA D_1361            
 L_103E:
   $103E: 20 52 14  JSR L_1452            
-  $1041: 20 84 93  JSR $9384             
+  $1041: 20 84 93  JSR BR_CLEAR_DISPLAY  
   $1044: 18        CLC                   
   $1045: A5 32     LDA $32               
   $1047: 6D 7C 19  ADC D_197C            
@@ -848,7 +849,7 @@ L_108D:
   $10B7: A5 31     LDA $31               
   $10B9: C9 04     CMP #$04              
   $10BB: 90 D0     BCC L_108D            
-  $10BD: 20 84 93  JSR $9384             
+  $10BD: 20 84 93  JSR BR_CLEAR_DISPLAY  
   $10C0: A9 64     LDA #$64               ; 'd'
   $10C2: A0 03     LDY #$03              
 L_10C4:
@@ -879,7 +880,7 @@ L_10CE:
   $10F4: 20 52 14  JSR L_1452            
   $10F7: 20 D0 93  JSR $93D0             
   $10FA: 20 52 14  JSR L_1452            
-  $10FD: 20 84 93  JSR $9384             
+  $10FD: 20 84 93  JSR BR_CLEAR_DISPLAY  
   $1100: A2 D8     LDX #$D8              
   $1102: A9 15     LDA #$15              
   $1104: AC E9 11  LDY D_11E9            
@@ -998,7 +999,7 @@ L_1203:
   $1209: 51 30 00 C0  .inline "Q0", $C000
   $120D: 90 08     BCC L_1217            
   $120F: A9 01     LDA #$01              
-  $1211: 20 A6 12  JSR L_12A6            
+  $1211: 20 A6 12  JSR ST_PROMPT_DISK_SWAP
   $1214: 4C 03 12  JMP L_1203            
 L_1217:
   $1217: 20 03 04  JSR $0403             
@@ -1055,9 +1056,9 @@ L_1298:
   $129B: 88        DEY                   
   $129C: D0 FA     BNE L_1298            
   $129E: A9 02     LDA #$02              
-  $12A0: 20 A6 12  JSR L_12A6            
-  $12A3: 4C 00 39  JMP $3900             
-L_12A6:
+  $12A0: 20 A6 12  JSR ST_PROMPT_DISK_SWAP
+  $12A3: 4C 00 39  JMP IN_LOADOUT_MAIN   
+ST_PROMPT_DISK_SWAP:
   $12A6: A2 02     LDX #$02              
   $12A8: C9 01     CMP #$01              
   $12AA: D0 0C     BNE L_12B8            
@@ -1073,7 +1074,7 @@ L_12B8:
   $12BE: CA        DEX                   
   $12BF: 10 F7     BPL L_12B8            
 L_12C1:
-  $12C1: 20 84 93  JSR $9384             
+  $12C1: 20 84 93  JSR BR_CLEAR_DISPLAY  
   $12C4: A2 EA     LDX #$EA              
   $12C6: A9 12     LDA #$12              
   $12C8: 20 C0 93  JSR $93C0             
@@ -1171,7 +1172,7 @@ L_13C7:
   $13CD: 85 19     STA $19               
 L_13CF:
   $13CF: 20 52 14  JSR L_1452            
-  $13D2: 20 84 93  JSR $9384             
+  $13D2: 20 84 93  JSR BR_CLEAR_DISPLAY  
   $13D5: 18        CLC                   
   $13D6: A5 32     LDA $32               
   $13D8: A6 31     LDX $31               
@@ -2384,7 +2385,7 @@ D_20DD:
   $32A5:  .text "Risk: Ultimate"
   $32B3:  .byte $00                                    ; |.|
 L_32B4:
-  $32B4: 20 84 93  JSR $9384             
+  $32B4: 20 84 93  JSR BR_CLEAR_DISPLAY  
   $32B7: A2 4F     LDX #$4F               ; 'O'
   $32B9: A9 33     LDA #$33               ; '3'
   $32BB: 20 C0 93  JSR $93C0             
@@ -2470,7 +2471,7 @@ D_334E:
   $3490:  .text " believed to be present in this area."
   $34B5:  .byte $00                                    ; |.|
 L_34B6:
-  $34B6: 20 84 93  JSR $9384             
+  $34B6: 20 84 93  JSR BR_CLEAR_DISPLAY  
   $34B9: A2 52     LDX #$52               ; 'R'
   $34BB: A9 35     LDA #$35               ; '5'
   $34BD: 20 C0 93  JSR $93C0             
@@ -2492,7 +2493,7 @@ L_34B6:
   $34E7: A9 0C     LDA #$0C              
   $34E9: 85 36     STA $36               
   $34EB: 20 D0 93  JSR $93D0             
-  $34EE: 20 84 93  JSR $9384             
+  $34EE: 20 84 93  JSR BR_CLEAR_DISPLAY  
   $34F1: A2 6C     LDX #$6C               ; 'l'
   $34F3: A9 35     LDA #$35               ; '5'
   $34F5: 20 C0 93  JSR $93C0             
@@ -2558,7 +2559,7 @@ L_35E1:
   $35F3: 8E 1F 36  STX D_361F            
   $35F6: 0A        ASL A                 
   $35F7: A8        TAY                   
-  $35F8: B9 37 36  LDA D_3637,Y          
+  $35F8: B9 37 36  LDA ST_IRQ_HANDLER_TBL,Y
   $35FB: 8D 14 03  STA IRQ_VEC_LO        
   $35FE: B9 38 36  LDA D_3638,Y          
   $3601: 8D 15 03  STA IRQ_VEC_HI        
@@ -2586,11 +2587,11 @@ L_3618:
   $3632: 8D 19 D0  STA VIC_IRR           
   $3635: 58        CLI                   
   $3636: 60        RTS                   
-D_3637:
+ST_IRQ_HANDLER_TBL:
   $3637:  .byte $3B                                    ; |;|
 D_3638:
   $3638:  .byte $36, $9A, $36                          ; |6.6|
-L_363B:
+ST_RASTER_IRQ_SPLIT:
   $363B: AD 12 D0  LDA VIC_RASTER        
   $363E: C9 39     CMP #$39               ; '9'
   $3640: 90 41     BCC L_3683            
@@ -2635,7 +2636,7 @@ L_3683:
   $3697: D0 3E     BNE L_36D7            
 L_3699:
   $3699: 60        RTS                   
-L_369A:
+ST_RASTER_IRQ_SPRITES:
   $369A: AD 12 D0  LDA VIC_RASTER        
   $369D: C9 C2     CMP #$C2              
   $369F: 90 1C     BCC L_36BD            
@@ -2648,7 +2649,7 @@ L_36AA:
   $36AD: A0 04     LDY #$04              
   $36AF: A2 14     LDX #$14              
   $36B1: A9 13     LDA #$13              
-  $36B3: 20 30 37  JSR L_3730            
+  $36B3: 20 30 37  JSR ST_POSITION_CURSOR_SPR
   $36B6: A9 00     LDA #$00              
   $36B8: 8D 12 D0  STA VIC_RASTER        
   $36BB: F0 1A     BEQ L_36D7            
@@ -2661,7 +2662,7 @@ L_36BD:
   $36C9: 18        CLC                   
   $36CA: AD 61 13  LDA D_1361            
   $36CD: 69 01     ADC #$01              
-  $36CF: 20 30 37  JSR L_3730            
+  $36CF: 20 30 37  JSR ST_POSITION_CURSOR_SPR
   $36D2: A9 C2     LDA #$C2              
   $36D4: 8D 12 D0  STA VIC_RASTER        
 L_36D7:
@@ -2675,7 +2676,7 @@ L_36D7:
   $36E1: 40        RTI                   
 D_36E2:
   $36E2:  .byte $00                                    ; |.|
-L_36E3:
+ST_INIT_SPRITE_BANKS:
   $36E3: A0 00     LDY #$00              
   $36E5: A9 FF     LDA #$FF              
 L_36E7:
@@ -2717,7 +2718,7 @@ L_372A:
   $372A: A9 00     LDA #$00              
   $372C: 8D 15 D0  STA VIC_SPENA         
   $372F: 60        RTS                   
-L_3730:
+ST_POSITION_CURSOR_SPR:
   $3730: 0A        ASL A                 
   $3731: 0A        ASL A                 
   $3732: 0A        ASL A                 

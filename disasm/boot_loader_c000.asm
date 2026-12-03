@@ -1,9 +1,10 @@
 ; File:   build/unpacked/boot_loader_c000.prg (PRG header=$C000, base=$C000-$D7B2)
+; Symbols: disasm/symbols/title.json
 ; Mode:   flow-based recursive descent (group: boot_loader_c000.prg)
 ; Stats:  559 instructions, 1255 B code (20.7%), 4811 B data/unreached
 ; Notice: indirect JMP(s) at $C7ED
 
-L_C000:
+BOOT_MAIN:
   $C000: 78        SEI                   
   $C001: A9 7F     LDA #$7F              
   $C003: 8D 0D DC  STA CIA1_ICR          
@@ -40,7 +41,7 @@ L_C000:
   $C056: A9 FF     LDA #$FF              
   $C058: 8D 04 DD  STA CIA2_TALO         
   $C05B: 8D 05 DD  STA CIA2_TAHI         
-  $C05E: 20 64 C3  JSR L_C364            
+  $C05E: 20 64 C3  JSR BOOT_INSTALL_IRQ  
   $C061: A9 00     LDA #$00              
   $C063: 8D 15 D0  STA VIC_SPENA         
   $C066: 8D 20 D0  STA VIC_BORDER        
@@ -49,35 +50,35 @@ L_C000:
   $C06E: 8D 18 D0  STA VIC_MEMPTR        
   $C071: A9 03     LDA #$03              
   $C073: 8D 00 DD  STA CIA2_PRA          
-  $C076: 20 4D C2  JSR L_C24D            
+  $C076: 20 4D C2  JSR BOOT_CLEAR_TEXT_SCR
   $C079: A9 1B     LDA #$1B              
   $C07B: 8D 11 D0  STA VIC_CTRL1         
   $C07E: A9 C8     LDA #$C8              
   $C080: 8D 16 D0  STA VIC_CTRL2         
-  $C083: 20 FC C1  JSR L_C1FC            
+  $C083: 20 FC C1  JSR BOOT_SHOW_CREDITS_PAGE
   $C086: A9 C8     LDA #$C8              
   $C088: 8D E0 C3  STA D_C3E0            
 L_C08B:
   $C08B: AD E0 C3  LDA D_C3E0            
   $C08E: D0 FB     BNE L_C08B            
   $C090: A9 20     LDA #$20               ; ' '
-  $C092: 20 F5 C2  JSR L_C2F5            
-  $C095: 20 13 C2  JSR L_C213            
+  $C092: 20 F5 C2  JSR BOOT_PRINT_CHAR   
+  $C095: 20 13 C2  JSR BOOT_SHOW_TECH_ORDER
   $C098: 20 AE C7  JSR TT_INLINE_LOAD    
   $C09B: 44 33 00 81  .inline "D3", $8100
   $C09F: 20 AE C7  JSR TT_INLINE_LOAD    
   $C0A2: 57 44 FB 97  .inline "WD", $97FB
   $C0A6: 20 AE C7  JSR TT_INLINE_LOAD    
   $C0A9: 54 54 00 20  .inline "TT", $2000
-  $C0AD: 20 0C 08  JSR $080C             
+  $C0AD: 20 0C 08  JSR SID_SILENCE       
   $C0B0: A9 01     LDA #$01              
   $C0B2: 8D E1 C3  STA D_C3E1            
   $C0B5: A9 00     LDA #$00              
   $C0B7: 8D 20 D0  STA VIC_BORDER        
-  $C0BA: 20 77 C2  JSR L_C277            
+  $C0BA: 20 77 C2  JSR BOOT_SCROLL_TEXT_PAGE
   $C0BD: A9 20     LDA #$20               ; ' '
-  $C0BF: 20 F5 C2  JSR L_C2F5            
-  $C0C2: 20 00 81  JSR $8100             
+  $C0BF: 20 F5 C2  JSR BOOT_PRINT_CHAR   
+  $C0C2: 20 00 81  JSR BLUEPRINT_MAIN    
   $C0C5: A9 36     LDA #$36               ; '6'
   $C0C7: 85 01     STA CPU_PORT          
   $C0C9: A9 00     LDA #$00              
@@ -101,7 +102,7 @@ L_C0DB:
   $C0EA: D0 EF     BNE L_C0DB            
   $C0EC: A9 02     LDA #$02              
   $C0EE: 8D 00 DD  STA CIA2_PRA          
-  $C0F1: 20 00 20  JSR $2000             
+  $C0F1: 20 00 20  JSR TITLE_MAIN        
 L_C0F4:
   $C0F4: A9 00     LDA #$00              
   $C0F6: 8D 15 D0  STA VIC_SPENA         
@@ -111,7 +112,7 @@ L_C0F4:
   $C101: 8D 11 D0  STA VIC_CTRL1         
   $C104: A2 FF     LDX #$FF              
   $C106: 9A        TXS                   
-  $C107: 20 00 08  JSR $0800             
+  $C107: 20 00 08  JSR SID_INIT          
   $C10A: A9 01     LDA #$01              
   $C10C: 8D 00 DD  STA CIA2_PRA          
   $C10F: A9 38     LDA #$38               ; '8'
@@ -138,7 +139,7 @@ L_C120:
   $C141: D0 DD     BNE L_C120            
   $C143: A2 00     LDX #$00              
   $C145: A9 A0     LDA #$A0              
-  $C147: 20 F2 C7  JSR L_C7F2            
+  $C147: 20 F2 C7  JSR BOOT_RLE_DECOMPRESS
   $C14A: A2 94     LDX #$94              
   $C14C: A9 C6     LDA #$C6              
   $C14E: 86 21     STX $21               
@@ -231,22 +232,22 @@ D_C1FA:
   $C1FA:  .byte $00                                    ; |.|
 D_C1FB:
   $C1FB:  .byte $00                                    ; |.|
-L_C1FC:
-  $C1FC: 20 0C 08  JSR $080C             
+BOOT_SHOW_CREDITS_PAGE:
+  $C1FC: 20 0C 08  JSR SID_SILENCE       
   $C1FF: A9 01     LDA #$01              
   $C201: 8D E1 C3  STA D_C3E1            
-  $C204: 20 77 C2  JSR L_C277            
-  $C207: 20 0C 08  JSR $080C             
+  $C204: 20 77 C2  JSR BOOT_SCROLL_TEXT_PAGE
+  $C207: 20 0C 08  JSR SID_SILENCE       
   $C20A: A2 ED     LDX #$ED              
   $C20C: A9 C3     LDA #$C3              
   $C20E: A0 01     LDY #$01              
   $C210: 4C 2A C2  JMP L_C22A            
-L_C213:
-  $C213: 20 0C 08  JSR $080C             
+BOOT_SHOW_TECH_ORDER:
+  $C213: 20 0C 08  JSR SID_SILENCE       
   $C216: A9 01     LDA #$01              
   $C218: 8D E1 C3  STA D_C3E1            
-  $C21B: 20 77 C2  JSR L_C277            
-  $C21E: 20 0C 08  JSR $080C             
+  $C21B: 20 77 C2  JSR BOOT_SCROLL_TEXT_PAGE
+  $C21E: 20 0C 08  JSR SID_SILENCE       
   $C221: A2 8F     LDX #$8F              
   $C223: A9 C4     LDA #$C4              
   $C225: A0 01     LDY #$01              
@@ -273,7 +274,7 @@ L_C249:
   $C249: 4C 31 C2  JMP L_C231            
 L_C24C:
   $C24C: 60        RTS                   
-L_C24D:
+BOOT_CLEAR_TEXT_SCR:
   $C24D: A0 00     LDY #$00              
 L_C24F:
   $C24F: A9 20     LDA #$20               ; ' '
@@ -292,7 +293,7 @@ L_C24F:
   $C270: 85 2A     STA $2A               
   $C272: 85 29     STA $29               
   $C274: 4C 29 C3  JMP L_C329            
-L_C277:
+BOOT_SCROLL_TEXT_PAGE:
   $C277: A9 01     LDA #$01              
   $C279: 85 2B     STA $2B               
   $C27B: A9 00     LDA #$00              
@@ -305,12 +306,12 @@ L_C277:
   $C28A: 85 28     STA $28               
 L_C28C:
   $C28C: A9 A0     LDA #$A0              
-  $C28E: 20 F5 C2  JSR L_C2F5            
+  $C28E: 20 F5 C2  JSR BOOT_PRINT_CHAR   
   $C291: A9 9D     LDA #$9D              
-  $C293: 20 F5 C2  JSR L_C2F5            
+  $C293: 20 F5 C2  JSR BOOT_PRINT_CHAR   
   $C296: 20 5E C3  JSR L_C35E            
   $C299: A9 20     LDA #$20               ; ' '
-  $C29B: 20 F5 C2  JSR L_C2F5            
+  $C29B: 20 F5 C2  JSR BOOT_PRINT_CHAR   
   $C29E: A5 27     LDA $27               
   $C2A0: D0 02     BNE L_C2A4            
   $C2A2: C6 28     DEC $28               
@@ -324,27 +325,27 @@ L_C2A4:
   $C2B0: 85 29     STA $29               
   $C2B2: 20 29 C3  JSR L_C329            
   $C2B5: A9 A0     LDA #$A0              
-  $C2B7: 20 F5 C2  JSR L_C2F5            
+  $C2B7: 20 F5 C2  JSR BOOT_PRINT_CHAR   
   $C2BA: A9 9D     LDA #$9D              
-  $C2BC: 20 F5 C2  JSR L_C2F5            
+  $C2BC: 20 F5 C2  JSR BOOT_PRINT_CHAR   
   $C2BF: 60        RTS                   
 L_C2C0:
   $C2C0: C9 0D     CMP #$0D              
   $C2C2: F0 06     BEQ L_C2CA            
-  $C2C4: 20 F5 C2  JSR L_C2F5            
+  $C2C4: 20 F5 C2  JSR BOOT_PRINT_CHAR   
   $C2C7: 4C D8 C2  JMP L_C2D8            
 L_C2CA:
   $C2CA: A9 20     LDA #$20               ; ' '
-  $C2CC: 20 F5 C2  JSR L_C2F5            
+  $C2CC: 20 F5 C2  JSR BOOT_PRINT_CHAR   
   $C2CF: A9 00     LDA #$00              
   $C2D1: 85 2A     STA $2A               
   $C2D3: E6 29     INC $29               
   $C2D5: 20 29 C3  JSR L_C329            
 L_C2D8:
   $C2D8: A9 A0     LDA #$A0              
-  $C2DA: 20 F5 C2  JSR L_C2F5            
+  $C2DA: 20 F5 C2  JSR BOOT_PRINT_CHAR   
   $C2DD: A9 9D     LDA #$9D              
-  $C2DF: 20 F5 C2  JSR L_C2F5            
+  $C2DF: 20 F5 C2  JSR BOOT_PRINT_CHAR   
   $C2E2: AD F4 C2  LDA D_C2F4            
   $C2E5: F0 0C     BEQ L_C2F3            
   $C2E7: 20 5E C3  JSR L_C35E            
@@ -355,7 +356,7 @@ L_C2F3:
   $C2F3: 60        RTS                   
 D_C2F4:
   $C2F4:  .byte $00                                    ; |.|
-L_C2F5:
+BOOT_PRINT_CHAR:
   $C2F5: C9 9D     CMP #$9D              
   $C2F7: D0 11     BNE L_C30A            
   $C2F9: A5 23     LDA $23               
@@ -423,7 +424,7 @@ L_C360:
   $C360: 88        DEY                   
   $C361: D0 FD     BNE L_C360            
   $C363: 60        RTS                   
-L_C364:
+BOOT_INSTALL_IRQ:
   $C364: 78        SEI                   
   $C365: A2 7F     LDX #$7F              
   $C367: 8E 0D DC  STX CIA1_ICR          
@@ -460,11 +461,11 @@ L_C395:
   $C3AF: 8D 19 D0  STA VIC_IRR           
   $C3B2: 58        CLI                   
   $C3B3: 60        RTS                   
-L_C3B4:
+BOOT_IRQ_HANDLER:
   $C3B4: CE E0 C3  DEC D_C3E0            
   $C3B7: AD E1 C3  LDA D_C3E1            
   $C3BA: F0 03     BEQ L_C3BF            
-  $C3BC: 20 03 08  JSR $0803             
+  $C3BC: 20 03 08  JSR SID_PLAY          
 L_C3BF:
   $C3BF: 20 9F FF  JSR KERNAL_SCNKEY     
   $C3C2: A5 C6     LDA $C6               
@@ -601,7 +602,7 @@ D_C7F0:
   $C7F0:  .byte $44                                    ; |D|
 D_C7F1:
   $C7F1:  .byte $43                                    ; |C|
-L_C7F2:
+BOOT_RLE_DECOMPRESS:
   $C7F2: 86 06     STX $06               
   $C7F4: 85 07     STA $07               
   $C7F6: A0 00     LDY #$00              

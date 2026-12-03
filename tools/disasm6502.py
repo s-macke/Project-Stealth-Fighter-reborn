@@ -162,17 +162,13 @@ MODULE_PRESETS: dict[str, ModulePreset] = {
     "p":   ModulePreset(0x0300, "Legacy 1541 drive-side sector reader binary", "drive", (0x0300,)),
 }
 
-# Standard C64 hardware, KERNAL, and game-resident symbols
+# Standard C64 hardware and KERNAL symbols
 C64_SYMBOLS: dict[int, str] = {
     0x0000: "CPU_DDR",
     0x0001: "CPU_PORT",
     0x0314: "IRQ_VEC_LO", 0x0315: "IRQ_VEC_HI",
     0x0318: "NMI_VEC_LO", 0x0319: "NMI_VEC_HI",
     0x0330: "LOAD_VEC_LO", 0x0331: "LOAD_VEC_HI",
-    # Project: Stealth Fighter resident helpers
-    0x1722: "RLE_DECOMPRESS",
-    0x17FF: "INLINE_LOAD",
-    0xC7AE: "TT_INLINE_LOAD",
     # VIC-II ($D000-$D02E)
     0xD000: "VIC_SP0X", 0xD001: "VIC_SP0Y", 0xD002: "VIC_SP1X", 0xD003: "VIC_SP1Y",
     0xD004: "VIC_SP2X", 0xD005: "VIC_SP2Y", 0xD006: "VIC_SP3X", 0xD007: "VIC_SP3Y",
@@ -220,6 +216,13 @@ C64_SYMBOLS: dict[int, str] = {
 }
 
 INLINE_LOADER_TARGETS = {0x17FF, 0xC7AE}
+GROUP_INLINE_LOADERS: dict[str, set[int]] = {
+    "side1": {0x17FF},
+    "title": {0xC7AE},
+}
+MODULE_SYMBOL_FILE_OVERRIDE: dict[str, str] = {
+    "end": "side2",
+}
 
 # Vector pairs that hold 16-bit code pointers (lo_addr, hi_addr)
 VECTOR_PAIRS = (
@@ -267,10 +270,8 @@ def parse_ranges(spec: str | None) -> list[tuple[int, int]]:
     return ranges
 
 
-def load_symbols(path: Path | None, include_c64: bool = True) -> dict[int, str]:
-    syms = dict(C64_SYMBOLS) if include_c64 else {}
-    if path is None:
-        return syms
+def load_symbols_file(path: Path) -> dict[int, str]:
+    syms: dict[int, str] = {}
     text = path.read_text(encoding="utf-8")
     if path.suffix.lower() == ".json":
         obj = json.loads(text)
@@ -291,6 +292,16 @@ def load_symbols(path: Path | None, include_c64: bool = True) -> dict[int, str]:
     return syms
 
 
+def load_symbols(paths: Path | list[Path] | None, include_c64: bool = True) -> dict[int, str]:
+    syms = dict(C64_SYMBOLS) if include_c64 else {}
+    if paths is None:
+        return syms
+    path_list = [paths] if isinstance(paths, Path) else list(paths)
+    for p in path_list:
+        syms.update(load_symbols_file(p))
+    return syms
+
+
 def _in_ranges(addr: int, ranges: list[tuple[int, int]]) -> bool:
     return any(lo <= addr <= hi for lo, hi in ranges)
 
@@ -300,9 +311,11 @@ def trace_flow(
     seeds: list[int],
     data_ranges: list[tuple[int, int]] | None = None,
     decode_inline_loaders: bool = True,
+    inline_loader_targets: set[int] | None = None,
 ) -> FlowResult:
     """Recursive-descent 6502 control-flow analysis across one or more loaded memory segments."""
     dranges = data_ranges or []
+    loader_targets = INLINE_LOADER_TARGETS if inline_loader_targets is None else inline_loader_targets
     mem = bytearray(65536)
     mapped = bytearray(65536)
     for seg_base, seg_data in segments:
@@ -424,7 +437,7 @@ def trace_flow(
             if mn == "JSR" and mode == "abs":
                 tgt = mem[pc + 1] | (mem[pc + 2] << 8)
                 enqueue(tgt, is_target=True)
-                if decode_inline_loaders and tgt in INLINE_LOADER_TARGETS and all(is_mapped_code(pc + 3 + k) for k in range(4)):
+                if decode_inline_loaders and tgt in loader_targets and all(is_mapped_code(pc + 3 + k) for k in range(4)):
                     res.inline_args[pc + 3] = 4
                     pc = (pc + 7) & 0xFFFF
                 else:
@@ -478,10 +491,12 @@ def emit_listing(
     symbols: dict[int, str] | None = None,
     data_ranges: list[tuple[int, int]] | None = None,
     decode_inline_loaders: bool = True,
+    inline_loader_targets: set[int] | None = None,
 ) -> str:
     """Emit formatted 6502 assembly listing from either a FlowResult or linear sweep (`flow=None`)."""
     syms = dict(symbols) if symbols else {}
     dranges = data_ranges or []
+    loader_targets = INLINE_LOADER_TARGETS if inline_loader_targets is None else inline_loader_targets
     lo_addr = max(base, start_addr) if start_addr is not None else base
     hi_addr = min(base + len(data), end_addr) if end_addr is not None else base + len(data)
 
@@ -516,7 +531,7 @@ def emit_listing(
                 tgt = data[i + 1] | (data[i + 2] << 8)
                 if lo_addr <= tgt < hi_addr:
                     code_targets.add(tgt)
-                if decode_inline_loaders and mn == "JSR" and tgt in INLINE_LOADER_TARGETS and i + 7 <= end_off:
+                if decode_inline_loaders and mn == "JSR" and tgt in loader_targets and i + 7 <= end_off:
                     inline_args[addr + 3] = 4
                     i += 7
                     continue
@@ -696,6 +711,7 @@ def disassemble(
     decode_inline_loaders: bool = True,
     flow_entries: list[int] | None = None,
     peer_segments: list[tuple[int, bytes]] | None = None,
+    inline_loader_targets: set[int] | None = None,
 ) -> str:
     """Disassemble a binary buffer (flow-based if `flow_entries` is given, else linear sweep)."""
     flow = None
@@ -707,6 +723,7 @@ def disassemble(
             seeds=flow_entries,
             data_ranges=data_ranges,
             decode_inline_loaders=decode_inline_loaders,
+            inline_loader_targets=inline_loader_targets,
         )
     return emit_listing(
         data,
@@ -717,6 +734,7 @@ def disassemble(
         symbols=symbols,
         data_ranges=data_ranges,
         decode_inline_loaders=decode_inline_loaders,
+        inline_loader_targets=inline_loader_targets,
     )
 
 
@@ -743,6 +761,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Flow-based MOS 6502 disassembler for C64 Project: Stealth Fighter.")
     parser.add_argument("input", nargs="?", help="Path to C64 PRG (or raw binary with --raw)")
     parser.add_argument("--module", help="Named module from data/extract/ with preset runtime address")
+    parser.add_argument("--all-modules", action="store_true", help="Regenerate all 19 built-in modules into --out-dir")
+    parser.add_argument("--out-dir", default="disasm", help="Output directory for --all-modules (default: disasm)")
     parser.add_argument("--extract-dir", default="data/extract", help="Path to data/extract/")
     parser.add_argument("--list-modules", action="store_true", help="List built-in module presets")
     parser.add_argument("--base", help="Override runtime base address in hex (e.g. 0x0900 or $0900)")
@@ -753,7 +773,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--linear", action="store_true", help="Use linear sweep instead of flow-based recursive descent")
     parser.add_argument("--no-group", action="store_true", help="Do not load peer modules for cross-module flow discovery")
     parser.add_argument("--data-ranges", help="Comma-separated hex ranges to force as .byte data")
-    parser.add_argument("--symbols", help="Path to custom symbol table (.json or text)")
+    parser.add_argument("--symbols", help="Path to custom symbol table (.json or text) layered on top")
+    parser.add_argument("--symbols-dir", default="disasm/symbols", help="Directory for auto-loaded group symbol maps")
+    parser.add_argument("--no-project-symbols", action="store_true", help="Disable auto-loading disasm/symbols/<group>.json")
     parser.add_argument("--no-c64-symbols", action="store_true", help="Disable built-in C64/KERNAL symbols")
     parser.add_argument("--no-inline-loaders", action="store_true", help="Do not decode JSR $17FF/$C7AE inline args")
     parser.add_argument("-o", "--output", help="Write disassembly to file instead of stdout")
@@ -766,11 +788,36 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  {name:<5s} ${p.base:04X}  [{p.group:<10s}]  entries={ents:<24s}  {p.description}")
         return 0
 
+    if args.all_modules:
+        out_dir = Path(args.out_dir)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        for name in MODULE_PRESETS:
+            sub_argv = ["--module", name, "--extract-dir", args.extract_dir, "--symbols-dir", args.symbols_dir, "-o", str(out_dir / f"{name}.asm")]
+            if args.symbols:
+                sub_argv.extend(["--symbols", args.symbols])
+            if args.no_project_symbols:
+                sub_argv.append("--no-project-symbols")
+            if args.no_c64_symbols:
+                sub_argv.append("--no-c64-symbols")
+            if args.no_inline_loaders:
+                sub_argv.append("--no-inline-loaders")
+            if args.linear:
+                sub_argv.append("--linear")
+            if args.no_group:
+                sub_argv.append("--no-group")
+            rc = main(sub_argv)
+            if rc != 0:
+                return rc
+        return 0
+
     extra_entries = [parse_hex(x) for x in args.entry.split(",") if x.strip()] if args.entry else []
     extract_dir = Path(args.extract_dir)
+    symbols_dir = Path(args.symbols_dir)
     peer_segments: list[tuple[int, bytes]] = []
     group_members: list[str] = []
     seeds: list[int] = []
+    symbol_paths: list[Path] = []
+    inline_loader_targets: set[int] = set(INLINE_LOADER_TARGETS)
 
     if args.module:
         mod = args.module.lower()
@@ -790,6 +837,13 @@ def main(argv: list[str] | None = None) -> int:
         )
         seeds.extend(preset.entries if not args.base else (base,))
         group_members.append(mod)
+        inline_loader_targets = set(GROUP_INLINE_LOADERS.get(preset.group, set()))
+
+        if not args.no_project_symbols:
+            sym_group = MODULE_SYMBOL_FILE_OVERRIDE.get(mod, preset.group)
+            cand = symbols_dir / f"{sym_group}.json"
+            if cand.exists():
+                symbol_paths.append(cand)
 
         # Load peer modules in the same runtime memory group so cross-module calls seed all entries!
         if not args.linear and not args.no_group and preset.group not in ("standalone", "drive"):
@@ -823,7 +877,12 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     seeds.extend(extra_entries)
-    syms = load_symbols(Path(args.symbols) if args.symbols else None, include_c64=not args.no_c64_symbols)
+    if args.symbols:
+        symbol_paths.append(Path(args.symbols))
+    syms = load_symbols(symbol_paths, include_c64=not args.no_c64_symbols)
+    if symbol_paths:
+        sym_desc = ", ".join(str(p) for p in symbol_paths)
+        header += f"; Symbols: {sym_desc}\n"
     start_addr = parse_hex(args.start) if args.start else None
     end_addr = parse_hex(args.end) if args.end else None
     dranges = parse_ranges(args.data_ranges)
@@ -838,6 +897,7 @@ def main(argv: list[str] | None = None) -> int:
             symbols=syms,
             data_ranges=dranges,
             decode_inline_loaders=not args.no_inline_loaders,
+            inline_loader_targets=inline_loader_targets,
         )
     else:
         segs = list(peer_segments) + [(base, body)]
@@ -846,6 +906,7 @@ def main(argv: list[str] | None = None) -> int:
             seeds=seeds,
             data_ranges=dranges,
             decode_inline_loaders=not args.no_inline_loaders,
+            inline_loader_targets=inline_loader_targets,
         )
         listing = header + _format_flow_header(flow, base, len(body), group_members) + emit_listing(
             body,
@@ -856,6 +917,7 @@ def main(argv: list[str] | None = None) -> int:
             symbols=syms,
             data_ranges=dranges,
             decode_inline_loaders=not args.no_inline_loaders,
+            inline_loader_targets=inline_loader_targets,
         )
 
     if args.output:

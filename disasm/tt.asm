@@ -1,10 +1,11 @@
 ; Module: tt (Title sequence controller)
 ; File:   data/extract/tt (4155 bytes, PRG header=$2000)
 ; Base:   $2000-$3039 (4153 bytes)
+; Symbols: disasm/symbols/title.json
 ; Mode:   flow-based recursive descent (group: tt, ms, d3)
 ; Stats:  1440 instructions, 3501 B code (84.3%), 652 B data/unreached
 
-L_2000:
+TITLE_MAIN:
   $2000: A9 00     LDA #$00              
   $2002: 8D 15 D0  STA VIC_SPENA         
   $2005: 20 90 FF  JSR KERNAL_SETMSG     
@@ -14,12 +15,12 @@ L_2000:
   $2011: 85 01     STA CPU_PORT          
   $2013: A2 00     LDX #$00              
   $2015: A9 A0     LDA #$A0              
-  $2017: 20 F2 C7  JSR $C7F2             
+  $2017: 20 F2 C7  JSR BOOT_RLE_DECOMPRESS
   $201A: A0 00     LDY #$00              
   $201C: A9 20     LDA #$20               ; ' '
 L_201E:
   $201E: 99 00 80  STA $8000,Y           
-  $2021: 99 00 81  STA $8100,Y           
+  $2021: 99 00 81  STA BLUEPRINT_MAIN,Y  
   $2024: 99 00 82  STA $8200,Y           
   $2027: 99 00 83  STA $8300,Y           
   $202A: C8        INY                   
@@ -45,7 +46,7 @@ L_2030:
   $2055: 4D 4D 00 40  .inline "MM", $4000
   $2059: A2 00     LDX #$00              
   $205B: A9 40     LDA #$40               ; '@'
-  $205D: 20 F2 C7  JSR $C7F2             
+  $205D: 20 F2 C7  JSR BOOT_RLE_DECOMPRESS
   $2060: A0 00     LDY #$00              
   $2062: A9 20     LDA #$20               ; ' '
 L_2064:
@@ -56,7 +57,7 @@ L_2064:
   $206D: 54 4E 00 78  .inline "TN", $7800
   $2071: A2 00     LDX #$00              
   $2073: A9 78     LDA #$78               ; 'x'
-  $2075: 20 F2 C7  JSR $C7F2             
+  $2075: 20 F2 C7  JSR BOOT_RLE_DECOMPRESS
   $2078: A0 00     LDY #$00              
 L_207A:
   $207A: A9 08     LDA #$08              
@@ -72,12 +73,12 @@ L_207A:
   $2096: 99 00 76  STA $7600,Y           
   $2099: C8        INY                   
   $209A: D0 DE     BNE L_207A            
-  $209C: 20 20 21  JSR L_2120            
-  $209F: 20 D2 24  JSR L_24D2            
-  $20A2: 20 D5 26  JSR L_26D5            
-  $20A5: 20 EC 28  JSR L_28EC            
-  $20A8: 20 F9 2A  JSR L_2AF9            
-  $20AB: 20 7C 2D  JSR L_2D7C            
+  $209C: 20 20 21  JSR TITLE_INIT_JET_BAND
+  $209F: 20 D2 24  JSR TITLE_INIT_TERRAIN_BAND
+  $20A2: 20 D5 26  JSR TITLE_INIT_STEALTH_SPR
+  $20A5: 20 EC 28  JSR TITLE_INIT_FIGHTER_SPR
+  $20A8: 20 F9 2A  JSR TITLE_INIT_SKY_SPR
+  $20AB: 20 7C 2D  JSR TITLE_INIT_COLOR_CYCLE
   $20AE: A9 1B     LDA #$1B              
   $20B0: 8D 11 D0  STA VIC_CTRL1         
   $20B3: A9 D8     LDA #$D8              
@@ -89,41 +90,41 @@ L_207A:
   $20C2: A9 02     LDA #$02              
   $20C4: 8D 00 DD  STA CIA2_PRA          
   $20C7: 20 95 C3  JSR $C395             
-  $20CA: 20 C7 2D  JSR L_2DC7            
+  $20CA: 20 C7 2D  JSR TITLE_INSTALL_IRQ 
 L_20CD:
   $20CD: A5 F2     LDA $F2               
   $20CF: D0 07     BNE L_20D8            
-  $20D1: 20 42 21  JSR L_2142            
+  $20D1: 20 42 21  JSR TITLE_UPDATE_JET_BAND
   $20D4: A9 01     LDA #$01              
   $20D6: 85 F2     STA $F2               
 L_20D8:
   $20D8: A5 E2     LDA $E2               
   $20DA: D0 07     BNE L_20E3            
-  $20DC: 20 E7 24  JSR L_24E7            
+  $20DC: 20 E7 24  JSR TITLE_UPDATE_TERRAIN_BAND
   $20DF: A9 01     LDA #$01              
   $20E1: 85 E2     STA $E2               
 L_20E3:
   $20E3: A5 E3     LDA $E3               
   $20E5: D0 07     BNE L_20EE            
-  $20E7: 20 F5 26  JSR L_26F5            
+  $20E7: 20 F5 26  JSR TITLE_UPDATE_STEALTH_SPR
   $20EA: A9 01     LDA #$01              
   $20EC: 85 E3     STA $E3               
 L_20EE:
   $20EE: A5 E4     LDA $E4               
   $20F0: D0 07     BNE L_20F9            
-  $20F2: 20 0C 29  JSR L_290C            
+  $20F2: 20 0C 29  JSR TITLE_UPDATE_FIGHTER_SPR
   $20F5: A9 01     LDA #$01              
   $20F7: 85 E4     STA $E4               
 L_20F9:
   $20F9: A5 E5     LDA $E5               
   $20FB: D0 07     BNE L_2104            
-  $20FD: 20 27 2B  JSR L_2B27            
+  $20FD: 20 27 2B  JSR TITLE_UPDATE_SKY_SPR
   $2100: A9 01     LDA #$01              
   $2102: 85 E5     STA $E5               
 L_2104:
   $2104: A5 E6     LDA $E6               
   $2106: D0 07     BNE L_210F            
-  $2108: 20 8F 2D  JSR L_2D8F            
+  $2108: 20 8F 2D  JSR TITLE_UPDATE_COLOR_CYCLE
   $210B: A9 01     LDA #$01              
   $210D: 85 E6     STA $E6               
 L_210F:
@@ -134,7 +135,7 @@ L_210F:
   $2117: 8D 11 D0  STA VIC_CTRL1         
   $211A: 20 E2 C3  JSR $C3E2             
   $211D: 4C 95 C3  JMP $C395             
-L_2120:
+TITLE_INIT_JET_BAND:
   $2120: A9 01     LDA #$01              
   $2122: 85 F2     STA $F2               
   $2124: A9 00     LDA #$00              
@@ -150,7 +151,7 @@ L_2120:
   $213D: A9 C0     LDA #$C0              
   $213F: 85 F0     STA $F0               
   $2141: 60        RTS                   
-L_2142:
+TITLE_UPDATE_JET_BAND:
   $2142: A5 EB     LDA $EB               
   $2144: 30 07     BMI L_214D            
   $2146: AD 76 24  LDA D_2476            
@@ -189,7 +190,7 @@ L_2185:
   $218B: 8E 02 DC  STX CIA1_DDRA         
   $218E: A9 02     LDA #$02              
   $2190: 85 EB     STA $EB               
-  $2192: 20 09 08  JSR $0809             
+  $2192: 20 09 08  JSR SID_PLAY_SONG_B   
 L_2195:
   $2195: AE 77 24  LDX D_2477            
   $2198: BD 7A 24  LDA D_247A,X          
@@ -202,7 +203,7 @@ L_2195:
   $21A9: EE 77 24  INC D_2477            
   $21AC: 4C E0 21  JMP L_21E0            
 L_21AF:
-  $21AF: 20 06 08  JSR $0806             
+  $21AF: 20 06 08  JSR SID_PLAY_SONG_A   
   $21B2: EE 77 24  INC D_2477            
   $21B5: EE 77 24  INC D_2477            
   $21B8: 4C 95 21  JMP L_2195            
@@ -277,9 +278,9 @@ L_221B:
   $2251: 88        DEY                   
   $2252: 10 C7     BPL L_221B            
   $2254: AC 73 23  LDY D_2373            
-  $2257: B9 35 23  LDA D_2335,Y          
+  $2257: B9 35 23  LDA TITLE_JET_COL_PTR_LO,Y
   $225A: 85 FE     STA $FE               
-  $225C: B9 54 23  LDA D_2354,Y          
+  $225C: B9 54 23  LDA TITLE_JET_COL_PTR_HI,Y
   $225F: 85 FF     STA $FF               
   $2261: C0 1E     CPY #$1E              
   $2263: F0 05     BEQ L_226A            
@@ -342,9 +343,9 @@ L_22AB:
   $22E1: 88        DEY                   
   $22E2: 10 C7     BPL L_22AB            
   $22E4: AC 73 23  LDY D_2373            
-  $22E7: B9 35 23  LDA D_2335,Y          
+  $22E7: B9 35 23  LDA TITLE_JET_COL_PTR_LO,Y
   $22EA: 85 FE     STA $FE               
-  $22EC: B9 54 23  LDA D_2354,Y          
+  $22EC: B9 54 23  LDA TITLE_JET_COL_PTR_HI,Y
   $22EF: 85 FF     STA $FF               
   $22F1: C0 1E     CPY #$1E              
   $22F3: F0 05     BEQ L_22FA            
@@ -381,12 +382,12 @@ L_22FA:
   $232F: B1 FE     LDA ($FE),Y           
   $2331: 8D 30 72  STA $7230             
   $2334: 60        RTS                   
-D_2335:
+TITLE_JET_COL_PTR_LO:
   $2335:  .byte $00, $09, $12, $1B                     ; |....|
   $2339:  .text "$-6?HQZclu~"
   $2344:  .byte $87, $90, $99, $A2, $AB, $B4, $BD, $C6 ; |........|
   $234C:  .byte $CF, $D8, $E1, $EA, $F3, $FC, $05, $0E ; |........|
-D_2354:
+TITLE_JET_COL_PTR_HI:
   $2354:  .text "`````````````````````````````aa"
 D_2373:
   $2373:  .byte $00                                    ; |.|
@@ -449,7 +450,7 @@ D_247B:
   $24BB:  .byte $01, $05, $02, $01, $01, $03, $02, $02 ; |........|
   $24C3:  .byte $01, $02, $02, $03, $01, $01, $02, $64 ; |.......d|
   $24CB:  .byte $01, $00, $03, $FF, $01, $FF, $FF      ; |.......|
-L_24D2:
+TITLE_INIT_TERRAIN_BAND:
   $24D2: A9 01     LDA #$01              
   $24D4: 85 E2     STA $E2               
   $24D6: A2 00     LDX #$00              
@@ -461,7 +462,7 @@ L_24DB:
   $24E2: E0 28     CPX #$28               ; '('
   $24E4: 90 F5     BCC L_24DB            
   $24E6: 60        RTS                   
-L_24E7:
+TITLE_UPDATE_TERRAIN_BAND:
   $24E7: AD D4 26  LDA D_26D4            
   $24EA: EE D4 26  INC D_26D4            
   $24ED: 6A        ROR A                 
@@ -498,9 +499,9 @@ L_24FD:
   $253A: C0 27     CPY #$27               ; '''
   $253C: 90 BF     BCC L_24FD            
   $253E: AC D3 26  LDY D_26D3            
-  $2541: B9 33 26  LDA D_2633,Y          
+  $2541: B9 33 26  LDA TITLE_TERRAIN_COL_PTR_LO,Y
   $2544: 85 FE     STA $FE               
-  $2546: B9 83 26  LDA D_2683,Y          
+  $2546: B9 83 26  LDA TITLE_TERRAIN_COL_PTR_HI,Y
   $2549: 85 FF     STA $FF               
   $254B: C8        INY                   
   $254C: C0 50     CPY #$50               ; 'P'
@@ -570,9 +571,9 @@ L_259D:
   $25DA: C0 27     CPY #$27               ; '''
   $25DC: 90 BF     BCC L_259D            
   $25DE: AC D3 26  LDY D_26D3            
-  $25E1: B9 33 26  LDA D_2633,Y          
+  $25E1: B9 33 26  LDA TITLE_TERRAIN_COL_PTR_LO,Y
   $25E4: 85 FE     STA $FE               
-  $25E6: B9 83 26  LDA D_2683,Y          
+  $25E6: B9 83 26  LDA TITLE_TERRAIN_COL_PTR_HI,Y
   $25E9: 85 FF     STA $FF               
   $25EB: C8        INY                   
   $25EC: C0 50     CPY #$50               ; 'P'
@@ -611,7 +612,7 @@ L_25F2:
   $262D: B1 FE     LDA ($FE),Y           
   $262F: 8D E7 73  STA $73E7             
   $2632: 60        RTS                   
-D_2633:
+TITLE_TERRAIN_COL_PTR_LO:
   $2633:  .byte $00, $0A, $14, $1E                     ; |....|
   $2637:  .text "(2<FPZdnx"
   $2640:  .byte $82, $8C, $96, $A0, $AA, $B4, $BE, $C8 ; |........|
@@ -622,14 +623,14 @@ D_2633:
   $266A:  .text "&0:DNXblv"
   $2673:  .byte $80, $8A, $94, $9E, $A8, $B2, $BC, $C6 ; |........|
   $267B:  .byte $D0, $DA, $E4, $EE, $9E, $02, $0C, $16 ; |........|
-D_2683:
+TITLE_TERRAIN_COL_PTR_HI:
   $2683:  .text "ddddddddddddddddddddddddddeeeeeeeeeeeeee"
   $26AB:  .text "eeeeeeeeeeeefffffffffffffffffffffffffggg"
 D_26D3:
   $26D3:  .byte $00                                    ; |.|
 D_26D4:
   $26D4:  .byte $00                                    ; |.|
-L_26D5:
+TITLE_INIT_STEALTH_SPR:
   $26D5: A9 01     LDA #$01              
   $26D7: 85 E3     STA $E3               
   $26D9: A9 68     LDA #$68               ; 'h'
@@ -643,7 +644,7 @@ L_26D5:
   $26ED: A9 00     LDA #$00              
   $26EF: 8D D2 28  STA D_28D2            
   $26F2: 8D D3 28  STA D_28D3            
-L_26F5:
+TITLE_UPDATE_STEALTH_SPR:
   $26F5: AD D4 28  LDA D_28D4            
   $26F8: 0D D5 28  ORA D_28D5            
   $26FB: F0 0C     BEQ L_2709            
@@ -892,7 +893,7 @@ D_28E0:
   $28E8:  .byte $00, $00, $00                          ; |...|
 D_28EB:
   $28EB:  .byte $00                                    ; |.|
-L_28EC:
+TITLE_INIT_FIGHTER_SPR:
   $28EC: A9 01     LDA #$01              
   $28EE: 85 E4     STA $E4               
   $28F0: A9 73     LDA #$73               ; 's'
@@ -906,7 +907,7 @@ L_28EC:
   $2904: A9 00     LDA #$00              
   $2906: 8D E9 2A  STA D_2AE9            
   $2909: 8D EA 2A  STA D_2AEA            
-L_290C:
+TITLE_UPDATE_FIGHTER_SPR:
   $290C: AD EB 2A  LDA D_2AEB            
   $290F: 0D EC 2A  ORA D_2AEC            
   $2912: F0 0C     BEQ L_2920            
@@ -1154,7 +1155,7 @@ D_2AF7:
   $2AF7:  .byte $00                                    ; |.|
 D_2AF8:
   $2AF8:  .byte $00                                    ; |.|
-L_2AF9:
+TITLE_INIT_SKY_SPR:
   $2AF9: A9 01     LDA #$01              
   $2AFB: 85 E5     STA $E5               
   $2AFD: A9 A0     LDA #$A0              
@@ -1174,7 +1175,7 @@ L_2AF9:
   $2B20: 8D 5E 2D  STA D_2D5E            
   $2B23: 8D 5F 2D  STA D_2D5F            
   $2B26: 60        RTS                   
-L_2B27:
+TITLE_UPDATE_SKY_SPR:
   $2B27: CE 5D 2D  DEC D_2D5D            
   $2B2A: F0 03     BEQ L_2B2F            
   $2B2C: 4C 25 2C  JMP L_2C25            
@@ -1484,7 +1485,7 @@ D_2D7A:
   $2D7A:  .byte $00                                    ; |.|
 D_2D7B:
   $2D7B:  .byte $00                                    ; |.|
-L_2D7C:
+TITLE_INIT_COLOR_CYCLE:
   $2D7C: A9 01     LDA #$01              
   $2D7E: 85 E6     STA $E6               
   $2D80: A9 00     LDA #$00              
@@ -1495,7 +1496,7 @@ L_2D7C:
   $2D8A: A9 03     LDA #$03              
   $2D8C: 85 EA     STA $EA               
   $2D8E: 60        RTS                   
-L_2D8F:
+TITLE_UPDATE_COLOR_CYCLE:
   $2D8F: A5 E8     LDA $E8               
   $2D91: C9 58     CMP #$58               ; 'X'
   $2D93: A5 E9     LDA $E9               
@@ -1528,7 +1529,7 @@ L_2DA8:
   $2DC4: E6 E9     INC $E9               
 L_2DC6:
   $2DC6: 60        RTS                   
-L_2DC7:
+TITLE_INSTALL_IRQ:
   $2DC7: 78        SEI                   
   $2DC8: A2 7F     LDX #$7F              
   $2DCA: 8E 0D DC  STX CIA1_ICR          
@@ -1550,7 +1551,7 @@ L_2DC7:
   $2DF3: 8D 1A D0  STA VIC_IMR           
   $2DF6: 58        CLI                   
   $2DF7: 60        RTS                   
-L_2DF8:
+TITLE_RASTER_IRQ:
   $2DF8: AD 12 D0  LDA VIC_RASTER        
   $2DFB: C9 D4     CMP #$D4              
   $2DFD: B0 03     BCS L_2E02            
@@ -1772,7 +1773,7 @@ L_2FB4:
   $3023: 85 E5     STA $E5               
   $3025: A5 EB     LDA $EB               
   $3027: F0 03     BEQ L_302C            
-  $3029: 20 03 08  JSR $0803             
+  $3029: 20 03 08  JSR SID_PLAY          
 L_302C:
   $302C: A9 01     LDA #$01              
   $302E: 8D 19 D0  STA VIC_IRR           

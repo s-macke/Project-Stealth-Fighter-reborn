@@ -1,19 +1,20 @@
 ; Module: ms (SID music player & soundtrack)
 ; File:   data/extract/ms (1629 bytes, PRG header=$0800)
 ; Base:   $0800-$0E5B (1627 bytes)
+; Symbols: disasm/symbols/title.json
 ; Mode:   flow-based recursive descent (group: ms, tt, d3)
 ; Stats:  489 instructions, 970 B code (59.6%), 657 B data/unreached
 ; Notice: indirect JMP(s) at $0958
 
-L_0800:
+SID_INIT:
   $0800: 4C 0F 08  JMP L_080F            
-L_0803:
+SID_PLAY:
   $0803: 4C 37 08  JMP L_0837            
-L_0806:
+SID_PLAY_SONG_A:
   $0806: 4C 41 0B  JMP L_0B41            
-L_0809:
+SID_PLAY_SONG_B:
   $0809: 4C 7D 0B  JMP L_0B7D            
-L_080C:
+SID_SILENCE:
   $080C: 4C CA 0B  JMP L_0BCA            
 L_080F:
   $080F: A0 3E     LDY #$3E               ; '>'
@@ -85,7 +86,7 @@ L_0884:
   $088B: B1 48     LDA ($48),Y           
   $088D: 85 4D     STA $4D               
   $088F: 60        RTS                   
-L_0890:
+SID_DUP_VOICE_ADSR:
   $0890: A0 05     LDY #$05              
   $0892: B1 48     LDA ($48),Y           
   $0894: 20 AD 08  JSR L_08AD            
@@ -95,7 +96,7 @@ L_0890:
   $089D: 20 AD 08  JSR L_08AD            
   $08A0: 91 48     STA ($48),Y           
   $08A2: 60        RTS                   
-L_08A3:
+SID_DUP_GLOBAL_VOL:
   $08A3: AD 58 0E  LDA D_0E58            
   $08A6: 20 AD 08  JSR L_08AD            
   $08A9: 8D 58 0E  STA D_0E58            

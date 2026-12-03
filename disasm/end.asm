@@ -1,10 +1,11 @@
 ; Module: end (Post-flight transition loader -> ng)
 ; File:   data/extract/end (610 bytes, PRG header=$8000)
 ; Base:   $7000-$7260 (608 bytes)
+; Symbols: disasm/symbols/side2.json
 ; Mode:   flow-based recursive descent (group: end)
 ; Stats:  226 instructions, 503 B code (82.7%), 105 B data/unreached
 
-L_7000:
+END_LOADER_MAIN:
   $7000: 78        SEI                   
   $7001: A9 7F     LDA #$7F              
   $7003: 8D 0D DD  STA CIA2_ICR          
@@ -87,7 +88,7 @@ L_7096:
   $70B8: A9 20     LDA #$20               ; ' '
 L_70BA:
   $70BA: 9D 00 08  STA $0800,X           
-  $70BD: 9D 00 09  STA $0900,X           
+  $70BD: 9D 00 09  STA S_LOADER_MAIN,X   
   $70C0: 9D 00 0A  STA $0A00,X           
   $70C3: 9D 00 0B  STA $0B00,X           
   $70C6: CA        DEX                   
@@ -258,8 +259,9 @@ D_71F8:
   $7219:  .byte $C6                                    ; |.|
   $721A:  .text "IGHTER "
   $7221:  .byte $A8, $D4, $CD, $A9, $A0                ; |.....|
-  $7226:  .text "SIDE ONE,THEN PRESS TRIGGER.    "
-  $7246:  .byte $D2                                    ; |.|
+  $7226:  .text "SIDE ONE,THEN PRESS TRIGGE"
+AIRCRAFT_MODEL_SLOT1:
+  $7240:  .byte $52, $2E, $20, $20, $20, $20, $D2      ; |R.    .|
   $7247:  .text "EGIONAL "
   $724F:  .byte $D3                                    ; |.|
   $7250:  .text "CENARIOS DISK "

@@ -1,10 +1,11 @@
 ; Module: d3 (F-19 vector blueprint intro drawer)
 ; File:   data/extract/d3 (2092 bytes, PRG header=$2000)
 ; Base:   $8100-$892A (2090 bytes)
+; Symbols: disasm/symbols/title.json
 ; Mode:   flow-based recursive descent (group: d3, ms, tt)
 ; Stats:  429 instructions, 970 B code (46.4%), 1120 B data/unreached
 
-L_8100:
+BLUEPRINT_MAIN:
   $8100: A9 36     LDA #$36               ; '6'
   $8102: 85 01     STA CPU_PORT          
   $8104: 20 E1 81  JSR L_81E1            

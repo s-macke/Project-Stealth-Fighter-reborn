@@ -1,6 +1,7 @@
 ; Module: n (Navigation, sound & IRQ support routines)
 ; File:   data/extract/n (1488 bytes, PRG header=$2000)
 ; Base:   $7A30-$7FFE (1486 bytes)
+; Symbols: disasm/symbols/side2.json
 ; Mode:   flow-based recursive descent (group: n, s, m, i, sb, mr)
 ; Stats:  713 instructions, 1440 B code (96.9%), 46 B data/unreached
 
@@ -8,7 +9,7 @@ D_7A30:
   $7A30:  .byte $F4                                    ; |.|
 D_7A31:
   $7A31:  .byte $01                                    ; |.|
-D_7A32:
+SOUND_MUTED_FLAG:
   $7A32:  .byte $00, $00                               ; |..|
 D_7A34:
   $7A34:  .byte $FF, $FF, $FF                          ; |...|
@@ -22,7 +23,7 @@ D_7A3A:
   $7A3A:  .byte $00                                    ; |.|
 D_7A3B:
   $7A3B:  .byte $00                                    ; |.|
-L_7A3C:
+SWAP_VIEWPORT_BUFFER:
   $7A3C: AD F5 83  LDA $83F5             
   $7A3F: F0 4D     BEQ L_7A8E            
 L_7A41:
@@ -59,7 +60,7 @@ L_7A4E:
   $7A8B: 8D F5 83  STA $83F5             
 L_7A8E:
   $7A8E: 18        CLC                   
-  $7A8F: AD 85 81  LDA $8185             
+  $7A8F: AD 85 81  LDA PLAYER_X_HI       
   $7A92: 69 04     ADC #$04              
   $7A94: 4A        LSR A                 
   $7A95: 4A        LSR A                 
@@ -74,7 +75,7 @@ L_7A8E:
   $7AA1: BC 1A 8D  LDY $8D1A,X           
   $7AA4: 99 37 88  STA $8837,Y           
   $7AA7: 18        CLC                   
-  $7AA8: AD DD 81  LDA $81DD             
+  $7AA8: AD DD 81  LDA PLAYER_Y_HI       
   $7AAB: 69 04     ADC #$04              
   $7AAD: 4A        LSR A                 
   $7AAE: 4A        LSR A                 
@@ -89,13 +90,13 @@ L_7A8E:
   $7ABC: 99 5F 88  STA $885F,Y           
   $7ABF: 60        RTS                   
 L_7AC0:
-  $7AC0: A6 FF     LDX $FF               
+  $7AC0: A6 FF     LDX AUTOPILOT_FLAG    
   $7AC2: BD 27 E9  LDA $E927,X           
   $7AC5: 0A        ASL A                 
   $7AC6: 85 AC     STA $AC               
-  $7AC8: AD 59 81  LDA $8159             
+  $7AC8: AD 59 81  LDA PLAYER_X_LO       
   $7ACB: 85 4E     STA $4E               
-  $7ACD: AD 85 81  LDA $8185             
+  $7ACD: AD 85 81  LDA PLAYER_X_HI       
   $7AD0: 4A        LSR A                 
   $7AD1: 66 4E     ROR $4E               
   $7AD3: 4A        LSR A                 
@@ -111,9 +112,9 @@ L_7AC0:
   $7AE5: BD 29 E9  LDA $E929,X           
   $7AE8: 0A        ASL A                 
   $7AE9: 85 AC     STA $AC               
-  $7AEB: AD B1 81  LDA $81B1             
+  $7AEB: AD B1 81  LDA PLAYER_Y_LO       
   $7AEE: 85 4E     STA $4E               
-  $7AF0: AD DD 81  LDA $81DD             
+  $7AF0: AD DD 81  LDA PLAYER_Y_HI       
   $7AF3: 4A        LSR A                 
   $7AF4: 66 4E     ROR $4E               
   $7AF6: 4A        LSR A                 
@@ -146,20 +147,20 @@ L_7B20:
   $7B25: A9 0A     LDA #$0A              
   $7B27: 85 09     STA $09               
   $7B29: AD 31 F1  LDA $F131             
-  $7B2C: 20 D4 7F  JSR L_7FD4            
-  $7B2F: 20 47 7C  JSR L_7C47            
+  $7B2C: 20 D4 7F  JSR SET_DRAW_COLOR    
+  $7B2F: 20 47 7C  JSR PLOT_PIXEL_3D     
   $7B32: E6 07     INC $07               
-  $7B34: 20 47 7C  JSR L_7C47            
+  $7B34: 20 47 7C  JSR PLOT_PIXEL_3D     
   $7B37: E6 07     INC $07               
-  $7B39: 20 47 7C  JSR L_7C47            
+  $7B39: 20 47 7C  JSR PLOT_PIXEL_3D     
   $7B3C: 60        RTS                   
 L_7B3D:
   $7B3D: 18        CLC                   
   $7B3E: A9 05     LDA #$05              
-  $7B40: 65 FF     ADC $FF               
+  $7B40: 65 FF     ADC AUTOPILOT_FLAG    
   $7B42: AA        TAX                   
   $7B43: BC 1A 8D  LDY $8D1A,X           
-  $7B46: A6 FF     LDX $FF               
+  $7B46: A6 FF     LDX AUTOPILOT_FLAG    
   $7B48: 38        SEC                   
   $7B49: A9 1D     LDA #$1D              
   $7B4B: FD 29 E9  SBC $E929,X           
@@ -184,9 +185,9 @@ L_7B65:
   $7B6E: 9D 85 7B  STA D_7B85,X          
   $7B71: CA        DEX                   
   $7B72: 10 F1     BPL L_7B65            
-  $7B74: AD 61 82  LDA $8261             
+  $7B74: AD 61 82  LDA PLAYER_HDG_LO     
   $7B77: 8D 81 7B  STA D_7B81            
-  $7B7A: AD 69 82  LDA $8269             
+  $7B7A: AD 69 82  LDA PLAYER_PITCH      
   $7B7D: 8D 84 7B  STA D_7B84            
   $7B80: 60        RTS                   
 D_7B81:
@@ -204,7 +205,7 @@ L_7B8B:
   $7B8B: A6 3D     LDX $3D               
   $7B8D: D0 06     BNE L_7B95            
   $7B8F: AD 31 F1  LDA $F131             
-  $7B92: 20 D4 7F  JSR L_7FD4            
+  $7B92: 20 D4 7F  JSR SET_DRAW_COLOR    
 L_7B95:
   $7B95: BD C1 7B  LDA D_7BC1,X          
   $7B98: 30 14     BMI L_7BAE            
@@ -215,7 +216,7 @@ L_7B95:
   $7BA4: 85 07     STA $07               
   $7BA6: BD BA 7B  LDA D_7BBA,X          
   $7BA9: 85 0B     STA $0B               
-  $7BAB: 20 7C 7C  JSR L_7C7C            
+  $7BAB: 20 7C 7C  JSR DRAW_LINE_OR_DOT  
 L_7BAE:
   $7BAE: C6 3D     DEC $3D               
   $7BB0: 10 D9     BPL L_7B8B            
@@ -274,7 +275,7 @@ L_7C16:
   $7C1B: A9 FF     LDA #$FF              
   $7C1D: 8D 05 C6  STA $C605             
   $7C20: 30 0C     BMI L_7C2E            
-L_7C22:
+SFX_SILENCE_VOICE2:
   $7C22: A9 00     LDA #$00              
   $7C24: 8D 0D D4  STA SID_V2_SR         
   $7C27: A9 18     LDA #$18              
@@ -292,7 +293,7 @@ L_7C30:
   $7C41: A9 32     LDA #$32               ; '2'
   $7C43: 8D 0C D4  STA SID_V2_AD         
   $7C46: 60        RTS                   
-L_7C47:
+PLOT_PIXEL_3D:
   $7C47: A5 07     LDA $07               
   $7C49: 4A        LSR A                 
   $7C4A: 4A        LSR A                 
@@ -322,16 +323,16 @@ L_7C47:
   $7C76: 1D F0 02  ORA $02F0,X           
   $7C79: 91 6F     STA ($6F),Y           
   $7C7B: 60        RTS                   
-L_7C7C:
+DRAW_LINE_OR_DOT:
   $7C7C: A5 0B     LDA $0B               
   $7C7E: C5 07     CMP $07               
   $7C80: D0 09     BNE L_7C8B            
   $7C82: A5 09     LDA $09               
   $7C84: C5 0D     CMP $0D               
-  $7C86: D0 15     BNE L_7C9D            
-  $7C88: 4C 47 7C  JMP L_7C47            
+  $7C86: D0 15     BNE DRAW_LINE_3D      
+  $7C88: 4C 47 7C  JMP PLOT_PIXEL_3D     
 L_7C8B:
-  $7C8B: B0 10     BCS L_7C9D            
+  $7C8B: B0 10     BCS DRAW_LINE_3D      
   $7C8D: A5 07     LDA $07               
   $7C8F: A4 0B     LDY $0B               
   $7C91: 84 07     STY $07               
@@ -340,7 +341,7 @@ L_7C8B:
   $7C97: A4 0D     LDY $0D               
   $7C99: 84 09     STY $09               
   $7C9B: 85 0D     STA $0D               
-L_7C9D:
+DRAW_LINE_3D:
   $7C9D: A9 00     LDA #$00              
   $7C9F: 85 10     STA $10               
   $7CA1: 85 12     STA $12               
@@ -813,7 +814,7 @@ L_7FCF:
   $7FCF: C6 0F     DEC $0F               
   $7FD1: D0 C8     BNE L_7F9B            
   $7FD3: 60        RTS                   
-L_7FD4:
+SET_DRAW_COLOR:
   $7FD4: C9 00     CMP #$00              
   $7FD6: F0 25     BEQ L_7FFD            
   $7FD8: 8D D5 7F  STA D_7FD5            

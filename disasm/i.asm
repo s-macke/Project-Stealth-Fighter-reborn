@@ -1,10 +1,11 @@
 ; Module: i (Flight simulator initializer)
 ; File:   data/extract/i (1992 bytes, PRG header=$2000)
 ; Base:   $4800-$4FC6 (1990 bytes)
+; Symbols: disasm/symbols/side2.json
 ; Mode:   flow-based recursive descent (group: i, s, m, n, sb, mr)
 ; Stats:  701 instructions, 1643 B code (82.6%), 347 B data/unreached
 
-L_4800:
+SIM_INIT:
   $4800: 38        SEC                   
   $4801: A9 F7     LDA #$F7              
   $4803: 6D BE F1  ADC $F1BE             
@@ -337,7 +338,7 @@ L_4800:
   $4B38: 69 00     ADC #$00              
   $4B3A: 8D D2 B0  STA $B0D2             
   $4B3D: 60        RTS                   
-L_4B3E:
+SIM_INSTALL_NMI_IRQ:
   $4B3E: 78        SEI                   
   $4B3F: A9 F5     LDA #$F5              
   $4B41: 8D FA FF  STA HW_NMI_LO         
@@ -361,7 +362,7 @@ L_4B3E:
   $4B6A: 85 AA     STA $AA               
   $4B6C: A9 4F     LDA #$4F               ; 'O'
   $4B6E: 48        PHA                   
-  $4B6F: 20 00 0D  JSR $0D00             
+  $4B6F: 20 00 0D  JSR S_MEMCPY_UNDER_IO 
   $4B72: A9 00     LDA #$00              
   $4B74: 85 A5     STA $A5               
   $4B76: 85 A7     STA $A7               
@@ -372,7 +373,7 @@ L_4B3E:
   $4B80: 85 A8     STA $A8               
   $4B82: A9 06     LDA #$06              
   $4B84: 85 AA     STA $AA               
-  $4B86: 20 00 0D  JSR $0D00             
+  $4B86: 20 00 0D  JSR S_MEMCPY_UNDER_IO 
   $4B89: A9 35     LDA #$35               ; '5'
   $4B8B: 85 01     STA CPU_PORT          
   $4B8D: A9 45     LDA #$45               ; 'E'
@@ -434,9 +435,9 @@ L_4BCA:
   $4C00: AE 32 F1  LDX $F132             
   $4C03: E0 03     CPX #$03              
   $4C05: B0 08     BCS L_4C0F            
-  $4C07: BD 6E 82  LDA $826E,X           
+  $4C07: BD 6E 82  LDA ENEMY_ACTIVE_FLAGS,X
   $4C0A: 09 40     ORA #$40               ; '@'
-  $4C0C: 9D 6E 82  STA $826E,X           
+  $4C0C: 9D 6E 82  STA ENEMY_ACTIVE_FLAGS,X
 L_4C0F:
   $4C0F: AD 02 DD  LDA CIA2_DDRA         
   $4C12: 09 03     ORA #$03              
@@ -477,19 +478,19 @@ L_4C54:
   $4C5C: A9 01     LDA #$01              
   $4C5E: 85 85     STA $85               
   $4C60: A9 00     LDA #$00              
-  $4C62: 85 38     STA $38               
+  $4C62: 85 38     STA VIEWPORT_BUF_IDX  
   $4C64: 85 6A     STA $6A               
   $4C66: 85 33     STA $33               
   $4C68: 85 84     STA $84               
   $4C6A: 8D 1B D0  STA VIC_SPBGPR        
-  $4C6D: 85 89     STA $89               
+  $4C6D: 85 89     STA FIRE_TRIGGER      
   $4C6F: 85 9F     STA $9F               
-  $4C71: 85 DA     STA $DA               
+  $4C71: 85 DA     STA FRAME_COUNTER     
   $4C73: 85 DB     STA $DB               
   $4C75: 85 DC     STA $DC               
-  $4C77: 85 71     STA $71               
-  $4C79: 85 D6     STA $D6               
-  $4C7B: 85 D7     STA $D7               
+  $4C77: 85 71     STA VSYNC_WAIT_FLAG   
+  $4C79: 85 D6     STA KEY_ACTION_IDX    
+  $4C7B: 85 D7     STA VIEW_ANGLE_OFFSET 
   $4C7D: 85 E1     STA $E1               
   $4C7F: 85 E2     STA $E2               
   $4C81: 85 E9     STA $E9               
@@ -502,11 +503,11 @@ L_4C54:
   $4C8F: 85 5F     STA $5F               
   $4C91: 85 5D     STA $5D               
   $4C93: 85 5E     STA $5E               
-  $4C95: 85 F8     STA $F8               
-  $4C97: 85 F9     STA $F9               
-  $4C99: 85 FA     STA $FA               
+  $4C95: 85 F8     STA ECM_STATE         
+  $4C97: 85 F9     STA IR_JAMMER_STATE   
+  $4C99: 85 FA     STA DECOY_TRIGGER     
   $4C9B: 85 FC     STA $FC               
-  $4C9D: 20 44 C7  JSR $C744             
+  $4C9D: 20 44 C7  JSR SID_SILENCE_ALL   
   $4CA0: A9 FF     LDA #$FF              
   $4CA2: 8D 06 DC  STA CIA1_TBLO         
   $4CA5: 85 7D     STA $7D               
@@ -529,7 +530,7 @@ L_4C54:
   $4CCB: A9 01     LDA #$01              
   $4CCD: 85 99     STA $99               
   $4CCF: A9 05     LDA #$05              
-  $4CD1: 85 88     STA $88               
+  $4CD1: 85 88     STA BAY_DOOR_STATE    
   $4CD3: AD 00 F0  LDA $F000             
   $4CD6: 85 67     STA $67               
   $4CD8: AA        TAX                   
@@ -538,9 +539,9 @@ L_4C54:
   $4CDD: 30 0C     BMI L_4CEB            
   $4CDF: AA        TAX                   
 L_4CE0:
-  $4CE0: BD 6E 82  LDA $826E,X           
+  $4CE0: BD 6E 82  LDA ENEMY_ACTIVE_FLAGS,X
   $4CE3: 29 7F     AND #$7F              
-  $4CE5: 9D 6E 82  STA $826E,X           
+  $4CE5: 9D 6E 82  STA ENEMY_ACTIVE_FLAGS,X
   $4CE8: CA        DEX                   
   $4CE9: 10 F5     BPL L_4CE0            
 L_4CEB:
@@ -551,9 +552,9 @@ L_4CEB:
   $4CF5: A9 11     LDA #$11              
   $4CF7: 8D 0E DD  STA CIA2_CRA          
   $4CFA: AD 82 F1  LDA $F182             
-  $4CFD: 85 63     STA $63               
+  $4CFD: 85 63     STA FUEL_LO           
   $4CFF: AD 83 F1  LDA $F183             
-  $4D02: 85 64     STA $64               
+  $4D02: 85 64     STA FUEL_HI           
   $4D04: A2 00     LDX #$00              
   $4D06: A0 41     LDY #$41               ; 'A'
 L_4D08:
@@ -580,26 +581,26 @@ L_4D27:
   $4D2A: CA        DEX                   
   $4D2B: 10 FA     BPL L_4D27            
   $4D2D: A9 01     LDA #$01              
-  $4D2F: 85 FF     STA $FF               
+  $4D2F: 85 FF     STA AUTOPILOT_FLAG    
   $4D31: 8D C2 FA  STA $FAC2             
   $4D34: 20 3D 7B  JSR $7B3D             
   $4D37: A9 00     LDA #$00              
-  $4D39: 85 FF     STA $FF               
+  $4D39: 85 FF     STA AUTOPILOT_FLAG    
   $4D3B: 20 3D 7B  JSR $7B3D             
   $4D3E: A9 B0     LDA #$B0              
   $4D40: 8D F8 EF  STA $EFF8             
   $4D43: AD 7D F1  LDA $F17D             
-  $4D46: 8D 59 81  STA $8159             
+  $4D46: 8D 59 81  STA PLAYER_X_LO       
   $4D49: AD 7E F1  LDA $F17E             
-  $4D4C: 8D 85 81  STA $8185             
+  $4D4C: 8D 85 81  STA PLAYER_X_HI       
   $4D4F: AD 7F F1  LDA $F17F             
-  $4D52: 8D B1 81  STA $81B1             
+  $4D52: 8D B1 81  STA PLAYER_Y_LO       
   $4D55: AD 80 F1  LDA $F180             
-  $4D58: 8D DD 81  STA $81DD             
+  $4D58: 8D DD 81  STA PLAYER_Y_HI       
   $4D5B: A9 06     LDA #$06              
-  $4D5D: 8D 09 82  STA $8209             
+  $4D5D: 8D 09 82  STA PLAYER_Z_LO       
   $4D60: A9 00     LDA #$00              
-  $4D62: 8D 35 82  STA $8235             
+  $4D62: 8D 35 82  STA PLAYER_Z_HI       
   $4D65: A9 18     LDA #$18              
   $4D67: 8D 3D 81  STA $813D             
   $4D6A: A9 00     LDA #$00              
@@ -611,9 +612,9 @@ L_4D27:
   $4D77: 26 4E     ROL $4E               
   $4D79: 0A        ASL A                 
   $4D7A: 26 4E     ROL $4E               
-  $4D7C: 8D 61 82  STA $8261             
+  $4D7C: 8D 61 82  STA PLAYER_HDG_LO     
   $4D7F: A5 4E     LDA $4E               
-  $4D81: 8D 65 82  STA $8265             
+  $4D81: 8D 65 82  STA PLAYER_HDG_HI     
   $4D84: A9 90     LDA #$90              
   $4D86: 85 A5     STA $A5               
   $4D88: A9 4E     LDA #$4E               ; 'N'
@@ -626,7 +627,7 @@ L_4D27:
   $4D96: 85 A9     STA $A9               
   $4D98: A9 00     LDA #$00              
   $4D9A: 85 AA     STA $AA               
-  $4D9C: 20 00 0D  JSR $0D00             
+  $4D9C: 20 00 0D  JSR S_MEMCPY_UNDER_IO 
   $4D9F: A9 D8     LDA #$D8              
   $4DA1: 85 A5     STA $A5               
   $4DA3: A9 4D     LDA #$4D               ; 'M'
@@ -639,7 +640,7 @@ L_4D27:
   $4DB1: 85 A9     STA $A9               
   $4DB3: A9 00     LDA #$00              
   $4DB5: 85 AA     STA $AA               
-  $4DB7: 20 00 0D  JSR $0D00             
+  $4DB7: 20 00 0D  JSR S_MEMCPY_UNDER_IO 
   $4DBA: A9 50     LDA #$50               ; 'P'
   $4DBC: 85 A5     STA $A5               
   $4DBE: A9 4E     LDA #$4E               ; 'N'
@@ -652,7 +653,7 @@ L_4D27:
   $4DCC: 85 A9     STA $A9               
   $4DCE: A9 00     LDA #$00              
   $4DD0: 85 AA     STA $AA               
-  $4DD2: 20 00 0D  JSR $0D00             
+  $4DD2: 20 00 0D  JSR S_MEMCPY_UNDER_IO 
   $4DD5: 4C CF 4E  JMP L_4ECF            
   $4DD8:  .byte $0B, $0B, $0B, $0B, $0B, $0B, $0B, $0B ; |........|
   $4DE0:  .byte $0B, $0E, $0B, $0B, $0B, $0B, $0B, $0B ; |........|
@@ -689,34 +690,34 @@ D_4E5F:
   $4EC9:  .byte $00, $00, $00, $00, $00, $00           ; |......|
 L_4ECF:
   $4ECF: A9 01     LDA #$01              
-  $4ED1: 85 83     STA $83               
+  $4ED1: 85 83     STA MFD_MODE          
   $4ED3: 8D F5 83  STA $83F5             
-  $4ED6: 20 0F CD  JSR $CD0F             
+  $4ED6: 20 0F CD  JSR UPDATE_MFD_DISPLAY
   $4ED9: 20 5C C3  JSR $C35C             
-  $4EDC: 20 10 B8  JSR $B810             
+  $4EDC: 20 10 B8  JSR CLEAR_MFD_WINDOW  
   $4EDF: A9 8E     LDA #$8E              
-  $4EE1: 85 D4     STA $D4               
+  $4EE1: 85 D4     STA HUD_STR_PTR_LO    
   $4EE3: A9 4F     LDA #$4F               ; 'O'
-  $4EE5: 85 D5     STA $D5               
+  $4EE5: 85 D5     STA HUD_STR_PTR_HI    
   $4EE7: A9 06     LDA #$06              
   $4EE9: 85 22     STA $22               
   $4EEB: A9 19     LDA #$19              
   $4EED: 85 15     STA $15               
-  $4EEF: 20 C4 C2  JSR $C2C4             
+  $4EEF: 20 C4 C2  JSR HUD_PRINT_STR     
   $4EF2: A9 99     LDA #$99              
-  $4EF4: 85 D4     STA $D4               
+  $4EF4: 85 D4     STA HUD_STR_PTR_LO    
   $4EF6: A9 4F     LDA #$4F               ; 'O'
-  $4EF8: 85 D5     STA $D5               
+  $4EF8: 85 D5     STA HUD_STR_PTR_HI    
   $4EFA: A9 07     LDA #$07              
   $4EFC: 85 22     STA $22               
   $4EFE: A9 19     LDA #$19              
   $4F00: 85 15     STA $15               
-  $4F02: 20 C4 C2  JSR $C2C4             
+  $4F02: 20 C4 C2  JSR HUD_PRINT_STR     
   $4F05: A9 01     LDA #$01              
   $4F07: 8D AA C4  STA $C4AA             
   $4F0A: A2 0F     LDX #$0F              
   $4F0C: 8E F8 83  STX $83F8             
-  $4F0F: 20 8A C4  JSR $C48A             
+  $4F0F: 20 8A C4  JSR DRAW_COCKPIT_LAMP 
   $4F12: AD D3 F0  LDA $F0D3             
   $4F15: 8D 5B 3F  STA $3F5B             
   $4F18: AD D4 F0  LDA $F0D4             
@@ -744,14 +745,14 @@ L_4F45:
   $4F49: 10 FA     BPL L_4F45            
   $4F4B: 8D BC 3E  STA $3EBC             
   $4F4E: A9 7E     LDA #$7E               ; '~'
-  $4F50: 85 D4     STA $D4               
+  $4F50: 85 D4     STA HUD_STR_PTR_LO    
   $4F52: A9 4F     LDA #$4F               ; 'O'
-  $4F54: 85 D5     STA $D5               
+  $4F54: 85 D5     STA HUD_STR_PTR_HI    
   $4F56: A9 04     LDA #$04              
   $4F58: 85 22     STA $22               
   $4F5A: A9 19     LDA #$19              
   $4F5C: 85 15     STA $15               
-  $4F5E: 20 C4 C2  JSR $C2C4             
+  $4F5E: 20 C4 C2  JSR HUD_PRINT_STR     
   $4F61: 60        RTS                   
   $4F62:  .byte $A2, $0A, $BD, $53, $68, $DD, $BB, $4F ; |...Sh..O|
   $4F6A:  .byte $D0, $06, $CA, $10, $F5, $4C, $61, $4F ; |.....LaO|

@@ -1,10 +1,11 @@
 ; Module: ng (Post-mission debriefing, awards & rank promotions)
 ; File:   data/extract/ng (9948 bytes, PRG header=$2000)
 ; Base:   $A000-$C6DA (9946 bytes)
+; Symbols: disasm/symbols/debrief.json
 ; Mode:   flow-based recursive descent (group: ng)
 ; Stats:  1928 instructions, 4380 B code (44.0%), 5566 B data/unreached
 
-L_A000:
+NG_DEBRIEF_MAIN:
   $A000: 78        SEI                   
   $A001: A9 34     LDA #$34               ; '4'
   $A003: 85 01     STA CPU_PORT          
@@ -19,7 +20,7 @@ L_A007:
   $A016: A9 36     LDA #$36               ; '6'
   $A018: 85 01     STA CPU_PORT          
   $A01A: 58        CLI                   
-  $A01B: AD 8C CF  LDA $CF8C             
+  $A01B: AD 8C CF  LDA OUTCOME_CODE      
   $A01E: D0 03     BNE L_A023            
   $A020: 4C 43 A1  JMP L_A143            
 L_A023:
@@ -177,7 +178,7 @@ L_A130:
   $A137: F0 07     BEQ L_A140            
   $A139: 90 05     BCC L_A140            
   $A13B: A9 05     LDA #$05              
-  $A13D: 8D 3A CF  STA $CF3A             
+  $A13D: 8D 3A CF  STA PILOT_STATUS      
 L_A140:
   $A140: 20 BC BA  JSR L_BABC            
 L_A143:
@@ -208,9 +209,9 @@ L_A17C:
   $A17C: CE 34 CF  DEC $CF34             
   $A17F: 4C 98 A1  JMP L_A198            
 L_A182:
-  $A182: AD 8C CF  LDA $CF8C             
+  $A182: AD 8C CF  LDA OUTCOME_CODE      
   $A185: D0 1B     BNE L_A1A2            
-  $A187: AD 3A CF  LDA $CF3A             
+  $A187: AD 3A CF  LDA PILOT_STATUS      
   $A18A: D0 16     BNE L_A1A2            
   $A18C: AD 8A CF  LDA $CF8A             
   $A18F: C9 2C     CMP #$2C               ; ','
@@ -274,7 +275,7 @@ L_A1F7:
   $A1F7: BD 3C A9  LDA D_A93C,X          
   $A1FA: 85 E5     STA $E5               
   $A1FC: 20 50 A8  JSR L_A850            
-  $A1FF: AE 57 CF  LDX $CF57             
+  $A1FF: AE 57 CF  LDX MISSION_REGION    
   $A202: D0 08     BNE L_A20C            
   $A204: AE 59 CF  LDX $CF59             
   $A207: BD 41 A9  LDA D_A941,X          
@@ -296,7 +297,7 @@ L_A21A:
   $A22D: BD 47 A9  LDA D_A947,X          
   $A230: 85 E5     STA $E5               
   $A232: 20 50 A8  JSR L_A850            
-  $A235: AE 8C CF  LDX $CF8C             
+  $A235: AE 8C CF  LDX OUTCOME_CODE      
   $A238: BD 4A A9  LDA D_A94A,X          
   $A23B: 85 E5     STA $E5               
   $A23D: 20 50 A8  JSR L_A850            
@@ -409,7 +410,7 @@ L_A30C:
   $A319: 6D 54 CF  ADC $CF54             
   $A31C: 8D 52 CF  STA $CF52             
   $A31F: EE 55 CF  INC $CF55             
-  $A322: AC 4B CF  LDY $CF4B             
+  $A322: AC 4B CF  LDY PILOT_RANK        
   $A325: AD 55 CF  LDA $CF55             
   $A328: D9 4E A9  CMP D_A94E,Y          
   $A32B: 90 37     BCC L_A364            
@@ -436,14 +437,14 @@ L_A30C:
   $A360: A9 01     LDA #$01              
   $A362: 85 FE     STA $FE               
 L_A364:
-  $A364: AD 57 CF  LDA $CF57             
+  $A364: AD 57 CF  LDA MISSION_REGION    
   $A367: F0 03     BEQ L_A36C            
   $A369: 20 11 BB  JSR L_BB11            
 L_A36C:
   $A36C: 20 17 C1  JSR L_C117            
-  $A36F: AD 3A CF  LDA $CF3A             
+  $A36F: AD 3A CF  LDA PILOT_STATUS      
   $A372: F0 4B     BEQ L_A3BF            
-  $A374: AD 57 CF  LDA $CF57             
+  $A374: AD 57 CF  LDA MISSION_REGION    
   $A377: D0 2A     BNE L_A3A3            
   $A379: A2 7F     LDX #$7F              
   $A37B: A9 A9     LDA #$A9              
@@ -477,7 +478,7 @@ L_A3B5:
   $A3B9: 20 53 C1  JSR L_C153            
   $A3BC: 4C 11 A4  JMP L_A411            
 L_A3BF:
-  $A3BF: AD 8C CF  LDA $CF8C             
+  $A3BF: AD 8C CF  LDA OUTCOME_CODE      
   $A3C2: F0 34     BEQ L_A3F8            
   $A3C4: C9 03     CMP #$03              
   $A3C6: D0 14     BNE L_A3DC            
@@ -575,7 +576,7 @@ L_A492:
   $A492: AD 58 CF  LDA $CF58             
   $A495: F0 31     BEQ L_A4C8            
   $A497: AD 34 CF  LDA $CF34             
-  $A49A: F0 5B     BEQ L_A4F7            
+  $A49A: F0 5B     BEQ NG_SELECT_DEBRIEF_SCREEN
   $A49C: A2 BA     LDX #$BA              
   $A49E: A9 AC     LDA #$AC              
   $A4A0: 20 53 C1  JSR L_C153            
@@ -589,23 +590,23 @@ L_A492:
   $A4B4: A2 F5     LDX #$F5              
   $A4B6: A9 AC     LDA #$AC              
   $A4B8: 20 53 C1  JSR L_C153            
-  $A4BB: 4C F7 A4  JMP L_A4F7            
+  $A4BB: 4C F7 A4  JMP NG_SELECT_DEBRIEF_SCREEN
 L_A4BE:
   $A4BE: A2 12     LDX #$12              
   $A4C0: A9 AD     LDA #$AD              
   $A4C2: 20 53 C1  JSR L_C153            
-  $A4C5: 4C F7 A4  JMP L_A4F7            
+  $A4C5: 4C F7 A4  JMP NG_SELECT_DEBRIEF_SCREEN
 L_A4C8:
-  $A4C8: AD 57 CF  LDA $CF57             
-  $A4CB: F0 2A     BEQ L_A4F7            
+  $A4C8: AD 57 CF  LDA MISSION_REGION    
+  $A4CB: F0 2A     BEQ NG_SELECT_DEBRIEF_SCREEN
   $A4CD: AD 34 CF  LDA $CF34             
-  $A4D0: F0 25     BEQ L_A4F7            
+  $A4D0: F0 25     BEQ NG_SELECT_DEBRIEF_SCREEN
   $A4D2: C9 02     CMP #$02              
   $A4D4: B0 0A     BCS L_A4E0            
   $A4D6: A2 2D     LDX #$2D               ; '-'
   $A4D8: A9 AD     LDA #$AD              
   $A4DA: 20 53 C1  JSR L_C153            
-  $A4DD: 4C F7 A4  JMP L_A4F7            
+  $A4DD: 4C F7 A4  JMP NG_SELECT_DEBRIEF_SCREEN
 L_A4E0:
   $A4E0: AE 34 CF  LDX $CF34             
   $A4E3: A9 00     LDA #$00              
@@ -615,35 +616,35 @@ L_A4E0:
   $A4ED: A2 B7     LDX #$B7              
   $A4EF: A9 AD     LDA #$AD              
   $A4F1: 20 53 C1  JSR L_C153            
-  $A4F4: 4C F7 A4  JMP L_A4F7            
-L_A4F7:
-  $A4F7: AD 3A CF  LDA $CF3A             
+  $A4F4: 4C F7 A4  JMP NG_SELECT_DEBRIEF_SCREEN
+NG_SELECT_DEBRIEF_SCREEN:
+  $A4F7: AD 3A CF  LDA PILOT_STATUS      
   $A4FA: D0 19     BNE L_A515            
   $A4FC: A9 02     LDA #$02              
   $A4FE: 8D 05 B1  STA D_B105            
   $A501: AD 7E A9  LDA D_A97E            
   $A504: F0 23     BEQ L_A529            
   $A506: A2 04     LDX #$04              
-  $A508: 20 52 C6  JSR L_C652            
+  $A508: 20 52 C6  JSR NG_LOAD_FILE_BY_IDX
   $A50B: A2 00     LDX #$00              
   $A50D: A9 58     LDA #$58               ; 'X'
-  $A50F: 20 74 C5  JSR L_C574            
+  $A50F: 20 74 C5  JSR NG_RLE_DECOMPRESS 
   $A512: 4C 35 A5  JMP L_A535            
 L_A515:
-  $A515: AD 57 CF  LDA $CF57             
+  $A515: AD 57 CF  LDA MISSION_REGION    
   $A518: F0 0F     BEQ L_A529            
   $A51A: A2 03     LDX #$03              
-  $A51C: 20 52 C6  JSR L_C652            
+  $A51C: 20 52 C6  JSR NG_LOAD_FILE_BY_IDX
   $A51F: A2 00     LDX #$00              
   $A521: A9 58     LDA #$58               ; 'X'
-  $A523: 20 74 C5  JSR L_C574            
+  $A523: 20 74 C5  JSR NG_RLE_DECOMPRESS 
   $A526: 4C 35 A5  JMP L_A535            
 L_A529:
   $A529: A2 05     LDX #$05              
-  $A52B: 20 52 C6  JSR L_C652            
+  $A52B: 20 52 C6  JSR NG_LOAD_FILE_BY_IDX
   $A52E: A2 00     LDX #$00              
   $A530: A9 58     LDA #$58               ; 'X'
-  $A532: 20 74 C5  JSR L_C574            
+  $A532: 20 74 C5  JSR NG_RLE_DECOMPRESS 
 L_A535:
   $A535: 20 27 BC  JSR L_BC27            
   $A538: 20 45 BC  JSR L_BC45            
@@ -695,8 +696,8 @@ L_A591:
   $A591: 20 81 C0  JSR L_C081            
   $A594: A5 FE     LDA $FE               
   $A596: F0 51     BEQ L_A5E9            
-  $A598: EE 4B CF  INC $CF4B             
-  $A59B: AC 4B CF  LDY $CF4B             
+  $A598: EE 4B CF  INC PILOT_RANK        
+  $A59B: AC 4B CF  LDY PILOT_RANK        
   $A59E: 88        DEY                   
   $A59F: F0 3E     BEQ L_A5DF            
   $A5A1: 88        DEY                   
@@ -741,7 +742,7 @@ L_A5E9:
   $A5EB: A9 AF     LDA #$AF              
   $A5ED: 20 53 C1  JSR L_C153            
 L_A5F0:
-  $A5F0: 20 F3 BD  JSR L_BDF3            
+  $A5F0: 20 F3 BD  JSR NG_SHOW_RANK_AND_MEDAL
   $A5F3: A9 00     LDA #$00              
   $A5F5: 85 33     STA $33               
   $A5F7: A9 27     LDA #$27               ; '''
@@ -760,18 +761,18 @@ L_A5F0:
   $A614: 8D 11 D0  STA VIC_CTRL1         
   $A617: 20 C3 BB  JSR L_BBC3            
   $A61A: 20 F6 C4  JSR L_C4F6            
-  $A61D: AD 57 CF  LDA $CF57             
+  $A61D: AD 57 CF  LDA MISSION_REGION    
   $A620: D0 08     BNE L_A62A            
   $A622: A9 00     LDA #$00              
-  $A624: 8D 3A CF  STA $CF3A             
+  $A624: 8D 3A CF  STA PILOT_STATUS      
   $A627: 4C 06 A7  JMP L_A706            
 L_A62A:
-  $A62A: AD 3A CF  LDA $CF3A             
+  $A62A: AD 3A CF  LDA PILOT_STATUS      
   $A62D: F0 03     BEQ L_A632            
   $A62F: 4C 06 A7  JMP L_A706            
 L_A632:
   $A632: 20 17 C1  JSR L_C117            
-  $A635: AD 4B CF  LDA $CF4B             
+  $A635: AD 4B CF  LDA PILOT_RANK        
   $A638: C9 06     CMP #$06              
   $A63A: F0 49     BEQ L_A685            
   $A63C: AD 55 CF  LDA $CF55             
@@ -786,12 +787,12 @@ L_A632:
   $A650: D0 03     BNE L_A655            
   $A652: 4C BC A6  JMP L_A6BC            
 L_A655:
-  $A655: AD 8C CF  LDA $CF8C             
+  $A655: AD 8C CF  LDA OUTCOME_CODE      
   $A658: C9 03     CMP #$03              
   $A65A: D0 03     BNE L_A65F            
   $A65C: 4C BC A6  JMP L_A6BC            
 L_A65F:
-  $A65F: 20 5D A7  JSR L_A75D            
+  $A65F: 20 5D A7  JSR NG_UNPACK_BQ_SCENE2
   $A662: 20 27 BC  JSR L_BC27            
   $A665: 20 F3 A8  JSR L_A8F3            
 L_A668:
@@ -812,19 +813,19 @@ L_A679:
   $A67F: B9 C2 B4  LDA D_B4C2,Y          
   $A682: 4C D6 A6  JMP L_A6D6            
 L_A685:
-  $A685: 20 26 A7  JSR L_A726            
+  $A685: 20 26 A7  JSR NG_UNPACK_BQ_SCENE1
   $A688: 20 27 BC  JSR L_BC27            
   $A68B: A2 21     LDX #$21               ; '!'
   $A68D: A9 B1     LDA #$B1              
   $A68F: 4C D6 A6  JMP L_A6D6            
 L_A692:
-  $A692: 20 26 A7  JSR L_A726            
+  $A692: 20 26 A7  JSR NG_UNPACK_BQ_SCENE1
   $A695: 20 27 BC  JSR L_BC27            
   $A698: A2 AD     LDX #$AD              
   $A69A: A9 B1     LDA #$B1              
   $A69C: 4C D6 A6  JMP L_A6D6            
 L_A69F:
-  $A69F: 20 26 A7  JSR L_A726            
+  $A69F: 20 26 A7  JSR NG_UNPACK_BQ_SCENE1
   $A6A2: 20 27 BC  JSR L_BC27            
   $A6A5: 20 F3 A8  JSR L_A8F3            
 L_A6A8:
@@ -840,7 +841,7 @@ L_A6B0:
   $A6B6: B9 32 B2  LDA D_B232,Y          
   $A6B9: 4C D6 A6  JMP L_A6D6            
 L_A6BC:
-  $A6BC: 20 A4 A7  JSR L_A7A4            
+  $A6BC: 20 A4 A7  JSR NG_UNPACK_BQ_BASE 
   $A6BF: 20 27 BC  JSR L_BC27            
   $A6C2: 20 F3 A8  JSR L_A8F3            
 L_A6C5:
@@ -876,23 +877,23 @@ L_A6D6:
   $A700: 20 C3 BB  JSR L_BBC3            
   $A703: 20 F6 C4  JSR L_C4F6            
 L_A706:
-  $A706: AD 3A CF  LDA $CF3A             
+  $A706: AD 3A CF  LDA PILOT_STATUS      
   $A709: F0 07     BEQ L_A712            
   $A70B: A9 01     LDA #$01              
-  $A70D: 8D 3A CF  STA $CF3A             
+  $A70D: 8D 3A CF  STA PILOT_STATUS      
   $A710: D0 0C     BNE L_A71E            
 L_A712:
   $A712: AD 55 CF  LDA $CF55             
   $A715: C9 63     CMP #$63               ; 'c'
   $A717: 90 05     BCC L_A71E            
   $A719: A9 02     LDA #$02              
-  $A71B: 8D 3A CF  STA $CF3A             
+  $A71B: 8D 3A CF  STA PILOT_STATUS      
 L_A71E:
   $A71E: A2 09     LDX #$09              
-  $A720: 20 52 C6  JSR L_C652            
+  $A720: 20 52 C6  JSR NG_LOAD_FILE_BY_IDX
   $A723: 4C 00 09  JMP $0900             
-L_A726:
-  $A726: 20 A4 A7  JSR L_A7A4            
+NG_UNPACK_BQ_SCENE1:
+  $A726: 20 A4 A7  JSR NG_UNPACK_BQ_BASE 
   $A729: 18        CLC                   
   $A72A: AD 03 0C  LDA $0C03             
   $A72D: 69 00     ADC #$00              
@@ -917,10 +918,10 @@ L_A742:
   $A751: 90 EF     BCC L_A742            
   $A753: A2 00     LDX #$00              
   $A755: A9 70     LDA #$70               ; 'p'
-  $A757: 20 74 C5  JSR L_C574            
-  $A75A: 4C CE A7  JMP L_A7CE            
-L_A75D:
-  $A75D: 20 A4 A7  JSR L_A7A4            
+  $A757: 20 74 C5  JSR NG_RLE_DECOMPRESS 
+  $A75A: 4C CE A7  JMP NG_XOR_BQ_DELTA   
+NG_UNPACK_BQ_SCENE2:
+  $A75D: 20 A4 A7  JSR NG_UNPACK_BQ_BASE 
   $A760: 18        CLC                   
   $A761: AD 03 0C  LDA $0C03             
   $A764: 69 00     ADC #$00              
@@ -954,9 +955,9 @@ L_A789:
   $A798: 90 EF     BCC L_A789            
   $A79A: A2 00     LDX #$00              
   $A79C: A9 70     LDA #$70               ; 'p'
-  $A79E: 20 74 C5  JSR L_C574            
-  $A7A1: 4C CE A7  JMP L_A7CE            
-L_A7A4:
+  $A79E: 20 74 C5  JSR NG_RLE_DECOMPRESS 
+  $A7A1: 4C CE A7  JMP NG_XOR_BQ_DELTA   
+NG_UNPACK_BQ_BASE:
   $A7A4: A9 00     LDA #$00              
   $A7A6: 85 18     STA $18               
   $A7A8: A9 0C     LDA #$0C              
@@ -978,8 +979,8 @@ L_A7B6:
   $A7C5: 90 EF     BCC L_A7B6            
   $A7C7: A2 00     LDX #$00              
   $A7C9: A9 40     LDA #$40               ; '@'
-  $A7CB: 4C 74 C5  JMP L_C574            
-L_A7CE:
+  $A7CB: 4C 74 C5  JMP NG_RLE_DECOMPRESS 
+NG_XOR_BQ_DELTA:
   $A7CE: A9 00     LDA #$00              
   $A7D0: 85 18     STA $18               
   $A7D2: A9 70     LDA #$70               ; 'p'
@@ -1530,7 +1531,7 @@ D_B89C:
   $BAAD:  .byte $44, $04, $6C, $02, $44, $5C, $04, $54 ; |D.l.D\.T|
   $BAB5:  .byte $02, $5C, $8C, $04, $3C, $02, $00      ; |.\..<..|
 L_BABC:
-  $BABC: AD 57 CF  LDA $CF57             
+  $BABC: AD 57 CF  LDA MISSION_REGION    
   $BABF: 0A        ASL A                 
   $BAC0: A8        TAY                   
   $BAC1: B9 07 BB  LDA D_BB07,Y          
@@ -1538,7 +1539,7 @@ L_BABC:
   $BAC6: B9 08 BB  LDA D_BB08,Y          
   $BAC9: 85 FD     STA $FD               
   $BACB: A9 03     LDA #$03              
-  $BACD: 8D 8C CF  STA $CF8C             
+  $BACD: 8D 8C CF  STA OUTCOME_CODE      
 L_BAD0:
   $BAD0: A0 00     LDY #$00              
   $BAD2: B1 FC     LDA ($FC),Y           
@@ -1558,7 +1559,7 @@ L_BAD0:
   $BAED: B0 07     BCS L_BAF6            
   $BAEF: C8        INY                   
   $BAF0: B1 FC     LDA ($FC),Y           
-  $BAF2: 8D 8C CF  STA $CF8C             
+  $BAF2: 8D 8C CF  STA OUTCOME_CODE      
   $BAF5: 60        RTS                   
 L_BAF6:
   $BAF6: 18        CLC                   
@@ -1577,17 +1578,17 @@ D_BB08:
   $BB08:  .byte $B9, $E1, $B9, $0A, $BA, $51, $BA, $84 ; |.....Q..|
   $BB10:  .byte $BA                                    ; |.|
 L_BB11:
-  $BB11: AD 3A CF  LDA $CF3A             
+  $BB11: AD 3A CF  LDA PILOT_STATUS      
   $BB14: F0 3D     BEQ L_BB53            
   $BB16: A2 00     LDX #$00              
-  $BB18: 20 52 C6  JSR L_C652            
+  $BB18: 20 52 C6  JSR NG_LOAD_FILE_BY_IDX
   $BB1B: A2 00     LDX #$00              
   $BB1D: A9 58     LDA #$58               ; 'X'
-  $BB1F: 20 74 C5  JSR L_C574            
+  $BB1F: 20 74 C5  JSR NG_RLE_DECOMPRESS 
   $BB22: 20 27 BC  JSR L_BC27            
   $BB25: 20 45 BC  JSR L_BC45            
   $BB28: 20 17 C1  JSR L_C117            
-  $BB2B: AD 3A CF  LDA $CF3A             
+  $BB2B: AD 3A CF  LDA PILOT_STATUS      
   $BB2E: 0A        ASL A                 
   $BB2F: A8        TAY                   
   $BB30: B9 7E BC  LDA D_BC7E,Y          
@@ -1606,15 +1607,15 @@ L_BB11:
   $BB4D: 20 D3 BB  JSR L_BBD3            
   $BB50: 4C C3 BB  JMP L_BBC3            
 L_BB53:
-  $BB53: AD 8C CF  LDA $CF8C             
+  $BB53: AD 8C CF  LDA OUTCOME_CODE      
   $BB56: F0 72     BEQ L_BBCA            
   $BB58: C9 03     CMP #$03              
   $BB5A: D0 4A     BNE L_BBA6            
   $BB5C: A2 01     LDX #$01              
-  $BB5E: 20 52 C6  JSR L_C652            
+  $BB5E: 20 52 C6  JSR NG_LOAD_FILE_BY_IDX
   $BB61: A2 00     LDX #$00              
   $BB63: A9 58     LDA #$58               ; 'X'
-  $BB65: 20 74 C5  JSR L_C574            
+  $BB65: 20 74 C5  JSR NG_RLE_DECOMPRESS 
   $BB68: 20 27 BC  JSR L_BC27            
   $BB6B: 20 45 BC  JSR L_BC45            
   $BB6E: 20 17 C1  JSR L_C117            
@@ -1642,10 +1643,10 @@ L_BB53:
   $BBA3: 4C 55 C4  JMP L_C455            
 L_BBA6:
   $BBA6: A2 02     LDX #$02              
-  $BBA8: 20 52 C6  JSR L_C652            
+  $BBA8: 20 52 C6  JSR NG_LOAD_FILE_BY_IDX
   $BBAB: A2 00     LDX #$00              
   $BBAD: A9 40     LDA #$40               ; '@'
-  $BBAF: 20 74 C5  JSR L_C574            
+  $BBAF: 20 74 C5  JSR NG_RLE_DECOMPRESS 
   $BBB2: 20 27 BC  JSR L_BC27            
   $BBB5: 20 05 BC  JSR L_BC05            
   $BBB8: A9 00     LDA #$00              
@@ -1753,15 +1754,15 @@ D_BC7F:
   $BDA3:  .text "Unfortunately, your attempt to eject fro"
   $BDCB:  .text "m the aircraft failed. You were killed."
   $BDF2:  .byte $00                                    ; |.|
-L_BDF3:
-  $BDF3: AD 4B CF  LDA $CF4B             
+NG_SHOW_RANK_AND_MEDAL:
+  $BDF3: AD 4B CF  LDA PILOT_RANK        
   $BDF6: 09 30     ORA #$30               ; '0'
-  $BDF8: 8D 9B C6  STA D_C69B            
+  $BDF8: 8D 9B C6  STA NG_RANK_FILE_DIGIT
   $BDFB: A2 0A     LDX #$0A              
-  $BDFD: 20 52 C6  JSR L_C652            
+  $BDFD: 20 52 C6  JSR NG_LOAD_FILE_BY_IDX
   $BE00: A2 00     LDX #$00              
   $BE02: A9 40     LDA #$40               ; '@'
-  $BE04: 20 74 C5  JSR L_C574            
+  $BE04: 20 74 C5  JSR NG_RLE_DECOMPRESS 
   $BE07: 20 27 BC  JSR L_BC27            
   $BE0A: A5 FF     LDA $FF               
   $BE0C: C9 FF     CMP #$FF              
@@ -1769,12 +1770,12 @@ L_BDF3:
   $BE10: 60        RTS                   
 L_BE11:
   $BE11: 09 30     ORA #$30               ; '0'
-  $BE13: 8D 9D C6  STA D_C69D            
+  $BE13: 8D 9D C6  STA NG_MEDAL_FILE_DIGIT
   $BE16: A2 0B     LDX #$0B              
-  $BE18: 20 52 C6  JSR L_C652            
+  $BE18: 20 52 C6  JSR NG_LOAD_FILE_BY_IDX
   $BE1B: A2 00     LDX #$00              
   $BE1D: A9 70     LDA #$70               ; 'p'
-  $BE1F: 20 74 C5  JSR L_C574            
+  $BE1F: 20 74 C5  JSR NG_RLE_DECOMPRESS 
   $BE22: A2 00     LDX #$00              
 L_BE24:
   $BE24: BD 00 70  LDA $7000,X           
@@ -2051,7 +2052,7 @@ L_C077:
 L_C080:
   $C080: 60        RTS                   
 L_C081:
-  $C081: AD 4B CF  LDA $CF4B             
+  $C081: AD 4B CF  LDA PILOT_RANK        
   $C084: 0A        ASL A                 
   $C085: A8        TAY                   
   $C086: BE B2 C0  LDX D_C0B2,Y          
@@ -2059,7 +2060,7 @@ L_C081:
   $C08C: 20 53 C1  JSR L_C153            
   $C08F: A0 0F     LDY #$0F              
 L_C091:
-  $C091: B9 3B CF  LDA $CF3B,Y           
+  $C091: B9 3B CF  LDA PILOT_NAME_LEN,Y  
   $C094: C9 20     CMP #$20               ; ' '
   $C096: D0 0A     BNE L_C0A2            
   $C098: A9 00     LDA #$00              
@@ -2068,7 +2069,7 @@ L_C091:
   $C09E: D0 F1     BNE L_C091            
   $C0A0: F0 09     BEQ L_C0AB            
 L_C0A2:
-  $C0A2: B9 3B CF  LDA $CF3B,Y           
+  $C0A2: B9 3B CF  LDA PILOT_NAME_LEN,Y  
   $C0A5: 99 FE C0  STA D_C0FE,Y          
   $C0A8: 88        DEY                   
   $C0A9: D0 F7     BNE L_C0A2            
@@ -2539,7 +2540,7 @@ D_C516:
   $C55E:  .byte $D0, $A9, $80, $8D, $18, $D0, $A9, $D8 ; |........|
   $C566:  .byte $8D, $16, $D0, $A9, $01, $8D, $19, $D0 ; |........|
   $C56E:  .byte $68, $A8, $68, $AA, $68, $40           ; |h.h.h@|
-L_C574:
+NG_RLE_DECOMPRESS:
   $C574: 86 06     STX $06               
   $C576: 85 07     STA $07               
   $C578: A0 00     LDY #$00              
@@ -2667,7 +2668,7 @@ D_C650:
   $C650:  .byte $00                                    ; |.|
 D_C651:
   $C651:  .byte $00                                    ; |.|
-L_C652:
+NG_LOAD_FILE_BY_IDX:
   $C652: 8E 51 C6  STX D_C651            
   $C655: 8A        TXA                   
   $C656: 48        PHA                   
@@ -2693,10 +2694,11 @@ L_C652:
   $C683: 68        PLA                   
   $C684: AA        TAX                   
   $C685: 60        RTS                   
+NG_FILE_NAME_TABLE:
   $C686:  .text "DHTSRCGRGDBDBRZZFLSTR"
-D_C69B:
+NG_RANK_FILE_DIGIT:
   $C69B:  .byte $30, $4C                               ; |0L|
-D_C69D:
+NG_MEDAL_FILE_DIGIT:
   $C69D:  .byte $30                                    ; |0|
 D_C69E:
   $C69E:  .byte $86, $88, $8A, $8C, $8E, $90, $92, $94 ; |........|

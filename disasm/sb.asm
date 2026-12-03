@@ -1,6 +1,7 @@
 ; Module: sb (Main Simulation Body (physics, AI, radar, weapons, 3D))
 ; File:   data/extract/sb (19068 bytes, PRG header=$8000)
 ; Base:   $8503-$CF7D (19066 bytes)
+; Symbols: disasm/symbols/side2.json
 ; Mode:   flow-based recursive descent (group: sb, s, m, i, n, mr)
 ; Stats:  8111 instructions, 18098 B code (94.9%), 968 B data/unreached
 ; Notice: indirect JMP(s) at $9357, $9365, $946B, $94D0
@@ -25,16 +26,16 @@ D_8514:
   $8514:  .byte $00, $0B, $0C, $0F, $01                ; |.....|
 D_8519:
   $8519:  .byte $00, $00, $00                          ; |...|
-L_851C:
-  $851C: A5 38     LDA $38               
+SIM_FRAME_RENDER_TICK:
+  $851C: A5 38     LDA VIEWPORT_BUF_IDX  
   $851E: A8        TAY                   
   $851F: 49 01     EOR #$01              
-  $8521: 85 38     STA $38               
+  $8521: 85 38     STA VIEWPORT_BUF_IDX  
   $8523: B9 07 85  LDA D_8507,Y          
   $8526: 85 44     STA $44               
   $8528: B9 62 90  LDA D_9062,Y          
   $852B: 85 2E     STA $2E               
-  $852D: 85 71     STA $71               
+  $852D: 85 71     STA VSYNC_WAIT_FLAG   
   $852F: 60        RTS                   
   $8530:  .byte $09, $0A, $07                          ; |...|
 D_8533:
@@ -57,7 +58,7 @@ L_8545:
   $855B: 8D 30 D0  STA $D030             
   $855E: AD 2C F1  LDA $F12C             
   $8561: 8D 21 D0  STA VIC_BG0           
-  $8564: A4 38     LDY $38               
+  $8564: A4 38     LDY VIEWPORT_BUF_IDX  
   $8566: B9 03 85  LDA D_8503,Y          
   $8569: 8D 18 D0  STA VIC_MEMPTR        
   $856C: A9 96     LDA #$96              
@@ -187,7 +188,7 @@ L_8684:
   $8688: F0 03     BEQ L_868D            
   $868A: 4C 7D 87  JMP L_877D            
 L_868D:
-  $868D: A6 FF     LDX $FF               
+  $868D: A6 FF     LDX AUTOPILOT_FLAG    
   $868F: A9 01     LDA #$01              
   $8691: 2C 00 DC  BIT CIA1_PRA          
   $8694: F0 0E     BEQ L_86A4            
@@ -284,12 +285,12 @@ L_8743:
   $8743: A2 FF     LDX #$FF              
   $8745: AD EA 83  LDA $83EA             
   $8748: D0 09     BNE L_8753            
-  $874A: AD E8 83  LDA $83E8             
+  $874A: AD E8 83  LDA JOY_X_LATCH       
   $874D: F0 04     BEQ L_8753            
   $874F: E0 00     CPX #$00              
   $8751: F0 03     BEQ L_8756            
 L_8753:
-  $8753: 8E E8 83  STX $83E8             
+  $8753: 8E E8 83  STX JOY_X_LATCH       
 L_8756:
   $8756: A9 04     LDA #$04              
   $8758: 2C 00 DC  BIT CIA1_PRA          
@@ -306,12 +307,12 @@ L_876A:
   $876A: A2 FF     LDX #$FF              
   $876C: AD EB 83  LDA $83EB             
   $876F: D0 09     BNE L_877A            
-  $8771: AD E9 83  LDA $83E9             
+  $8771: AD E9 83  LDA JOY_Y_LATCH       
   $8774: F0 04     BEQ L_877A            
   $8776: E0 00     CPX #$00              
   $8778: F0 03     BEQ L_877D            
 L_877A:
-  $877A: 8E E9 83  STX $83E9             
+  $877A: 8E E9 83  STX JOY_Y_LATCH       
 L_877D:
   $877D: A9 3B     LDA #$3B               ; ';'
   $877F: 8D 11 D0  STA VIC_CTRL1         
@@ -340,6 +341,7 @@ L_879C:
   $87B1: 8D 11 D0  STA VIC_CTRL1         
 L_87B4:
   $87B4: A9 D1     LDA #$D1              
+SIM_IRQ_SET_RASTER:
   $87B6: 8D FE FF  STA HW_IRQ_LO         
   $87B9: A9 87     LDA #$87              
   $87BB: 8D FF FF  STA HW_IRQ_HI         
@@ -389,7 +391,7 @@ L_87FB:
   $8814: 86 74     STX $74               
   $8816: A9 00     LDA #$00              
   $8818: 8D 21 D0  STA VIC_BG0           
-  $881B: A4 38     LDY $38               
+  $881B: A4 38     LDY VIEWPORT_BUF_IDX  
   $881D: B9 05 85  LDA D_8505,Y          
   $8820: 8D 18 D0  STA VIC_MEMPTR        
   $8823: A9 94     LDA #$94              
@@ -465,7 +467,7 @@ L_87FB:
   $88D2: D0 2B     BNE L_88FF            
   $88D4: AD F5 83  LDA $83F5             
   $88D7: D0 26     BNE L_88FF            
-  $88D9: A6 FF     LDX $FF               
+  $88D9: A6 FF     LDX AUTOPILOT_FLAG    
   $88DB: A5 FD     LDA $FD               
   $88DD: 29 3F     AND #$3F               ; '?'
   $88DF: D0 0C     BNE L_88ED            
@@ -484,7 +486,7 @@ L_88F7:
   $88F9: 0D 33 88  ORA D_8833            
   $88FC: 8D 33 88  STA D_8833            
 L_88FF:
-  $88FF: A5 71     LDA $71               
+  $88FF: A5 71     LDA VSYNC_WAIT_FLAG   
   $8901: F0 03     BEQ L_8906            
   $8903: 20 45 8B  JSR L_8B45            
 L_8906:
@@ -548,13 +550,13 @@ L_8964:
   $896C: 69 21     ADC #$21               ; '!'
   $896E: 8D 78 89  STA D_8978            
   $8971: A6 7A     LDX $7A               
-  $8973: 20 29 8D  JSR L_8D29            
+  $8973: 20 29 8D  JSR LOAD_HUD_SPRITE_SHAPE
   $8976: 18        CLC                   
   $8977: A9 00     LDA #$00              
   $8979: 69 07     ADC #$07              
   $897B: A6 7A     LDX $7A               
   $897D: E8        INX                   
-  $897E: 20 29 8D  JSR L_8D29            
+  $897E: 20 29 8D  JSR LOAD_HUD_SPRITE_SHAPE
   $8981: AD 9B 85  LDA D_859B            
   $8984: 05 7C     ORA $7C               
   $8986: 8D 9B 85  STA D_859B            
@@ -659,13 +661,13 @@ L_8A40:
   $8A49: 69 07     ADC #$07              
   $8A4B: 8D 55 8A  STA D_8A55            
   $8A4E: A6 77     LDX $77               
-  $8A50: 20 29 8D  JSR L_8D29            
+  $8A50: 20 29 8D  JSR LOAD_HUD_SPRITE_SHAPE
   $8A53: 18        CLC                   
   $8A54: A9 00     LDA #$00              
   $8A56: 69 0A     ADC #$0A              
   $8A58: A6 77     LDX $77               
   $8A5A: E8        INX                   
-  $8A5B: 20 29 8D  JSR L_8D29            
+  $8A5B: 20 29 8D  JSR LOAD_HUD_SPRITE_SHAPE
   $8A5E: AD 9B 85  LDA D_859B            
   $8A61: 05 79     ORA $79               
   $8A63: 8D 9B 85  STA D_859B            
@@ -708,7 +710,7 @@ L_8A40:
   $8ABE: A9 01     LDA #$01              
   $8AC0: 8D 41 5B  STA $5B41             
   $8AC3: A9 1B     LDA #$1B              
-  $8AC5: 20 29 8D  JSR L_8D29            
+  $8AC5: 20 29 8D  JSR LOAD_HUD_SPRITE_SHAPE
   $8AC8: A5 79     LDA $79               
   $8ACA: 49 FF     EOR #$FF              
   $8ACC: 2D 9B 85  AND D_859B            
@@ -737,7 +739,7 @@ L_8AF1:
   $8AF5: 18        CLC                   
   $8AF6: 69 3A     ADC #$3A               ; ':'
   $8AF8: A6 57     LDX $57               
-  $8AFA: 20 29 8D  JSR L_8D29            
+  $8AFA: 20 29 8D  JSR LOAD_HUD_SPRITE_SHAPE
 L_8AFD:
   $8AFD: A6 57     LDX $57               
   $8AFF: BC 1A 8D  LDY D_8D1A,X          
@@ -755,8 +757,8 @@ L_8B18:
   $8B1B: 2D 9B 85  AND D_859B            
   $8B1E: 8D 9B 85  STA D_859B            
   $8B21: 85 99     STA $99               
-  $8B23: AD EE 83  LDA $83EE             
-  $8B26: 0D EF 83  ORA $83EF             
+  $8B23: AD EE 83  LDA CANNON_AMMO_LO    
+  $8B26: 0D EF 83  ORA CANNON_AMMO_HI    
   $8B29: D0 05     BNE L_8B30            
   $8B2B: A9 01     LDA #$01              
   $8B2D: 8D A5 8E  STA D_8EA5            
@@ -792,12 +794,12 @@ L_8B60:
   $8B65: A5 80     LDA $80               
   $8B67: 30 05     BMI L_8B6E            
   $8B69: A2 02     LDX #$02              
-  $8B6B: 20 29 8D  JSR L_8D29            
+  $8B6B: 20 29 8D  JSR LOAD_HUD_SPRITE_SHAPE
 L_8B6E:
   $8B6E: AD 46 8B  LDA D_8B46            
   $8B71: 30 05     BMI L_8B78            
   $8B73: A2 02     LDX #$02              
-  $8B75: 20 29 8D  JSR L_8D29            
+  $8B75: 20 29 8D  JSR LOAD_HUD_SPRITE_SHAPE
 L_8B78:
   $8B78: A5 82     LDA $82               
   $8B7A: C9 FF     CMP #$FF              
@@ -845,11 +847,11 @@ L_8BA4:
   $8BE1: AD 45 5B  LDA $5B45             
   $8BE4: F0 0B     BEQ L_8BF1            
   $8BE6: 8D 83 87  STA D_8783            
-  $8BE9: 20 22 7C  JSR $7C22             
+  $8BE9: 20 22 7C  JSR SFX_SILENCE_VOICE2
   $8BEC: A9 00     LDA #$00              
   $8BEE: 8D 45 5B  STA $5B45             
 L_8BF1:
-  $8BF1: 85 71     STA $71               
+  $8BF1: 85 71     STA VSYNC_WAIT_FLAG   
   $8BF3: A5 82     LDA $82               
   $8BF5: C9 F0     CMP #$F0              
   $8BF7: D0 04     BNE L_8BFD            
@@ -859,7 +861,7 @@ L_8BFD:
   $8BFD: A5 A2     LDA $A2               
   $8BFF: C9 F0     CMP #$F0              
   $8C01: D0 07     BNE L_8C0A            
-  $8C03: 20 22 7C  JSR $7C22             
+  $8C03: 20 22 7C  JSR SFX_SILENCE_VOICE2
   $8C06: A9 3F     LDA #$3F               ; '?'
   $8C08: 85 A2     STA $A2               
 L_8C0A:
@@ -869,7 +871,7 @@ L_8C0A:
   $8C11: A9 27     LDA #$27               ; '''
   $8C13: 8D 42 5B  STA $5B42             
   $8C16: 20 16 7C  JSR $7C16             
-  $8C19: A5 88     LDA $88               
+  $8C19: A5 88     LDA BAY_DOOR_STATE    
   $8C1B: C9 02     CMP #$02              
   $8C1D: D0 05     BNE L_8C24            
   $8C1F: A9 01     LDA #$01              
@@ -879,7 +881,7 @@ L_8C24:
   $8C26: D0 04     BNE L_8C2C            
   $8C28: A9 05     LDA #$05              
 L_8C2A:
-  $8C2A: 85 88     STA $88               
+  $8C2A: 85 88     STA BAY_DOOR_STATE    
 L_8C2C:
   $8C2C: A9 00     LDA #$00              
   $8C2E: F0 08     BEQ L_8C38            
@@ -899,7 +901,7 @@ L_8C48:
   $8C48: B9 3B 85  LDA D_853B,Y          
   $8C4B: BE 40 85  LDX D_8540,Y          
   $8C4E: 8C 55 8C  STY D_8C55            
-  $8C51: 20 29 8D  JSR L_8D29            
+  $8C51: 20 29 8D  JSR LOAD_HUD_SPRITE_SHAPE
   $8C54: A0 00     LDY #$00              
   $8C56: 88        DEY                   
   $8C57: 10 EF     BPL L_8C48            
@@ -958,14 +960,14 @@ L_8CB6:
   $8CC0: BC 1A 8D  LDY D_8D1A,X          
   $8CC3: 8C 96 85  STY D_8596            
 L_8CC6:
-  $8CC6: A4 88     LDY $88               
+  $8CC6: A4 88     LDY BAY_DOOR_STATE    
   $8CC8: 30 10     BMI L_8CDA            
   $8CCA: CC 7C 5B  CPY $5B7C             
   $8CCD: F0 0B     BEQ L_8CDA            
   $8CCF: 8C 7C 5B  STY $5B7C             
   $8CD2: B9 85 EB  LDA $EB85,Y           
   $8CD5: A2 01     LDX #$01              
-  $8CD7: 20 29 8D  JSR L_8D29            
+  $8CD7: 20 29 8D  JSR LOAD_HUD_SPRITE_SHAPE
 L_8CDA:
   $8CDA: AD FF 07  LDA $07FF             
   $8CDD: 8D FB 8C  STA D_8CFB            
@@ -1009,7 +1011,7 @@ D_8D1A:
 D_8D20:
   $8D20:  .byte $1F, $24, $03, $07, $0F, $1F, $3F, $7F ; |.$....?.|
   $8D28:  .byte $FF                                    ; |.|
-L_8D29:
+LOAD_HUD_SPRITE_SHAPE:
   $8D29: 0A        ASL A                 
   $8D2A: A8        TAY                   
   $8D2B: A9 00     LDA #$00              
@@ -1196,7 +1198,7 @@ L_8E81:
   $8E83: 8D F9 83  STA $83F9             
   $8E86: 20 AB 8F  JSR L_8FAB            
 L_8E89:
-  $8E89: 20 22 7C  JSR $7C22             
+  $8E89: 20 22 7C  JSR SFX_SILENCE_VOICE2
 L_8E8C:
   $8E8C: A9 00     LDA #$00              
   $8E8E: 8D E0 A7  STA D_A7E0            
@@ -1211,7 +1213,7 @@ L_8E8C:
 L_8EA4:
   $8EA4: A9 00     LDA #$00              
   $8EA6: F0 08     BEQ L_8EB0            
-  $8EA8: 20 30 F3  JSR $F330             
+  $8EA8: 20 30 F3  JSR MR_CHECK_BAY_AMMO 
   $8EAB: A9 00     LDA #$00              
   $8EAD: 8D A5 8E  STA D_8EA5            
 L_8EB0:
@@ -1239,25 +1241,25 @@ L_8EB7:
   $8EE0: 4C 56 8F  JMP L_8F56            
 L_8EE3:
   $8EE3: 20 95 8F  JSR L_8F95            
-  $8EE6: BD 6E 82  LDA $826E,X           
+  $8EE6: BD 6E 82  LDA ENEMY_ACTIVE_FLAGS,X
   $8EE9: 2C 97 E9  BIT $E997             
   $8EEC: F0 1B     BEQ L_8F09            
   $8EEE: 8E 06 8F  STX D_8F06            
   $8EF1: 8D 08 8F  STA D_8F08            
 L_8EF4:
   $8EF4: CA        DEX                   
-  $8EF5: BD 6E 82  LDA $826E,X           
+  $8EF5: BD 6E 82  LDA ENEMY_ACTIVE_FLAGS,X
   $8EF8: 29 0C     AND #$0C              
   $8EFA: F0 F8     BEQ L_8EF4            
   $8EFC: 38        SEC                   
-  $8EFD: BD 6E 82  LDA $826E,X           
+  $8EFD: BD 6E 82  LDA ENEMY_ACTIVE_FLAGS,X
   $8F00: E9 04     SBC #$04              
-  $8F02: 9D 6E 82  STA $826E,X           
+  $8F02: 9D 6E 82  STA ENEMY_ACTIVE_FLAGS,X
   $8F05: A2 00     LDX #$00              
   $8F07: A9 00     LDA #$00              
 L_8F09:
   $8F09: 29 7F     AND #$7F              
-  $8F0B: 9D 6E 82  STA $826E,X           
+  $8F0B: 9D 6E 82  STA ENEMY_ACTIVE_FLAGS,X
   $8F0E: 8D 68 8F  STA D_8F68            
   $8F11: 8A        TXA                   
   $8F12: 38        SEC                   
@@ -1268,9 +1270,9 @@ L_8F09:
   $8F1B: CD E5 83  CMP $83E5             
   $8F1E: 4C 42 8F  JMP L_8F42            
 L_8F21:
-  $8F21: BD 6E 82  LDA $826E,X           
+  $8F21: BD 6E 82  LDA ENEMY_ACTIVE_FLAGS,X
   $8F24: 29 7F     AND #$7F              
-  $8F26: 9D 6E 82  STA $826E,X           
+  $8F26: 9D 6E 82  STA ENEMY_ACTIVE_FLAGS,X
   $8F29: 29 40     AND #$40               ; '@'
   $8F2B: F0 03     BEQ L_8F30            
   $8F2D: 20 A1 8F  JSR L_8FA1            
@@ -1301,7 +1303,7 @@ L_8F56:
 L_8F5B:
   $8F5B: A2 02     LDX #$02              
 L_8F5D:
-  $8F5D: BD 6E 82  LDA $826E,X           
+  $8F5D: BD 6E 82  LDA ENEMY_ACTIVE_FLAGS,X
   $8F60: 9D 19 85  STA D_8519,X          
   $8F63: CA        DEX                   
   $8F64: 10 F7     BPL L_8F5D            
@@ -1335,7 +1337,7 @@ L_8F95:
   $8F98: D0 11     BNE L_8FAB            
   $8F9A: A9 00     LDA #$00              
   $8F9C: F0 03     BEQ L_8FA1            
-  $8F9E: 4C 2A 28  JMP $282A             
+  $8F9E: 4C 2A 28  JMP KEY_EJECT         
 L_8FA1:
   $8FA1: A9 FF     LDA #$FF              
   $8FA3: 8D 32 F1  STA $F132             
@@ -1397,7 +1399,7 @@ D_9080:
 D_9088:
   $9088:  .byte $D5, $F5, $FD, $FF, $57, $5F, $7F, $FF ; |....W_..|
 L_9090:
-  $9090: AE 38 81  LDX $8138             
+  $9090: AE 38 81  LDX CAM_PITCH         
   $9093: 10 05     BPL L_909A            
   $9095: 8A        TXA                   
   $9096: 49 FF     EOR #$FF              
@@ -1415,7 +1417,7 @@ L_90A2:
   $90AA: 8D 27 91  STA D_9127            
   $90AD: 85 A5     STA $A5               
   $90AF: A9 00     LDA #$00              
-  $90B1: 4D 38 81  EOR $8138             
+  $90B1: 4D 38 81  EOR CAM_PITCH         
   $90B4: 85 50     STA $50               
   $90B6: 8D 03 91  STA D_9103            
   $90B9: A2 00     LDX #$00              
@@ -1425,7 +1427,7 @@ L_90A2:
   $90C1: 86 0A     STX $0A               
   $90C3: 86 0E     STX $0E               
   $90C5: A0 00     LDY #$00              
-  $90C7: 20 C8 39  JSR $39C8             
+  $90C7: 20 C8 39  JSR MATH_MUL8X8_HI    
   $90CA: 85 4E     STA $4E               
   $90CC: 8D FF 90  STA D_90FF            
   $90CF: A9 00     LDA #$00              
@@ -1434,7 +1436,7 @@ L_90A2:
   $90D5: A9 6E     LDA #$6E               ; 'n'
   $90D7: 85 A5     STA $A5               
   $90D9: A0 00     LDY #$00              
-  $90DB: 20 C8 39  JSR $39C8             
+  $90DB: 20 C8 39  JSR MATH_MUL8X8_HI    
   $90DE: 85 20     STA $20               
   $90E0: A8        TAY                   
   $90E1: A5 1E     LDA $1E               
@@ -1479,10 +1481,10 @@ L_9126:
   $912A: A0 00     LDY #$00              
   $912C: A9 00     LDA #$00              
   $912E: 49 FF     EOR #$FF              
-  $9130: 4D 38 81  EOR $8138             
+  $9130: 4D 38 81  EOR CAM_PITCH         
   $9133: 85 50     STA $50               
   $9135: 8D 74 91  STA D_9174            
-  $9138: 20 C8 39  JSR $39C8             
+  $9138: 20 C8 39  JSR MATH_MUL8X8_HI    
   $913B: 85 4E     STA $4E               
   $913D: 8D 70 91  STA D_9170            
   $9140: A9 00     LDA #$00              
@@ -1491,7 +1493,7 @@ L_9126:
   $9146: A9 6E     LDA #$6E               ; 'n'
   $9148: 85 A5     STA $A5               
   $914A: A0 00     LDY #$00              
-  $914C: 20 C8 39  JSR $39C8             
+  $914C: 20 C8 39  JSR MATH_MUL8X8_HI    
   $914F: 85 20     STA $20               
   $9151: A8        TAY                   
   $9152: A5 1E     LDA $1E               
@@ -1574,7 +1576,7 @@ L_91AD:
   $91E5: A5 03     LDA $03               
   $91E7: F0 09     BEQ L_91F2            
 L_91E9:
-  $91E9: AD 38 81  LDA $8138             
+  $91E9: AD 38 81  LDA CAM_PITCH         
   $91EC: 30 03     BMI L_91F1            
   $91EE: 4C 63 95  JMP L_9563            
 L_91F1:
@@ -1616,10 +1618,10 @@ L_9216:
   $9228: 9D 00 0C  STA $0C00,X           
   $922B: 9D 0D 0C  STA $0C0D,X           
   $922E: A9 03     LDA #$03              
-  $9230: 20 D4 7F  JSR $7FD4             
+  $9230: 20 D4 7F  JSR SET_DRAW_COLOR    
   $9233: A9 60     LDA #$60               ; '`'
   $9235: 8D EC 7C  STA $7CEC             
-  $9238: 20 9D 7C  JSR $7C9D             
+  $9238: 20 9D 7C  JSR DRAW_LINE_3D      
   $923B: A9 B0     LDA #$B0              
   $923D: 8D EC 7C  STA $7CEC             
   $9240: 84 F3     STY $F3               
@@ -1654,7 +1656,7 @@ L_9273:
   $9276: 99 73 7F  STA $7F73,Y           
   $9279: 88        DEY                   
   $927A: 10 F7     BPL L_9273            
-  $927C: 4C 1B 93  JMP L_931B            
+  $927C: 4C 1B 93  JMP DRAW_HORIZON_AND_SKY
 L_927F:
   $927F: A0 03     LDY #$03              
 L_9281:
@@ -1682,7 +1684,7 @@ L_92A7:
   $92AA: 99 B0 7F  STA $7FB0,Y           
   $92AD: 88        DEY                   
   $92AE: 10 F7     BPL L_92A7            
-  $92B0: 4C 1B 93  JMP L_931B            
+  $92B0: 4C 1B 93  JMP DRAW_HORIZON_AND_SKY
 L_92B3:
   $92B3: A5 12     LDA $12               
   $92B5: 30 33     BMI L_92EA            
@@ -1712,7 +1714,7 @@ L_92DF:
   $92E2: 99 D9 7E  STA $7ED9,Y           
   $92E5: 88        DEY                   
   $92E6: 10 F7     BPL L_92DF            
-  $92E8: 30 31     BMI L_931B            
+  $92E8: 30 31     BMI DRAW_HORIZON_AND_SKY
 L_92EA:
   $92EA: A0 03     LDY #$03              
 L_92EC:
@@ -1740,19 +1742,19 @@ L_9312:
   $9315: 99 16 7F  STA $7F16,Y           
   $9318: 88        DEY                   
   $9319: 10 F7     BPL L_9312            
-L_931B:
-  $931B: AE 39 81  LDX $8139             
+DRAW_HORIZON_AND_SKY:
+  $931B: AE 39 81  LDX CAM_ROLL          
   $931E: 10 0D     BPL L_932D            
   $9320: A9 A4     LDA #$A4              
-  $9322: 8D 1E 95  STA D_951E            
+  $9322: 8D 1E 95  STA HORIZON_DRAW_VEC_LO
   $9325: A9 93     LDA #$93              
-  $9327: 8D 1F 95  STA D_951F            
+  $9327: 8D 1F 95  STA HORIZON_DRAW_VEC_HI
   $932A: 4C 68 93  JMP L_9368            
 L_932D:
   $932D: A9 80     LDA #$80              
-  $932F: 8D 1E 95  STA D_951E            
+  $932F: 8D 1E 95  STA HORIZON_DRAW_VEC_LO
   $9332: A9 93     LDA #$93              
-  $9334: 8D 1F 95  STA D_951F            
+  $9334: 8D 1F 95  STA HORIZON_DRAW_VEC_HI
   $9337: A0 00     LDY #$00              
 L_9339:
   $9339: B9 00 0C  LDA $0C00,Y           
@@ -1773,7 +1775,7 @@ L_9351:
   $9351: 84 2B     STY $2B               
   $9353: A9 0C     LDA #$0C              
   $9355: 85 F4     STA $F4               
-  $9357: 6C 1E 95  JMP (D_951E)           ; indirect jump
+  $9357: 6C 1E 95  JMP (HORIZON_DRAW_VEC_LO) ; indirect jump
 L_935A:
   $935A: A9 00     LDA #$00              
   $935C: 85 2B     STA $2B               
@@ -1782,7 +1784,7 @@ L_935A:
   $9362: 88        DEY                   
 L_9363:
   $9363: 84 F4     STY $F4               
-  $9365: 6C 1E 95  JMP (D_951E)           ; indirect jump
+  $9365: 6C 1E 95  JMP (HORIZON_DRAW_VEC_LO) ; indirect jump
 L_9368:
   $9368: A0 00     LDY #$00              
 L_936A:
@@ -1845,7 +1847,7 @@ L_93C5:
   $93C9: E8        INX                   
   $93CA: D0 DA     BNE L_93A6            
 L_93CC:
-  $93CC: AD 39 81  LDA $8139             
+  $93CC: AD 39 81  LDA CAM_ROLL          
   $93CF: 30 32     BMI L_9403            
   $93D1: A4 12     LDY $12               
   $93D3: 30 19     BMI L_93EE            
@@ -1882,9 +1884,9 @@ L_9403:
   $941A: 8D 9A 94  STA D_949A            
 L_941D:
   $941D: A9 6E     LDA #$6E               ; 'n'
-  $941F: 8D 1E 95  STA D_951E            
+  $941F: 8D 1E 95  STA HORIZON_DRAW_VEC_LO
   $9422: A9 94     LDA #$94              
-  $9424: 8D 1F 95  STA D_951F            
+  $9424: 8D 1F 95  STA HORIZON_DRAW_VEC_HI
   $9427: 4C 46 94  JMP L_9446            
 L_942A:
   $942A: A9 84     LDA #$84              
@@ -1896,9 +1898,9 @@ L_942A:
   $9439: 8D E4 94  STA $94E4             
 L_943C:
   $943C: A9 D3     LDA #$D3              
-  $943E: 8D 1E 95  STA D_951E            
+  $943E: 8D 1E 95  STA HORIZON_DRAW_VEC_LO
   $9441: A9 94     LDA #$94              
-  $9443: 8D 1F 95  STA D_951F            
+  $9443: 8D 1F 95  STA HORIZON_DRAW_VEC_HI
 L_9446:
   $9446: A0 00     LDY #$00              
   $9448: 84 2B     STY $2B               
@@ -1918,7 +1920,7 @@ L_9456:
   $9465: 05 44     ORA $44               
   $9467: 85 70     STA $70               
   $9469: 85 F2     STA $F2               
-  $946B: 6C 1E 95  JMP (D_951E)           ; indirect jump
+  $946B: 6C 1E 95  JMP (HORIZON_DRAW_VEC_LO) ; indirect jump
 L_946E:
   $946E: A0 00     LDY #$00              
 L_9470:
@@ -1978,7 +1980,7 @@ L_94BA:
   $94CC: 90 02     BCC L_94D0            
   $94CE: E6 70     INC $70               
 L_94D0:
-  $94D0: 6C 1E 95  JMP (D_951E)           ; indirect jump
+  $94D0: 6C 1E 95  JMP (HORIZON_DRAW_VEC_LO) ; indirect jump
 L_94D3:
   $94D3: A0 07     LDY #$07              
 L_94D5:
@@ -2024,9 +2026,9 @@ L_9512:
   $951A: 4C 4A 94  JMP L_944A            
 L_951D:
   $951D: 60        RTS                   
-D_951E:
+HORIZON_DRAW_VEC_LO:
   $951E:  .byte $00                                    ; |.|
-D_951F:
+HORIZON_DRAW_VEC_HI:
   $951F:  .byte $00, $08, $A6, $F5, $BD, $0D, $0C, $C9 ; |........|
   $9527:  .byte $27, $B0, $03, $FE, $0D, $0C, $28, $A2 ; |'.....(.|
   $952F:  .byte $03, $A5, $6F, $60, $08, $A4, $F5, $C0 ; |..o`....|
@@ -2038,7 +2040,7 @@ D_951F:
   $955F:  .byte $07, $A5, $6F, $60                     ; |..o`|
 L_9563:
   $9563: A0 82     LDY #$82              
-  $9565: A5 38     LDA $38               
+  $9565: A5 38     LDA VIEWPORT_BUF_IDX  
   $9567: F0 15     BEQ L_957E            
   $9569: AD 2F F1  LDA $F12F             
 L_956C:
@@ -2357,9 +2359,9 @@ L_9806:
   $9806: 20 90 90  JSR L_9090            
   $9809: A9 01     LDA #$01              
   $980B: 8D FF 07  STA $07FF             
-  $980E: AD 09 82  LDA $8209             
+  $980E: AD 09 82  LDA PLAYER_Z_LO       
   $9811: 0A        ASL A                 
-  $9812: AD 35 82  LDA $8235             
+  $9812: AD 35 82  LDA PLAYER_Z_HI       
   $9815: 2A        ROL A                 
   $9816: AA        TAX                   
   $9817: BD B0 EB  LDA $EBB0,X           
@@ -2369,8 +2371,8 @@ L_9806:
   $981F: A0 00     LDY #$00              
   $9821: F0 0E     BEQ L_9831            
   $9823: 18        CLC                   
-  $9824: BD 00 09  LDA $0900,X           
-  $9827: 79 00 09  ADC $0900,Y           
+  $9824: BD 00 09  LDA S_LOADER_MAIN,X   
+  $9827: 79 00 09  ADC S_LOADER_MAIN,Y   
   $982A: A8        TAY                   
   $982B: 90 04     BCC L_9831            
   $982D: B9 00 0B  LDA $0B00,Y           
@@ -2397,8 +2399,8 @@ L_984E:
   $9852: A6 50     LDX $50               
   $9854: F0 0E     BEQ L_9864            
   $9856: 18        CLC                   
-  $9857: BD 00 09  LDA $0900,X           
-  $985A: 79 00 09  ADC $0900,Y           
+  $9857: BD 00 09  LDA S_LOADER_MAIN,X   
+  $985A: 79 00 09  ADC S_LOADER_MAIN,Y   
   $985D: A8        TAY                   
   $985E: 90 04     BCC L_9864            
   $9860: B9 00 0B  LDA $0B00,Y           
@@ -2823,7 +2825,7 @@ L_9BA8:
 L_9BAA:
   $9BAA: 8D 7B EB  STA $EB7B             
 L_9BAD:
-  $9BAD: A5 88     LDA $88               
+  $9BAD: A5 88     LDA BAY_DOOR_STATE    
   $9BAF: C9 05     CMP #$05              
   $9BB1: B0 06     BCS L_9BB9            
   $9BB3: 20 69 A0  JSR L_A069            
@@ -2863,10 +2865,10 @@ L_9BF0:
   $9BF2: 10 E5     BPL L_9BD9            
   $9BF4: 30 D1     BMI L_9BC7            
 L_9BF6:
-  $9BF6: A4 89     LDY $89               
+  $9BF6: A4 89     LDY FIRE_TRIGGER      
   $9BF8: F0 2E     BEQ L_9C28            
   $9BFA: 88        DEY                   
-  $9BFB: 84 89     STY $89               
+  $9BFB: 84 89     STY FIRE_TRIGGER      
   $9BFD: 4C 7B 9C  JMP L_9C7B            
 L_9C00:
   $9C00: BD 58 0E  LDA $0E58,X           
@@ -2916,9 +2918,9 @@ L_9C3F:
   $9C5D: BD 6C 0E  LDA $0E6C,X           
   $9C60: 85 20     STA $20               
   $9C62: 20 20 C4  JSR L_C420            
-  $9C65: A4 88     LDY $88               
+  $9C65: A4 88     LDY BAY_DOOR_STATE    
   $9C67: 20 74 97  JSR L_9774            
-  $9C6A: AD EC 83  LDA $83EC             
+  $9C6A: AD EC 83  LDA ACTIVE_WEAPON     
   $9C6D: C9 FF     CMP #$FF              
   $9C6F: F0 03     BEQ L_9C74            
   $9C71: 4C E6 9C  JMP L_9CE6            
@@ -2934,7 +2936,7 @@ L_9C7F:
   $9C7F: 20 69 A0  JSR L_A069            
   $9C82: A9 06     LDA #$06              
   $9C84: 85 C7     STA $C7               
-  $9C86: AD EC 83  LDA $83EC             
+  $9C86: AD EC 83  LDA ACTIVE_WEAPON     
   $9C89: C9 FF     CMP #$FF              
   $9C8B: F0 03     BEQ L_9C90            
   $9C8D: 4C E6 9C  JMP L_9CE6            
@@ -2983,7 +2985,7 @@ L_9CCA:
   $9CE1: 85 4E     STA $4E               
   $9CE3: 4C 00 9C  JMP L_9C00            
 L_9CE6:
-  $9CE6: AD EC 83  LDA $83EC             
+  $9CE6: AD EC 83  LDA ACTIVE_WEAPON     
   $9CE9: C9 FF     CMP #$FF              
   $9CEB: D0 03     BNE L_9CF0            
   $9CED: 4C E1 9D  JMP L_9DE1            
@@ -2999,10 +3001,10 @@ L_9CFA:
   $9D01: 20 70 9E  JSR L_9E70            
   $9D04: AC 04 98  LDY D_9804            
   $9D07: BE FF 97  LDX D_97FF,Y          
-  $9D0A: 20 85 C4  JSR L_C485            
+  $9D0A: 20 85 C4  JSR SET_COCKPIT_LAMP_OFF
   $9D0D: A5 17     LDA $17               
   $9D0F: F0 09     BEQ L_9D1A            
-  $9D11: AD EC 83  LDA $83EC             
+  $9D11: AD EC 83  LDA ACTIVE_WEAPON     
   $9D14: 29 03     AND #$03              
   $9D16: A8        TAY                   
   $9D17: C8        INY                   
@@ -3012,23 +3014,23 @@ L_9D1A:
 L_9D1C:
   $9D1C: 8C 04 98  STY D_9804            
   $9D1F: BE FF 97  LDX D_97FF,Y          
-  $9D22: 20 82 C4  JSR L_C482            
+  $9D22: 20 82 C4  JSR SET_COCKPIT_LAMP_ON
   $9D25: AD E6 83  LDA $83E6             
   $9D28: 29 08     AND #$08              
   $9D2A: D0 05     BNE L_9D31            
   $9D2C: A9 01     LDA #$01              
-  $9D2E: 8D ED 83  STA $83ED             
+  $9D2E: 8D ED 83  STA HUD_REDRAW_FLAG   
 L_9D31:
   $9D31: A5 17     LDA $17               
   $9D33: F0 24     BEQ L_9D59            
-  $9D35: AD F0 83  LDA $83F0             
+  $9D35: AD F0 83  LDA SPEED_BRAKE_STATE 
   $9D38: D0 0A     BNE L_9D44            
   $9D3A: A9 06     LDA #$06              
-  $9D3C: 8D F0 83  STA $83F0             
+  $9D3C: 8D F0 83  STA SPEED_BRAKE_STATE 
   $9D3F: A9 07     LDA #$07              
   $9D41: 8D 0D F2  STA $F20D             
 L_9D44:
-  $9D44: AD EC 83  LDA $83EC             
+  $9D44: AD EC 83  LDA ACTIVE_WEAPON     
   $9D47: 30 0A     BMI L_9D53            
   $9D49: 29 20     AND #$20               ; ' '
   $9D4B: F0 03     BEQ L_9D50            
@@ -3037,14 +3039,14 @@ L_9D50:
   $9D50: 4C F7 9F  JMP L_9FF7            
 L_9D53:
   $9D53: A9 01     LDA #$01              
-  $9D55: 85 88     STA $88               
+  $9D55: 85 88     STA BAY_DOOR_STATE    
   $9D57: D0 03     BNE L_9D5C            
 L_9D59:
-  $9D59: 20 5F FD  JSR $FD5F             
+  $9D59: 20 5F FD  JSR MR_GET_BAY_DRAG   
 L_9D5C:
   $9D5C: AE 05 98  LDX D_9805            
   $9D5F: F0 03     BEQ L_9D64            
-  $9D61: 20 85 C4  JSR L_C485            
+  $9D61: 20 85 C4  JSR SET_COCKPIT_LAMP_OFF
 L_9D64:
   $9D64: A5 17     LDA $17               
   $9D66: F0 03     BEQ L_9D6B            
@@ -3053,8 +3055,8 @@ L_9D64:
 L_9D6B:
   $9D6B: A2 05     LDX #$05              
   $9D6D: 8E 05 98  STX D_9805            
-  $9D70: 20 82 C4  JSR L_C482            
-  $9D73: AD EC 83  LDA $83EC             
+  $9D70: 20 82 C4  JSR SET_COCKPIT_LAMP_ON
+  $9D73: AD EC 83  LDA ACTIVE_WEAPON     
 L_9D76:
   $9D76: 29 E0     AND #$E0              
   $9D78: 85 17     STA $17               
@@ -3081,7 +3083,7 @@ L_9D9E:
   $9D9E: A6 87     LDX $87               
   $9DA0: E0 FF     CPX #$FF              
   $9DA2: F0 3D     BEQ L_9DE1            
-  $9DA4: A5 88     LDA $88               
+  $9DA4: A5 88     LDA BAY_DOOR_STATE    
   $9DA6: F0 39     BEQ L_9DE1            
   $9DA8: AC 04 98  LDY D_9804            
   $9DAB: BD 1C C5  LDA D_C51C,X          
@@ -3091,13 +3093,13 @@ L_9D9E:
   $9DB7: 90 0A     BCC L_9DC3            
   $9DB9: 20 70 9E  JSR L_9E70            
   $9DBC: A9 01     LDA #$01              
-  $9DBE: 85 88     STA $88               
+  $9DBE: 85 88     STA BAY_DOOR_STATE    
   $9DC0: 4C E1 9D  JMP L_9DE1            
 L_9DC3:
   $9DC3: A5 C7     LDA $C7               
   $9DC5: 10 1A     BPL L_9DE1            
   $9DC7: A9 02     LDA #$02              
-  $9DC9: 85 88     STA $88               
+  $9DC9: 85 88     STA BAY_DOOR_STATE    
   $9DCB: BD 1C C5  LDA D_C51C,X          
   $9DCE: D9 93 F1  CMP $F193,Y           
   $9DD1: BD 1F C5  LDA D_C51F,X          
@@ -3107,7 +3109,7 @@ L_9DC3:
   $9DDC: 8D FF 07  STA $07FF             
   $9DDF: E6 7F     INC $7F               
 L_9DE1:
-  $9DE1: A5 88     LDA $88               
+  $9DE1: A5 88     LDA BAY_DOOR_STATE    
   $9DE3: C9 05     CMP #$05              
   $9DE5: 90 07     BCC L_9DEE            
   $9DE7: A5 A4     LDA $A4               
@@ -3116,10 +3118,10 @@ L_9DE1:
 L_9DEE:
   $9DEE: A5 87     LDA $87               
   $9DF0: 10 14     BPL L_9E06            
-  $9DF2: A5 88     LDA $88               
+  $9DF2: A5 88     LDA BAY_DOOR_STATE    
   $9DF4: F0 04     BEQ L_9DFA            
   $9DF6: A9 01     LDA #$01              
-  $9DF8: 85 88     STA $88               
+  $9DF8: 85 88     STA BAY_DOOR_STATE    
 L_9DFA:
   $9DFA: A5 99     LDA $99               
   $9DFC: 29 FD     AND #$FD              
@@ -3127,12 +3129,12 @@ L_9DFA:
   $9E00: 20 70 9E  JSR L_9E70            
   $9E03: 4C D8 9E  JMP L_9ED8            
 L_9E06:
-  $9E06: A5 88     LDA $88               
+  $9E06: A5 88     LDA BAY_DOOR_STATE    
   $9E08: 30 F0     BMI L_9DFA            
-  $9E0A: A4 89     LDY $89               
+  $9E0A: A4 89     LDY FIRE_TRIGGER      
   $9E0C: F0 06     BEQ L_9E14            
   $9E0E: 88        DEY                   
-  $9E0F: 84 89     STY $89               
+  $9E0F: 84 89     STY FIRE_TRIGGER      
   $9E11: 4C 79 9E  JMP L_9E79            
 L_9E14:
   $9E14: A5 7D     LDA $7D               
@@ -3166,7 +3168,7 @@ L_9E44:
   $9E49: BD 74 EB  LDA $EB74,X           
   $9E4C: 85 20     STA $20               
 L_9E4E:
-  $9E4E: A4 88     LDY $88               
+  $9E4E: A4 88     LDY BAY_DOOR_STATE    
   $9E50: 20 74 97  JSR L_9774            
   $9E53: A6 87     LDX $87               
   $9E55: BD 1C C5  LDA D_C51C,X          
@@ -3176,10 +3178,10 @@ L_9E4E:
   $9E5F: 20 20 C4  JSR L_C420            
   $9E62: 4C D8 9E  JMP L_9ED8            
 L_9E65:
-  $9E65: A5 88     LDA $88               
+  $9E65: A5 88     LDA BAY_DOOR_STATE    
   $9E67: F0 07     BEQ L_9E70            
   $9E69: A9 01     LDA #$01              
-  $9E6B: 85 88     STA $88               
+  $9E6B: 85 88     STA BAY_DOOR_STATE    
   $9E6D: 8D FF 07  STA $07FF             
 L_9E70:
   $9E70: A9 06     LDA #$06              
@@ -3239,7 +3241,7 @@ L_9EC4:
 L_9ED8:
   $9ED8: A9 FF     LDA #$FF              
   $9EDA: 8D 46 8B  STA D_8B46            
-  $9EDD: AD EC 83  LDA $83EC             
+  $9EDD: AD EC 83  LDA ACTIVE_WEAPON     
   $9EE0: C9 FF     CMP #$FF              
   $9EE2: F0 04     BEQ L_9EE8            
   $9EE4: 29 20     AND #$20               ; ' '
@@ -3251,12 +3253,12 @@ L_9EEB:
   $9EEE: B9 56 F0  LDA $F056,Y           
   $9EF1: 29 04     AND #$04              
   $9EF3: D0 F3     BNE L_9EE8            
-  $9EF5: AD F7 83  LDA $83F7             
+  $9EF5: AD F7 83  LDA VIEW_FRONT_FLAG   
   $9EF8: F0 EE     BEQ L_9EE8            
-  $9EFA: AD 35 82  LDA $8235             
+  $9EFA: AD 35 82  LDA PLAYER_Z_HI       
   $9EFD: C9 02     CMP #$02              
   $9EFF: B0 E7     BCS L_9EE8            
-  $9F01: AD 6D 82  LDA $826D             
+  $9F01: AD 6D 82  LDA PLAYER_ROLL       
   $9F04: 30 06     BMI L_9F0C            
   $9F06: C9 41     CMP #$41               ; 'A'
   $9F08: B0 DE     BCS L_9EE8            
@@ -3348,7 +3350,7 @@ L_9F91:
   $9FAF: 85 0E     STA $0E               
   $9FB1: 85 0C     STA $0C               
   $9FB3: A9 00     LDA #$00              
-  $9FB5: 20 D4 7F  JSR $7FD4             
+  $9FB5: 20 D4 7F  JSR SET_DRAW_COLOR    
   $9FB8: 20 B7 35  JSR $35B7             
 L_9FBB:
   $9FBB: A9 A9     LDA #$A9              
@@ -3365,7 +3367,7 @@ L_9FCF:
 L_9FD2:
   $9FD2: AE 05 98  LDX D_9805            
   $9FD5: F0 03     BEQ L_9FDA            
-  $9FD7: 20 85 C4  JSR L_C485            
+  $9FD7: 20 85 C4  JSR SET_COCKPIT_LAMP_OFF
 L_9FDA:
   $9FDA: AC 04 98  LDY D_9804            
   $9FDD: B9 56 F0  LDA $F056,Y           
@@ -3377,17 +3379,17 @@ L_9FDA:
 L_9FEC:
   $9FEC: A2 06     LDX #$06              
   $9FEE: 8E 05 98  STX D_9805            
-  $9FF1: 20 82 C4  JSR L_C482            
+  $9FF1: 20 82 C4  JSR SET_COCKPIT_LAMP_ON
 L_9FF4:
   $9FF4: 4C E1 9D  JMP L_9DE1            
 L_9FF7:
   $9FF7: AE 05 98  LDX D_9805            
   $9FFA: F0 03     BEQ L_9FFF            
-  $9FFC: 20 85 C4  JSR L_C485            
+  $9FFC: 20 85 C4  JSR SET_COCKPIT_LAMP_OFF
 L_9FFF:
   $9FFF: A2 07     LDX #$07              
   $A001: 8E 05 98  STX D_9805            
-  $A004: 20 82 C4  JSR L_C482            
+  $A004: 20 82 C4  JSR SET_COCKPIT_LAMP_ON
 L_A007:
   $A007: A5 A4     LDA $A4               
   $A009: 10 03     BPL L_A00E            
@@ -3408,7 +3410,7 @@ L_A023:
   $A025: 10 03     BPL L_A02A            
   $A027: 4C D8 9E  JMP L_9ED8            
 L_A02A:
-  $A02A: AD EC 83  LDA $83EC             
+  $A02A: AD EC 83  LDA ACTIVE_WEAPON     
   $A02D: 29 03     AND #$03              
   $A02F: A8        TAY                   
   $A030: C8        INY                   
@@ -3420,11 +3422,11 @@ L_A02A:
   $A03F: 20 70 9E  JSR L_9E70            
 L_A042:
   $A042: A9 05     LDA #$05              
-  $A044: 85 88     STA $88               
+  $A044: 85 88     STA BAY_DOOR_STATE    
   $A046: 4C D8 9E  JMP L_9ED8            
 L_A049:
   $A049: A9 06     LDA #$06              
-  $A04B: 85 88     STA $88               
+  $A04B: 85 88     STA BAY_DOOR_STATE    
   $A04D: BD 94 0E  LDA $0E94,X           
   $A050: D9 93 F1  CMP $F193,Y           
   $A053: BD A8 0E  LDA $0EA8,X           
@@ -3613,7 +3615,7 @@ L_A19D:
   $A1A3: 65 95     ADC $95               
 L_A1A5:
   $A1A5: 85 4B     STA $4B               
-  $A1A7: AE 35 82  LDX $8235             
+  $A1A7: AE 35 82  LDX PLAYER_Z_HI       
   $A1AA: DD D0 EB  CMP $EBD0,X           
   $A1AD: B0 04     BCS L_A1B3            
   $A1AF: A0 01     LDY #$01              
@@ -3769,8 +3771,8 @@ L_A29B:
   $A2D5: A9 FF     LDA #$FF              
   $A2D7: 85 86     STA $86               
   $A2D9: A9 00     LDA #$00              
-  $A2DB: 20 D4 7F  JSR $7FD4             
-  $A2DE: 20 47 7C  JSR $7C47             
+  $A2DB: 20 D4 7F  JSR SET_DRAW_COLOR    
+  $A2DE: 20 47 7C  JSR PLOT_PIXEL_3D     
 L_A2E1:
   $A2E1: 4C DF A1  JMP L_A1DF            
 L_A2E4:
@@ -3824,8 +3826,9 @@ L_A349:
   $A349: C8        INY                   
   $A34A: C6 3D     DEC $3D               
   $A34C: 10 A2     BPL L_A2F0            
+DRAW_3D_PRIMITIVES:
   $A34E: B1 6C     LDA ($6C),Y           
-  $A350: 20 D4 7F  JSR $7FD4             
+  $A350: 20 D4 7F  JSR SET_DRAW_COLOR    
   $A353: C8        INY                   
   $A354: B1 6C     LDA ($6C),Y           
   $A356: 85 40     STA $40               
@@ -3858,7 +3861,7 @@ L_A358:
   $A38E: B0 77     BCS L_A407            
   $A390: 85 09     STA $09               
   $A392: 84 42     STY $42               
-  $A394: 20 47 7C  JSR $7C47             
+  $A394: 20 47 7C  JSR PLOT_PIXEL_3D     
   $A397: 4C 05 A4  JMP L_A405            
 L_A39A:
   $A39A: 4C 07 A4  JMP L_A407            
@@ -4029,8 +4032,8 @@ L_A4F0:
   $A4F2: A4 CF     LDY $CF               
   $A4F4: F0 0E     BEQ L_A504            
   $A4F6: 38        SEC                   
-  $A4F7: B9 00 09  LDA $0900,Y           
-  $A4FA: FD 00 09  SBC $0900,X           
+  $A4F7: B9 00 09  LDA S_LOADER_MAIN,Y   
+  $A4FA: FD 00 09  SBC S_LOADER_MAIN,X   
   $A4FD: F0 08     BEQ L_A507            
   $A4FF: A8        TAY                   
   $A500: B9 00 0B  LDA $0B00,Y           
@@ -4048,7 +4051,7 @@ L_A507:
   $A513: A9 00     LDA #$00              
   $A515: 85 AA     STA $AA               
   $A517: A5 4E     LDA $4E               
-  $A519: 20 DE 38  JSR $38DE             
+  $A519: 20 DE 38  JSR MATH_MUL16X8_SIGNED
   $A51C: A5 A6     LDA $A6               
   $A51E: 8D 96 A5  STA D_A596            
   $A521: A5 A7     LDA $A7               
@@ -4058,7 +4061,7 @@ L_A507:
   $A52A: A9 00     LDA #$00              
   $A52C: 85 AA     STA $AA               
   $A52E: A5 4E     LDA $4E               
-  $A530: 20 DE 38  JSR $38DE             
+  $A530: 20 DE 38  JSR MATH_MUL16X8_SIGNED
   $A533: A5 A6     LDA $A6               
   $A535: 8D 85 A5  STA D_A585            
   $A538: A5 A7     LDA $A7               
@@ -4068,7 +4071,7 @@ L_A507:
   $A541: A9 00     LDA #$00              
   $A543: 85 AA     STA $AA               
   $A545: A5 4E     LDA $4E               
-  $A547: 20 DE 38  JSR $38DE             
+  $A547: 20 DE 38  JSR MATH_MUL16X8_SIGNED
   $A54A: A5 A6     LDA $A6               
   $A54C: 8D 62 A5  STA D_A562            
   $A54F: A5 A7     LDA $A7               
@@ -4185,7 +4188,7 @@ L_A618:
   $A63E: 10 D8     BPL L_A618            
 L_A640:
   $A640: A0 01     LDY #$01              
-  $A642: AD 36 81  LDA $8136             
+  $A642: AD 36 81  LDA CAM_Z_HI          
   $A645: C9 06     CMP #$06              
   $A647: 90 01     BCC L_A64A            
   $A649: C8        INY                   
@@ -4197,7 +4200,7 @@ L_A64A:
   $A651: 85 B0     STA $B0               
   $A653: 38        SEC                   
   $A654: A9 0F     LDA #$0F              
-  $A656: ED 37 81  SBC $8137             
+  $A656: ED 37 81  SBC CAM_YAW           
   $A659: 4A        LSR A                 
   $A65A: 4A        LSR A                 
   $A65B: 4A        LSR A                 
@@ -4208,14 +4211,14 @@ L_A64A:
   $A662: 8C FD 95  STY D_95FD            
   $A665: A9 03     LDA #$03              
   $A667: 38        SEC                   
-  $A668: ED 37 81  SBC $8137             
+  $A668: ED 37 81  SBC CAM_YAW           
   $A66B: 4A        LSR A                 
   $A66C: 4A        LSR A                 
   $A66D: 4A        LSR A                 
   $A66E: AA        TAX                   
   $A66F: 8E 15 A7  STX D_A715            
   $A672: 20 6C B5  JSR L_B56C            
-  $A675: AD 32 81  LDA $8132             
+  $A675: AD 32 81  LDA CAM_X_HI          
   $A678: 18        CLC                   
   $A679: 65 B2     ADC $B2               
   $A67B: 18        CLC                   
@@ -4224,7 +4227,7 @@ L_A64A:
   $A67F: 4A        LSR A                 
   $A680: 4A        LSR A                 
   $A681: 85 B1     STA $B1               
-  $A683: AD 34 81  LDA $8134             
+  $A683: AD 34 81  LDA CAM_Y_HI          
   $A686: 18        CLC                   
   $A687: 65 B3     ADC $B3               
   $A689: 18        CLC                   
@@ -4342,7 +4345,7 @@ L_A6FC:
   $A755: 18        CLC                   
   $A756: 79 CF 06  ADC $06CF,Y           
   $A759: AA        TAX                   
-  $A75A: AD 32 81  LDA $8132             
+  $A75A: AD 32 81  LDA CAM_X_HI          
   $A75D: 18        CLC                   
   $A75E: 69 04     ADC #$04              
   $A760: 85 A5     STA $A5               
@@ -4353,8 +4356,8 @@ L_A6FC:
   $A768: 7D F7 25  ADC $25F7,X           
   $A76B: 38        SEC                   
   $A76C: E5 B2     SBC $B2               
-  $A76E: 8D 32 81  STA $8132             
-  $A771: AD 34 81  LDA $8134             
+  $A76E: 8D 32 81  STA CAM_X_HI          
+  $A771: AD 34 81  LDA CAM_Y_HI          
   $A774: 18        CLC                   
   $A775: 69 04     ADC #$04              
   $A777: 85 A6     STA $A6               
@@ -4365,9 +4368,9 @@ L_A6FC:
   $A77F: 7D 57 26  ADC $2657,X           
   $A782: 38        SEC                   
   $A783: E5 B3     SBC $B3               
-  $A785: 8D 34 81  STA $8134             
+  $A785: 8D 34 81  STA CAM_Y_HI          
   $A788: B9 33 EB  LDA $EB33,Y           
-  $A78B: 8D 50 1B  STA $1B50             
+  $A78B: 8D 50 1B  STA WORLD_X_BASIS_HI  
   $A78E: B9 36 EB  LDA $EB36,Y           
   $A791: 8D 52 1B  STA $1B52             
   $A794: 8D 06 1C  STA $1C06             
@@ -4404,13 +4407,13 @@ L_A7CF:
   $A7D2: 20 80 B3  JSR L_B380            
   $A7D5: AD E7 83  LDA $83E7             
   $A7D8: F0 26     BEQ L_A800            
-  $A7DA: AD F7 83  LDA $83F7             
+  $A7DA: AD F7 83  LDA VIEW_FRONT_FLAG   
   $A7DD: F0 29     BEQ L_A808            
   $A7DF: A9 00     LDA #$00              
   $A7E1: D0 25     BNE L_A808            
   $A7E3: A9 00     LDA #$00              
   $A7E5: 8D E7 83  STA $83E7             
-  $A7E8: AD EC 83  LDA $83EC             
+  $A7E8: AD EC 83  LDA ACTIVE_WEAPON     
   $A7EB: C9 FF     CMP #$FF              
   $A7ED: F0 16     BEQ L_A805            
   $A7EF: AC 04 98  LDY D_9804            
@@ -4434,8 +4437,8 @@ L_A80F:
   $A811: EE 10 A8  INC D_A810            
   $A814: 29 01     AND #$01              
   $A816: D0 ED     BNE L_A805            
-  $A818: AD EE 83  LDA $83EE             
-  $A81B: 0D EF 83  ORA $83EF             
+  $A818: AD EE 83  LDA CANNON_AMMO_LO    
+  $A81B: 0D EF 83  ORA CANNON_AMMO_HI    
   $A81E: F0 E5     BEQ L_A805            
   $A820: A2 02     LDX #$02              
 L_A822:
@@ -4448,11 +4451,11 @@ L_A82A:
   $A82C: 9D 34 7A  STA $7A34,X           
   $A82F: 20 08 C7  JSR L_C708            
   $A832: 38        SEC                   
-  $A833: AD EE 83  LDA $83EE             
+  $A833: AD EE 83  LDA CANNON_AMMO_LO    
   $A836: E9 19     SBC #$19              
-  $A838: 8D EE 83  STA $83EE             
+  $A838: 8D EE 83  STA CANNON_AMMO_LO    
   $A83B: B0 03     BCS L_A840            
-  $A83D: CE EF 83  DEC $83EF             
+  $A83D: CE EF 83  DEC CANNON_AMMO_HI    
 L_A840:
   $A840: 20 84 F3  JSR $F384             
   $A843: 4C ED A8  JMP L_A8ED            
@@ -4473,10 +4476,10 @@ L_A846:
 L_A866:
   $A866: AD FF 05  LDA $05FF             
   $A869: F0 33     BEQ L_A89E            
-  $A86B: AD 35 82  LDA $8235             
+  $A86B: AD 35 82  LDA PLAYER_Z_HI       
   $A86E: C9 05     CMP #$05              
   $A870: D0 2C     BNE L_A89E            
-  $A872: AD 6D 82  LDA $826D             
+  $A872: AD 6D 82  LDA PLAYER_ROLL       
   $A875: 30 06     BMI L_A87D            
   $A877: C9 0E     CMP #$0E              
   $A879: B0 23     BCS L_A89E            
@@ -4485,7 +4488,7 @@ L_A87D:
   $A87D: C9 F2     CMP #$F2              
   $A87F: 90 1D     BCC L_A89E            
 L_A881:
-  $A881: AD 69 82  LDA $8269             
+  $A881: AD 69 82  LDA PLAYER_PITCH      
   $A884: 30 06     BMI L_A88C            
   $A886: C9 0E     CMP #$0E              
   $A888: B0 14     BCS L_A89E            
@@ -4505,7 +4508,7 @@ L_A89E:
 L_A8A1:
   $A8A1: AD 0F F2  LDA $F20F             
   $A8A4: 10 47     BPL L_A8ED            
-  $A8A6: AD 6D 82  LDA $826D             
+  $A8A6: AD 6D 82  LDA PLAYER_ROLL       
   $A8A9: 30 06     BMI L_A8B1            
   $A8AB: C9 41     CMP #$41               ; 'A'
   $A8AD: B0 3E     BCS L_A8ED            
@@ -4514,11 +4517,11 @@ L_A8B1:
   $A8B1: C9 C0     CMP #$C0              
   $A8B3: 90 38     BCC L_A8ED            
 L_A8B5:
-  $A8B5: 20 71 F3  JSR $F371             
-  $A8B8: 20 30 F3  JSR $F330             
-  $A8BB: AD 09 82  LDA $8209             
+  $A8B5: 20 71 F3  JSR MR_UPDATE_WEAPON_COUNT
+  $A8B8: 20 30 F3  JSR MR_CHECK_BAY_AMMO 
+  $A8BB: AD 09 82  LDA PLAYER_Z_LO       
   $A8BE: 8D 10 F2  STA $F210             
-  $A8C1: AD 35 82  LDA $8235             
+  $A8C1: AD 35 82  LDA PLAYER_Z_HI       
   $A8C4: 8D 11 F2  STA $F211             
   $A8C7: A9 00     LDA #$00              
   $A8C9: 0A        ASL A                 
@@ -4537,7 +4540,7 @@ L_A8B5:
 L_A8ED:
   $A8ED: A5 85     LDA $85               
   $A8EF: D0 09     BNE L_A8FA            
-  $A8F1: A5 DA     LDA $DA               
+  $A8F1: A5 DA     LDA FRAME_COUNTER     
   $A8F3: 29 01     AND #$01              
   $A8F5: F0 07     BEQ L_A8FE            
   $A8F7: 4C 31 AB  JMP L_AB31            
@@ -4546,6 +4549,7 @@ L_A8FA:
   $A8FC: 85 85     STA $85               
 L_A8FE:
   $A8FE: A4 7D     LDY $7D               
+COPY_AIRCRAFT_VERTS:
   $A900: 10 03     BPL L_A905            
   $A902: 4C 31 AB  JMP L_AB31            
 L_A905:
@@ -4652,15 +4656,15 @@ L_A99C:
   $A9E9: 85 3D     STA $3D               
 L_A9EB:
   $A9EB: A6 3D     LDX $3D               
-  $A9ED: BD A9 1B  LDA $1BA9,X           
+  $A9ED: BD A9 1B  LDA WORLD_Y_BASIS_LO,X
   $A9F0: 85 A9     STA $A9               
-  $A9F2: BD 05 1C  LDA $1C05,X           
+  $A9F2: BD 05 1C  LDA WORLD_Y_BASIS_HI,X
   $A9F5: 85 AA     STA $AA               
   $A9F7: AD 6D AF  LDA D_AF6D            
   $A9FA: 85 A8     STA $A8               
   $A9FC: AD 71 AF  LDA D_AF71            
   $A9FF: A4 18     LDY $18               
-  $AA01: 20 B6 38  JSR $38B6             
+  $AA01: 20 B6 38  JSR MATH_TRIG_MUL16   
   $AA04: A6 3D     LDX $3D               
   $AA06: A5 A6     LDA $A6               
   $AA08: 9D 16 0E  STA $0E16,X           
@@ -4670,7 +4674,7 @@ L_A9EB:
   $AA13: 85 A8     STA $A8               
   $AA15: AD 88 AF  LDA D_AF88            
   $AA18: A4 19     LDY $19               
-  $AA1A: 20 B6 38  JSR $38B6             
+  $AA1A: 20 B6 38  JSR MATH_TRIG_MUL16   
   $AA1D: A6 3D     LDX $3D               
   $AA1F: A5 A6     LDA $A6               
   $AA21: 9D CE 0E  STA $0ECE,X           
@@ -4680,7 +4684,7 @@ L_A9EB:
   $AA2B: 85 A8     STA $A8               
   $AA2D: A5 32     LDA $32               
   $AA2F: A4 04     LDY $04               
-  $AA31: 20 B6 38  JSR $38B6             
+  $AA31: 20 B6 38  JSR MATH_TRIG_MUL16   
   $AA34: A6 3D     LDX $3D               
   $AA36: A5 A6     LDA $A6               
   $AA38: 9D 86 0F  STA $0F86,X           
@@ -4695,15 +4699,15 @@ L_A9EB:
   $AA4C: 85 3D     STA $3D               
 L_AA4E:
   $AA4E: A6 3D     LDX $3D               
-  $AA50: BD 61 1C  LDA $1C61,X           
+  $AA50: BD 61 1C  LDA WORLD_Z_BASIS_LO,X
   $AA53: 85 A9     STA $A9               
-  $AA55: BD A8 1C  LDA $1CA8,X           
+  $AA55: BD A8 1C  LDA WORLD_Z_BASIS_HI,X
   $AA58: 85 AA     STA $AA               
   $AA5A: AD FA AE  LDA D_AEFA            
   $AA5D: 85 A8     STA $A8               
   $AA5F: AD FE AE  LDA D_AEFE            
   $AA62: A4 13     LDY $13               
-  $AA64: 20 B6 38  JSR $38B6             
+  $AA64: 20 B6 38  JSR MATH_TRIG_MUL16   
   $AA67: A6 3D     LDX $3D               
   $AA69: A5 A6     LDA $A6               
   $AA6B: 9D 3E 10  STA $103E,X           
@@ -4713,7 +4717,7 @@ L_AA4E:
   $AA76: 85 A8     STA $A8               
   $AA78: AD 15 AF  LDA D_AF15            
   $AA7B: A4 14     LDY $14               
-  $AA7D: 20 B6 38  JSR $38B6             
+  $AA7D: 20 B6 38  JSR MATH_TRIG_MUL16   
   $AA80: A6 3D     LDX $3D               
   $AA82: A5 A6     LDA $A6               
   $AA84: 9D CC 10  STA $10CC,X           
@@ -4723,7 +4727,7 @@ L_AA4E:
   $AA8F: 85 A8     STA $A8               
   $AA91: AD 2C AF  LDA D_AF2C            
   $AA94: A4 17     LDY $17               
-  $AA96: 20 B6 38  JSR $38B6             
+  $AA96: 20 B6 38  JSR MATH_TRIG_MUL16   
   $AA99: A6 3D     LDX $3D               
   $AA9B: A5 A6     LDA $A6               
   $AA9D: 9D 5A 11  STA $115A,X           
@@ -4815,11 +4819,11 @@ L_AB31:
   $AB4C: 8D DC AF  STA D_AFDC            
   $AB4F: A9 60     LDA #$60               ; '`'
   $AB51: 8D 0E 3A  STA $3A0E             
-  $AB54: AD 37 81  LDA $8137             
+  $AB54: AD 37 81  LDA CAM_YAW           
   $AB57: 85 52     STA $52               
-  $AB59: AD 38 81  LDA $8138             
+  $AB59: AD 38 81  LDA CAM_PITCH         
   $AB5C: 85 53     STA $53               
-  $AB5E: AD 39 81  LDA $8139             
+  $AB5E: AD 39 81  LDA CAM_ROLL          
   $AB61: 85 54     STA $54               
   $AB63: 8D B0 90  STA D_90B0            
   $AB66: 8D 41 91  STA D_9141            
@@ -4837,7 +4841,7 @@ L_AB31:
   $AB87: 8D D0 90  STA D_90D0            
   $AB8A: 8D 2D 91  STA D_912D            
   $AB8D: 8D 36 98  STA D_9836            
-  $AB90: 4C DB AF  JMP L_AFDB            
+  $AB90: 4C DB AF  JMP BUILD_SHARED_WORLD_VERTS
 L_AB93:
   $AB93: A5 52     LDA $52               
   $AB95: AA        TAX                   
@@ -4849,7 +4853,7 @@ L_AB93:
 L_AB9F:
   $AB9F: A9 00     LDA #$00              
   $ABA1: 85 02     STA $02               
-  $ABA3: BC 88 76  LDY $7688,X           
+  $ABA3: BC 88 76  LDY ABS_SIN_TABLE,X   
   $ABA6: 84 2F     STY $2F               
   $ABA8: 18        CLC                   
   $ABA9: 8A        TXA                   
@@ -4864,7 +4868,7 @@ L_AB9F:
 L_ABB8:
   $ABB8: A9 00     LDA #$00              
   $ABBA: 85 03     STA $03               
-  $ABBC: BC 88 76  LDY $7688,X           
+  $ABBC: BC 88 76  LDY ABS_SIN_TABLE,X   
   $ABBF: 84 34     STY $34               
   $ABC1: 84 A5     STY $A5               
   $ABC3: A5 54     LDA $54               
@@ -4877,7 +4881,7 @@ L_ABB8:
 L_ABCF:
   $ABCF: A9 00     LDA #$00              
   $ABD1: 85 06     STA $06               
-  $ABD3: BC 88 76  LDY $7688,X           
+  $ABD3: BC 88 76  LDY ABS_SIN_TABLE,X   
   $ABD6: 84 45     STY $45               
   $ABD8: 18        CLC                   
   $ABD9: 8A        TXA                   
@@ -4892,7 +4896,7 @@ L_ABCF:
 L_ABE8:
   $ABE8: A9 00     LDA #$00              
   $ABEA: 85 07     STA $07               
-  $ABEC: BC 88 76  LDY $7688,X           
+  $ABEC: BC 88 76  LDY ABS_SIN_TABLE,X   
   $ABEF: 84 47     STY $47               
   $ABF1: 8A        TXA                   
   $ABF2: 45 35     EOR $35               
@@ -4904,7 +4908,7 @@ L_ABE8:
   $ABFE: 85 1C     STA $1C               
   $AC00: 25 1B     AND $1B               
   $AC02: 85 08     STA $08               
-  $AC04: 20 C0 39  JSR $39C0             
+  $AC04: 20 C0 39  JSR MATH_ROT_MUL_CHECK
   $AC07: 85 39     STA $39               
   $AC09: A5 52     LDA $52               
   $AC0B: 45 54     EOR $54               
@@ -4919,7 +4923,7 @@ L_ABE8:
   $AC1D: 85 1C     STA $1C               
   $AC1F: 25 1B     AND $1B               
   $AC21: 85 09     STA $09               
-  $AC23: 20 C0 39  JSR $39C0             
+  $AC23: 20 C0 39  JSR MATH_ROT_MUL_CHECK
   $AC26: 85 3B     STA $3B               
   $AC28: A5 53     LDA $53               
   $AC2A: AA        TAX                   
@@ -4932,7 +4936,7 @@ L_AC34:
   $AC34: A9 00     LDA #$00              
   $AC36: 85 04     STA $04               
   $AC38: 8A        TXA                   
-  $AC39: BC 88 76  LDY $7688,X           
+  $AC39: BC 88 76  LDY ABS_SIN_TABLE,X   
   $AC3C: 84 32     STY $32               
   $AC3E: 18        CLC                   
   $AC3F: 69 40     ADC #$40               ; '@'
@@ -4946,7 +4950,7 @@ L_AC34:
 L_AC4D:
   $AC4D: A9 00     LDA #$00              
   $AC4F: 85 05     STA $05               
-  $AC51: BC 88 76  LDY $7688,X           
+  $AC51: BC 88 76  LDY ABS_SIN_TABLE,X   
   $AC54: 84 36     STY $36               
   $AC56: A5 53     LDA $53               
   $AC58: 45 3C     EOR $3C               
@@ -4961,7 +4965,7 @@ L_AC4D:
   $AC6B: 85 1C     STA $1C               
   $AC6D: 25 1B     AND $1B               
   $AC6F: 85 0C     STA $0C               
-  $AC71: 20 C0 39  JSR $39C0             
+  $AC71: 20 C0 39  JSR MATH_ROT_MUL_CHECK
   $AC74: A8        TAY                   
   $AC75: A5 08     LDA $08               
   $AC77: F0 05     BEQ L_AC7E            
@@ -5001,7 +5005,7 @@ L_ACA7:
   $ACB9: 85 1C     STA $1C               
   $ACBB: 25 1B     AND $1B               
   $ACBD: 85 0A     STA $0A               
-  $ACBF: 20 C0 39  JSR $39C0             
+  $ACBF: 20 C0 39  JSR MATH_ROT_MUL_CHECK
   $ACC2: 85 48     STA $48               
   $ACC4: A5 35     LDA $35               
   $ACC6: 45 54     EOR $54               
@@ -5015,7 +5019,7 @@ L_ACA7:
   $ACD6: 85 1C     STA $1C               
   $ACD8: 25 1B     AND $1B               
   $ACDA: 85 0B     STA $0B               
-  $ACDC: 20 C0 39  JSR $39C0             
+  $ACDC: 20 C0 39  JSR MATH_ROT_MUL_CHECK
   $ACDF: 8D 72 AD  STA D_AD72            
   $ACE2: 85 A5     STA $A5               
   $ACE4: A5 53     LDA $53               
@@ -5028,7 +5032,7 @@ L_ACA7:
   $ACF3: 85 1C     STA $1C               
   $ACF5: 25 1B     AND $1B               
   $ACF7: 85 0D     STA $0D               
-  $ACF9: 20 C0 39  JSR $39C0             
+  $ACF9: 20 C0 39  JSR MATH_ROT_MUL_CHECK
   $ACFC: A8        TAY                   
   $ACFD: A5 0A     LDA $0A               
   $ACFF: F0 05     BEQ L_AD06            
@@ -5072,7 +5076,7 @@ L_AD2F:
   $AD4A: 85 1C     STA $1C               
   $AD4C: 25 1B     AND $1B               
   $AD4E: 85 0E     STA $0E               
-  $AD50: 20 C0 39  JSR $39C0             
+  $AD50: 20 C0 39  JSR MATH_ROT_MUL_CHECK
   $AD53: A8        TAY                   
   $AD54: A5 0B     LDA $0B               
   $AD56: F0 05     BEQ L_AD5D            
@@ -5112,7 +5116,7 @@ L_AD86:
   $AD99: 85 1C     STA $1C               
   $AD9B: 25 1B     AND $1B               
   $AD9D: 85 0F     STA $0F               
-  $AD9F: 20 C0 39  JSR $39C0             
+  $AD9F: 20 C0 39  JSR MATH_ROT_MUL_CHECK
   $ADA2: A8        TAY                   
   $ADA3: A5 09     LDA $09               
   $ADA5: F0 05     BEQ L_ADAC            
@@ -5153,7 +5157,7 @@ L_ADD5:
   $ADEA: 85 1C     STA $1C               
   $ADEC: 25 1B     AND $1B               
   $ADEE: 85 12     STA $12               
-  $ADF0: 20 C0 39  JSR $39C0             
+  $ADF0: 20 C0 39  JSR MATH_ROT_MUL_CHECK
   $ADF3: 8D B8 AE  STA D_AEB8            
   $ADF6: A5 35     LDA $35               
   $ADF8: 45 37     EOR $37               
@@ -5167,7 +5171,7 @@ L_ADD5:
   $AE09: 85 1C     STA $1C               
   $AE0B: 25 1B     AND $1B               
   $AE0D: 85 17     STA $17               
-  $AE0F: 20 C0 39  JSR $39C0             
+  $AE0F: 20 C0 39  JSR MATH_ROT_MUL_CHECK
   $AE12: 8D 2C AF  STA D_AF2C            
   $AE15: A5 54     LDA $54               
   $AE17: 45 37     EOR $37               
@@ -5182,7 +5186,7 @@ L_ADD5:
   $AE2A: 85 1C     STA $1C               
   $AE2C: 25 1B     AND $1B               
   $AE2E: 85 18     STA $18               
-  $AE30: 20 C0 39  JSR $39C0             
+  $AE30: 20 C0 39  JSR MATH_ROT_MUL_CHECK
   $AE33: 8D 71 AF  STA D_AF71            
   $AE36: A5 46     LDA $46               
   $AE38: 45 37     EOR $37               
@@ -5197,36 +5201,37 @@ L_ADD5:
   $AE4B: 85 1C     STA $1C               
   $AE4D: 25 1B     AND $1B               
   $AE4F: 85 19     STA $19               
-  $AE51: 20 C0 39  JSR $39C0             
+  $AE51: 20 C0 39  JSR MATH_ROT_MUL_CHECK
   $AE54: 8D 88 AF  STA D_AF88            
   $AE57: A9 85     LDA #$85              
   $AE59: 8D 0E 3A  STA $3A0E             
+TRANSFORM_BASIS_AXES:
   $AE5C: A5 EE     LDA $EE               
   $AE5E: 85 40     STA $40               
   $AE60: A5 60     LDA $60               
   $AE62: 85 3D     STA $3D               
 L_AE64:
   $AE64: A6 3D     LDX $3D               
-  $AE66: BD F7 1A  LDA $1AF7,X           
+  $AE66: BD F7 1A  LDA WORLD_X_BASIS_LO,X
   $AE69: E0 03     CPX #$03              
   $AE6B: 90 0A     BCC L_AE77            
   $AE6D: 85 A9     STA $A9               
-  $AE6F: BD 50 1B  LDA $1B50,X           
+  $AE6F: BD 50 1B  LDA WORLD_X_BASIS_HI,X
   $AE72: 85 AA     STA $AA               
   $AE74: 4C 85 AE  JMP L_AE85            
 L_AE77:
   $AE77: 38        SEC                   
-  $AE78: ED 31 81  SBC $8131             
+  $AE78: ED 31 81  SBC CAM_X_LO          
   $AE7B: 85 A9     STA $A9               
-  $AE7D: BD 50 1B  LDA $1B50,X           
-  $AE80: ED 32 81  SBC $8132             
+  $AE7D: BD 50 1B  LDA WORLD_X_BASIS_HI,X
+  $AE80: ED 32 81  SBC CAM_X_HI          
   $AE83: 85 AA     STA $AA               
 L_AE85:
   $AE85: A9 00     LDA #$00              
   $AE87: 85 A8     STA $A8               
   $AE89: A9 00     LDA #$00              
   $AE8B: A4 10     LDY $10               
-  $AE8D: 20 B6 38  JSR $38B6             
+  $AE8D: 20 B6 38  JSR MATH_TRIG_MUL16   
   $AE90: A6 3D     LDX $3D               
   $AE92: A5 A6     LDA $A6               
   $AE94: 9D 00 0C  STA $0C00,X           
@@ -5236,17 +5241,17 @@ L_AE85:
   $AE9E: 85 A8     STA $A8               
   $AEA0: A9 00     LDA #$00              
   $AEA2: A4 11     LDY $11               
-  $AEA4: 20 B6 38  JSR $38B6             
+  $AEA4: 20 B6 38  JSR MATH_TRIG_MUL16   
   $AEA7: A6 3D     LDX $3D               
   $AEA9: A5 A6     LDA $A6               
   $AEAB: 9D B2 0C  STA $0CB2,X           
   $AEAE: A5 A7     LDA $A7               
-  $AEB0: 9D 0B 0D  STA $0D0B,X           
+  $AEB0: 9D 0B 0D  STA S_MEMCPY,X        
   $AEB3: A9 00     LDA #$00              
   $AEB5: 85 A8     STA $A8               
   $AEB7: A9 00     LDA #$00              
   $AEB9: A4 12     LDY $12               
-  $AEBB: 20 B6 38  JSR $38B6             
+  $AEBB: 20 B6 38  JSR MATH_TRIG_MUL16   
   $AEBE: A6 3D     LDX $3D               
   $AEC0: A5 A6     LDA $A6               
   $AEC2: 9D 64 0D  STA $0D64,X           
@@ -5261,26 +5266,26 @@ L_AE85:
   $AED6: 85 3D     STA $3D               
 L_AED8:
   $AED8: A6 3D     LDX $3D               
-  $AEDA: BD A9 1B  LDA $1BA9,X           
+  $AEDA: BD A9 1B  LDA WORLD_Y_BASIS_LO,X
   $AEDD: E0 03     CPX #$03              
   $AEDF: 90 0A     BCC L_AEEB            
   $AEE1: 85 A9     STA $A9               
-  $AEE3: BD 05 1C  LDA $1C05,X           
+  $AEE3: BD 05 1C  LDA WORLD_Y_BASIS_HI,X
   $AEE6: 85 AA     STA $AA               
   $AEE8: 4C F9 AE  JMP L_AEF9            
 L_AEEB:
   $AEEB: 38        SEC                   
-  $AEEC: ED 33 81  SBC $8133             
+  $AEEC: ED 33 81  SBC CAM_Y_LO          
   $AEEF: 85 A9     STA $A9               
-  $AEF1: BD 05 1C  LDA $1C05,X           
-  $AEF4: ED 34 81  SBC $8134             
+  $AEF1: BD 05 1C  LDA WORLD_Y_BASIS_HI,X
+  $AEF4: ED 34 81  SBC CAM_Y_HI          
   $AEF7: 85 AA     STA $AA               
 L_AEF9:
   $AEF9: A9 00     LDA #$00              
   $AEFB: 85 A8     STA $A8               
   $AEFD: A9 00     LDA #$00              
   $AEFF: A4 13     LDY $13               
-  $AF01: 20 B6 38  JSR $38B6             
+  $AF01: 20 B6 38  JSR MATH_TRIG_MUL16   
   $AF04: A6 3D     LDX $3D               
   $AF06: A5 A6     LDA $A6               
   $AF08: 9D 16 0E  STA $0E16,X           
@@ -5290,7 +5295,7 @@ L_AEF9:
   $AF12: 85 A8     STA $A8               
   $AF14: A9 00     LDA #$00              
   $AF16: A4 14     LDY $14               
-  $AF18: 20 B6 38  JSR $38B6             
+  $AF18: 20 B6 38  JSR MATH_TRIG_MUL16   
   $AF1B: A6 3D     LDX $3D               
   $AF1D: A5 A6     LDA $A6               
   $AF1F: 9D CE 0E  STA $0ECE,X           
@@ -5300,7 +5305,7 @@ L_AEF9:
   $AF29: 85 A8     STA $A8               
   $AF2B: A9 00     LDA #$00              
   $AF2D: A4 17     LDY $17               
-  $AF2F: 20 B6 38  JSR $38B6             
+  $AF2F: 20 B6 38  JSR MATH_TRIG_MUL16   
   $AF32: A6 3D     LDX $3D               
   $AF34: A5 A6     LDA $A6               
   $AF36: 9D 86 0F  STA $0F86,X           
@@ -5316,25 +5321,25 @@ L_AEF9:
 L_AF4C:
   $AF4C: A6 3D     LDX $3D               
   $AF4E: F0 0D     BEQ L_AF5D            
-  $AF50: BD 61 1C  LDA $1C61,X           
+  $AF50: BD 61 1C  LDA WORLD_Z_BASIS_LO,X
   $AF53: 85 A9     STA $A9               
-  $AF55: BD A8 1C  LDA $1CA8,X           
+  $AF55: BD A8 1C  LDA WORLD_Z_BASIS_HI,X
   $AF58: 85 AA     STA $AA               
   $AF5A: 4C 6C AF  JMP L_AF6C            
 L_AF5D:
   $AF5D: 38        SEC                   
   $AF5E: A9 00     LDA #$00              
-  $AF60: ED 35 81  SBC $8135             
+  $AF60: ED 35 81  SBC CAM_Z_LO          
   $AF63: 85 A9     STA $A9               
   $AF65: A9 00     LDA #$00              
-  $AF67: ED 36 81  SBC $8136             
+  $AF67: ED 36 81  SBC CAM_Z_HI          
   $AF6A: 85 AA     STA $AA               
 L_AF6C:
   $AF6C: A9 00     LDA #$00              
   $AF6E: 85 A8     STA $A8               
   $AF70: A9 00     LDA #$00              
   $AF72: A4 18     LDY $18               
-  $AF74: 20 B6 38  JSR $38B6             
+  $AF74: 20 B6 38  JSR MATH_TRIG_MUL16   
   $AF77: A6 3D     LDX $3D               
   $AF79: A5 A6     LDA $A6               
   $AF7B: 9D 3E 10  STA $103E,X           
@@ -5344,7 +5349,7 @@ L_AF6C:
   $AF85: 85 A8     STA $A8               
   $AF87: A9 00     LDA #$00              
   $AF89: A4 19     LDY $19               
-  $AF8B: 20 B6 38  JSR $38B6             
+  $AF8B: 20 B6 38  JSR MATH_TRIG_MUL16   
   $AF8E: A6 3D     LDX $3D               
   $AF90: A5 A6     LDA $A6               
   $AF92: 9D CC 10  STA $10CC,X           
@@ -5354,7 +5359,7 @@ L_AF6C:
   $AF9C: 85 A8     STA $A8               
   $AF9E: A5 32     LDA $32               
   $AFA0: A4 04     LDY $04               
-  $AFA2: 20 B6 38  JSR $38B6             
+  $AFA2: 20 B6 38  JSR MATH_TRIG_MUL16   
   $AFA5: A6 3D     LDX $3D               
   $AFA7: A5 A6     LDA $A6               
   $AFA9: 9D 5A 11  STA $115A,X           
@@ -5389,85 +5394,85 @@ L_AFD3:
   $AFD7: 38        SEC                   
   $AFD8: E5 4E     SBC $4E               
   $AFDA: 60        RTS                   
-L_AFDB:
+BUILD_SHARED_WORLD_VERTS:
   $AFDB: A2 00     LDX #$00              
 L_AFDD:
   $AFDD: A9 00     LDA #$00              
   $AFDF: 8D 16 B0  STA D_B016            
   $AFE2: 8D 45 B0  STA D_B045            
   $AFE5: 8D 74 B0  STA D_B074            
-  $AFE8: BC EF 1C  LDY $1CEF,X           
+  $AFE8: BC EF 1C  LDY WORLD_V_XIDX,X    
   $AFEB: B9 00 0C  LDA $0C00,Y           
-  $AFEE: BC 52 1D  LDY $1D52,X           
+  $AFEE: BC 52 1D  LDY WORLD_V_YIDX,X    
   $AFF1: 18        CLC                   
   $AFF2: 79 16 0E  ADC $0E16,Y           
   $AFF5: 90 04     BCC L_AFFB            
   $AFF7: EE 16 B0  INC D_B016            
   $AFFA: 18        CLC                   
 L_AFFB:
-  $AFFB: BC B5 1D  LDY $1DB5,X           
+  $AFFB: BC B5 1D  LDY WORLD_V_ZIDX,X    
   $AFFE: 79 3E 10  ADC $103E,Y           
   $B001: 9D 00 02  STA $0200,X           
   $B004: B9 85 10  LDA $1085,Y           
-  $B007: BC 52 1D  LDY $1D52,X           
+  $B007: BC 52 1D  LDY WORLD_V_YIDX,X    
   $B00A: 79 72 0E  ADC $0E72,Y           
-  $B00D: BC EF 1C  LDY $1CEF,X           
+  $B00D: BC EF 1C  LDY WORLD_V_XIDX,X    
   $B010: 18        CLC                   
   $B011: 79 59 0C  ADC $0C59,Y           
   $B014: 18        CLC                   
   $B015: 69 00     ADC #$00              
   $B017: 9D 00 03  STA $0300,X           
   $B01A: B9 B2 0C  LDA $0CB2,Y           
-  $B01D: BC 52 1D  LDY $1D52,X           
+  $B01D: BC 52 1D  LDY WORLD_V_YIDX,X    
   $B020: 18        CLC                   
   $B021: 79 CE 0E  ADC $0ECE,Y           
   $B024: 90 04     BCC L_B02A            
   $B026: EE 45 B0  INC D_B045            
   $B029: 18        CLC                   
 L_B02A:
-  $B02A: BC B5 1D  LDY $1DB5,X           
+  $B02A: BC B5 1D  LDY WORLD_V_ZIDX,X    
   $B02D: 79 CC 10  ADC $10CC,Y           
   $B030: 9D 00 04  STA $0400,X           
   $B033: B9 13 11  LDA $1113,Y           
-  $B036: BC 52 1D  LDY $1D52,X           
+  $B036: BC 52 1D  LDY WORLD_V_YIDX,X    
   $B039: 79 2A 0F  ADC $0F2A,Y           
-  $B03C: BC EF 1C  LDY $1CEF,X           
+  $B03C: BC EF 1C  LDY WORLD_V_XIDX,X    
   $B03F: 18        CLC                   
-  $B040: 79 0B 0D  ADC $0D0B,Y           
+  $B040: 79 0B 0D  ADC S_MEMCPY,Y        
   $B043: 18        CLC                   
   $B044: 69 00     ADC #$00              
   $B046: 9D 00 05  STA $0500,X           
   $B049: B9 64 0D  LDA $0D64,Y           
-  $B04C: BC 52 1D  LDY $1D52,X           
+  $B04C: BC 52 1D  LDY WORLD_V_YIDX,X    
   $B04F: 18        CLC                   
   $B050: 79 86 0F  ADC $0F86,Y           
   $B053: 90 04     BCC L_B059            
   $B055: EE 74 B0  INC D_B074            
   $B058: 18        CLC                   
 L_B059:
-  $B059: BC B5 1D  LDY $1DB5,X           
+  $B059: BC B5 1D  LDY WORLD_V_ZIDX,X    
   $B05C: 79 5A 11  ADC $115A,Y           
   $B05F: 9D 00 06  STA $0600,X           
   $B062: B9 A1 11  LDA $11A1,Y           
-  $B065: BC 52 1D  LDY $1D52,X           
+  $B065: BC 52 1D  LDY WORLD_V_YIDX,X    
   $B068: 79 E2 0F  ADC $0FE2,Y           
-  $B06B: BC EF 1C  LDY $1CEF,X           
+  $B06B: BC EF 1C  LDY WORLD_V_XIDX,X    
   $B06E: 18        CLC                   
   $B06F: 79 BD 0D  ADC $0DBD,Y           
   $B072: 18        CLC                   
   $B073: 69 00     ADC #$00              
   $B075: 9D 00 07  STA $0700,X           
   $B078: CA        DEX                   
-  $B079: 30 03     BMI L_B07E            
+  $B079: 30 03     BMI BUILD_NEGATED_WORLD_VERTS
   $B07B: 4C DD AF  JMP L_AFDD            
-L_B07E:
+BUILD_NEGATED_WORLD_VERTS:
   $B07E: A9 07     LDA #$07              
   $B080: 85 3D     STA $3D               
   $B082: A9 6A     LDA #$6A               ; 'j'
   $B084: 85 97     STA $97               
 L_B086:
   $B086: A6 3D     LDX $3D               
-  $B088: BC 18 1E  LDY $1E18,X           
+  $B088: BC 18 1E  LDY WORLD_V_NEG_SRC,X 
   $B08B: A6 97     LDX $97               
   $B08D: A9 00     LDA #$00              
   $B08F: 38        SEC                   
@@ -5493,6 +5498,7 @@ L_B086:
   $B0C0: C6 97     DEC $97               
   $B0C2: C6 3D     DEC $3D               
   $B0C4: 10 C0     BPL L_B086            
+BUILD_SHIFTED_WORLD_VERTS:
   $B0C6: A9 28     LDA #$28               ; '('
   $B0C8: 85 3D     STA $3D               
   $B0CA: A9 93     LDA #$93              
@@ -5501,7 +5507,7 @@ L_B0CE:
   $B0CE: A6 3D     LDX $3D               
   $B0D0: BD 45 1E  LDA $1E45,X           
   $B0D3: 85 A6     STA $A6               
-  $B0D5: BC 20 1E  LDY $1E20,X           
+  $B0D5: BC 20 1E  LDY WORLD_V_SHIFT_SRC,X
   $B0D8: 84 A7     STY $A7               
   $B0DA: A6 A5     LDX $A5               
   $B0DC: B9 00 02  LDA $0200,Y           
@@ -5652,7 +5658,7 @@ L_B1E1:
   $B1EF: 29 7F     AND #$7F              
   $B1F1: 85 6B     STA $6B               
   $B1F3: AA        TAX                   
-  $B1F4: BD 40 70  LDA $7040,X           
+  $B1F4: BD 40 70  LDA AIRCRAFT_MODEL_SLOT2,X
   $B1F7: 99 72 E9  STA $E972,Y           
   $B1FA: 85 30     STA $30               
   $B1FC: BD 44 70  LDA $7044,X           
@@ -5689,7 +5695,7 @@ L_B22B:
   $B23B: 85 0A     STA $0A               
   $B23D: 85 31     STA $31               
   $B23F: A6 6B     LDX $6B               
-  $B241: BD 40 70  LDA $7040,X           
+  $B241: BD 40 70  LDA AIRCRAFT_MODEL_SLOT2,X
   $B244: 85 07     STA $07               
   $B246: BD 44 70  LDA $7044,X           
   $B249: 85 08     STA $08               
@@ -5867,7 +5873,7 @@ L_B3AF:
   $B3D2: 85 23     STA $23               
   $B3D4: 85 AB     STA $AB               
 L_B3D6:
-  $B3D6: BD 6E 82  LDA $826E,X           
+  $B3D6: BD 6E 82  LDA ENEMY_ACTIVE_FLAGS,X
   $B3D9: 30 03     BMI L_B3DE            
   $B3DB: 4C 85 B4  JMP L_B485            
 L_B3DE:
@@ -6078,11 +6084,11 @@ L_B568:
 L_B56B:
   $B56B: 60        RTS                   
 L_B56C:
-  $B56C: AD 35 81  LDA $8135             
+  $B56C: AD 35 81  LDA CAM_Z_LO          
   $B56F: 85 A9     STA $A9               
-  $B571: AD 36 81  LDA $8136             
+  $B571: AD 36 81  LDA CAM_Z_HI          
   $B574: 85 AA     STA $AA               
-  $B576: AD 38 81  LDA $8138             
+  $B576: AD 38 81  LDA CAM_PITCH         
   $B579: 30 02     BMI L_B57D            
   $B57B: A9 00     LDA #$00              
 L_B57D:
@@ -6092,7 +6098,7 @@ L_B57D:
   $B582: B0 4C     BCS L_B5D0            
   $B584: 85 A8     STA $A8               
   $B586: 8E 8D B5  STX D_B58D            
-  $B589: 20 97 38  JSR $3897             
+  $B589: 20 97 38  JSR MATH_TAN_MUL16    
   $B58C: A2 00     LDX #$00              
   $B58E: A5 A7     LDA $A7               
   $B590: 18        CLC                   
@@ -6355,7 +6361,7 @@ L_B760:
   $B76A: 18        CLC                   
   $B76B: 98        TYA                   
   $B76C: 69 06     ADC #$06              
-  $B76E: 8D 45 81  STA $8145             
+  $B76E: 8D 45 81  STA ENGINE_STATE      
   $B771: 4C 3A B7  JMP L_B73A            
 L_B774:
   $B774: A5 F6     LDA $F6               
@@ -6415,7 +6421,7 @@ D_B7E2:
   $B7FA:  .byte $E0, $D7, $9D, $20, $D9, $9D, $60, $DA ; |... ..`.|
   $B802:  .byte $9D, $A0, $DB, $9D, $E0, $DC, $CA, $10 ; |........|
   $B80A:  .byte $E8, $A9, $35, $85, $01, $60           ; |..5..`|
-L_B810:
+CLEAR_MFD_WINDOW:
   $B810: A2 67     LDX #$67               ; 'g'
   $B812: A9 30     LDA #$30               ; '0'
   $B814: 85 01     STA CPU_PORT          
@@ -6435,13 +6441,13 @@ L_B818:
 L_B832:
   $B832: 20 5C C3  JSR L_C35C            
   $B835: 20 57 C3  JSR L_C357            
-  $B838: AD 51 81  LDA $8151             
+  $B838: AD 51 81  LDA LANDING_GEAR_STATE
   $B83B: 8D F2 83  STA $83F2             
   $B83E: A5 E9     LDA $E9               
   $B840: 8D F3 83  STA $83F3             
   $B843: A0 03     LDY #$03              
 L_B845:
-  $B845: B9 F0 83  LDA $83F0,Y           
+  $B845: B9 F0 83  LDA SPEED_BRAKE_STATE,Y
   $B848: D9 D3 B7  CMP D_B7D3,Y          
   $B84B: F0 18     BEQ L_B865            
   $B84D: 99 D3 B7  STA D_B7D3,Y          
@@ -6449,10 +6455,10 @@ L_B845:
   $B853: 8C 64 B8  STY D_B864            
   $B856: C9 00     CMP #$00              
   $B858: F0 06     BEQ L_B860            
-  $B85A: 20 82 C4  JSR L_C482            
+  $B85A: 20 82 C4  JSR SET_COCKPIT_LAMP_ON
   $B85D: 4C 63 B8  JMP L_B863            
 L_B860:
-  $B860: 20 85 C4  JSR L_C485            
+  $B860: 20 85 C4  JSR SET_COCKPIT_LAMP_OFF
 L_B863:
   $B863: A0 00     LDY #$00              
 L_B865:
@@ -6460,7 +6466,7 @@ L_B865:
   $B866: 10 DD     BPL L_B845            
   $B868: A0 01     LDY #$01              
 L_B86A:
-  $B86A: B9 F8 00  LDA $00F8,Y           
+  $B86A: B9 F8 00  LDA ECM_STATE,Y       
   $B86D: D9 E2 B7  CMP D_B7E2,Y          
   $B870: D0 05     BNE L_B877            
   $B872: 2C 97 E9  BIT $E997             
@@ -6482,7 +6488,7 @@ L_B893:
   $B893: BE E0 B7  LDX D_B7E0,Y          
   $B896: D0 06     BNE L_B89E            
 L_B898:
-  $B898: A5 DA     LDA $DA               
+  $B898: A5 DA     LDA FRAME_COUNTER     
   $B89A: 29 01     AND #$01              
   $B89C: F0 03     BEQ L_B8A1            
 L_B89E:
@@ -6492,18 +6498,18 @@ L_B8A1:
   $B8A1: A9 00     LDA #$00              
   $B8A3: 8D AA C4  STA D_C4AA            
   $B8A6: 8C AD B8  STY D_B8AD            
-  $B8A9: 20 8A C4  JSR L_C48A            
+  $B8A9: 20 8A C4  JSR DRAW_COCKPIT_LAMP 
   $B8AC: A0 00     LDY #$00              
 L_B8AE:
   $B8AE: 88        DEY                   
   $B8AF: 10 B9     BPL L_B86A            
-  $B8B1: A5 FA     LDA $FA               
+  $B8B1: A5 FA     LDA DECOY_TRIGGER     
   $B8B3: C9 00     CMP #$00              
   $B8B5: F0 0B     BEQ L_B8C2            
   $B8B7: 8D B4 B8  STA D_B8B4            
   $B8BA: 8D AA C4  STA D_C4AA            
   $B8BD: A2 0B     LDX #$0B              
-  $B8BF: 20 8A C4  JSR L_C48A            
+  $B8BF: 20 8A C4  JSR DRAW_COCKPIT_LAMP 
 L_B8C2:
   $B8C2: A2 09     LDX #$09              
   $B8C4: AD 7E 5B  LDA $5B7E             
@@ -6547,7 +6553,7 @@ L_B910:
   $B913: A2 19     LDX #$19              
   $B915: D0 06     BNE L_B91D            
 L_B917:
-  $B917: A5 DA     LDA $DA               
+  $B917: A5 DA     LDA FRAME_COUNTER     
   $B919: 29 01     AND #$01              
   $B91B: F0 03     BEQ L_B920            
 L_B91D:
@@ -6556,7 +6562,7 @@ L_B91D:
 L_B920:
   $B920: A9 00     LDA #$00              
   $B922: 8D AA C4  STA D_C4AA            
-  $B925: 20 8A C4  JSR L_C48A            
+  $B925: 20 8A C4  JSR DRAW_COCKPIT_LAMP 
 L_B928:
   $B928: AD E5 83  LDA $83E5             
   $B92B: C9 02     CMP #$02              
@@ -6567,9 +6573,9 @@ L_B935:
   $B935: AD E5 83  LDA $83E5             
   $B938: C9 04     CMP #$04              
   $B93A: D0 03     BNE L_B93F            
-  $B93C: 20 3C 7A  JSR $7A3C             
+  $B93C: 20 3C 7A  JSR SWAP_VIEWPORT_BUFFER
 L_B93F:
-  $B93F: A5 88     LDA $88               
+  $B93F: A5 88     LDA BAY_DOOR_STATE    
   $B941: C9 05     CMP #$05              
   $B943: B0 03     BCS L_B948            
   $B945: A9 01     LDA #$01              
@@ -6578,26 +6584,26 @@ L_B948:
   $B948: A9 00     LDA #$00              
   $B94A: 8D AA C4  STA D_C4AA            
   $B94D: A2 11     LDX #$11              
-  $B94F: 20 8A C4  JSR L_C48A            
-  $B952: A5 88     LDA $88               
+  $B94F: 20 8A C4  JSR DRAW_COCKPIT_LAMP 
+  $B952: A5 88     LDA BAY_DOOR_STATE    
   $B954: C9 05     CMP #$05              
   $B956: B0 03     BCS L_B95B            
   $B958: A2 04     LDX #$04              
   $B95A: 2C        .byte $2C              ; BIT-skip next instruction
 L_B95B:
   $B95B: A2 20     LDX #$20               ; ' '
-  $B95D: 20 82 C4  JSR L_C482            
+  $B95D: 20 82 C4  JSR SET_COCKPIT_LAMP_ON
   $B960: 18        CLC                   
   $B961: A9 00     LDA #$00              
-  $B963: AC F0 83  LDY $83F0             
+  $B963: AC F0 83  LDY SPEED_BRAKE_STATE 
   $B966: F0 02     BEQ L_B96A            
   $B968: 69 03     ADC #$03              
 L_B96A:
-  $B96A: AC F1 83  LDY $83F1             
+  $B96A: AC F1 83  LDY FLAPS_STATE       
   $B96D: F0 02     BEQ L_B971            
   $B96F: 69 03     ADC #$03              
 L_B971:
-  $B971: A4 88     LDY $88               
+  $B971: A4 88     LDY BAY_DOOR_STATE    
   $B973: C0 05     CPY #$05              
   $B975: B0 02     BCS L_B979            
   $B977: 69 06     ADC #$06              
@@ -6607,27 +6613,27 @@ L_B979:
   $B97D: F0 01     BEQ L_B980            
   $B97F: C8        INY                   
 L_B980:
-  $B980: A5 F8     LDA $F8               
+  $B980: A5 F8     LDA ECM_STATE         
   $B982: 29 01     AND #$01              
-  $B984: 05 FA     ORA $FA               
+  $B984: 05 FA     ORA DECOY_TRIGGER     
   $B986: F0 02     BEQ L_B98A            
   $B988: C8        INY                   
   $B989: C8        INY                   
 L_B98A:
-  $B98A: A5 F9     LDA $F9               
+  $B98A: A5 F9     LDA IR_JAMMER_STATE   
   $B98C: 29 01     AND #$01              
   $B98E: F0 01     BEQ L_B991            
   $B990: C8        INY                   
 L_B991:
   $B991: A2 05     LDX #$05              
 L_B993:
-  $B993: AD 35 82  LDA $8235             
+  $B993: AD 35 82  LDA PLAYER_Z_HI       
   $B996: DD 61 E9  CMP $E961,X           
   $B999: F0 04     BEQ L_B99F            
   $B99B: B0 0A     BCS L_B9A7            
   $B99D: 90 0B     BCC L_B9AA            
 L_B99F:
-  $B99F: AD 09 82  LDA $8209             
+  $B99F: AD 09 82  LDA PLAYER_Z_LO       
   $B9A2: DD 5B E9  CMP $E95B,X           
   $B9A5: 90 03     BCC L_B9AA            
 L_B9A7:
@@ -6638,7 +6644,7 @@ L_B9AA:
   $B9AB: 98        TYA                   
   $B9AC: 7D 67 E9  ADC $E967,X           
   $B9AF: A8        TAY                   
-  $B9B0: AD 45 81  LDA $8145             
+  $B9B0: AD 45 81  LDA ENGINE_STATE      
   $B9B3: C9 1C     CMP #$1C              
   $B9B5: 90 06     BCC L_B9BD            
   $B9B7: C8        INY                   
@@ -6657,9 +6663,9 @@ L_B9C3:
   $B9CA: AD 7D 5B  LDA $5B7D             
   $B9CD: 29 07     AND #$07              
   $B9CF: D0 0C     BNE L_B9DD            
-  $B9D1: AD F1 83  LDA $83F1             
+  $B9D1: AD F1 83  LDA FLAPS_STATE       
   $B9D4: D0 07     BNE L_B9DD            
-  $B9D6: AD EC 83  LDA $83EC             
+  $B9D6: AD EC 83  LDA ACTIVE_WEAPON     
   $B9D9: C9 FF     CMP #$FF              
   $B9DB: F0 05     BEQ L_B9E2            
 L_B9DD:
@@ -6669,7 +6675,7 @@ L_B9E2:
   $B9E2: A2 10     LDX #$10              
   $B9E4: AD FF 04  LDA $04FF             
   $B9E7: 20 B1 C2  JSR L_C2B1            
-  $B9EA: AD F7 83  LDA $83F7             
+  $B9EA: AD F7 83  LDA VIEW_FRONT_FLAG   
   $B9ED: D0 11     BNE L_BA00            
   $B9EF: A5 99     LDA $99               
   $B9F1: 29 FC     AND #$FC              
@@ -6686,34 +6692,34 @@ L_BA00:
   $BA04: 85 99     STA $99               
   $BA06: 20 4C C3  JSR L_C34C            
   $BA09: A9 67     LDA #$67               ; 'g'
-  $BA0B: 85 D4     STA $D4               
+  $BA0B: 85 D4     STA HUD_STR_PTR_LO    
   $BA0D: A9 59     LDA #$59               ; 'Y'
-  $BA0F: 85 D5     STA $D5               
+  $BA0F: 85 D5     STA HUD_STR_PTR_HI    
   $BA11: A9 0C     LDA #$0C              
   $BA13: 85 22     STA $22               
   $BA15: A9 18     LDA #$18              
   $BA17: 85 15     STA $15               
-  $BA19: 20 DB C2  JSR L_C2DB            
+  $BA19: 20 DB C2  JSR VIEWPORT_PRINT_STR
   $BA1C: A9 60     LDA #$60               ; '`'
-  $BA1E: 85 D4     STA $D4               
+  $BA1E: 85 D4     STA HUD_STR_PTR_LO    
   $BA20: A9 59     LDA #$59               ; 'Y'
-  $BA22: 85 D5     STA $D5               
+  $BA22: 85 D5     STA HUD_STR_PTR_HI    
   $BA24: A9 0C     LDA #$0C              
   $BA26: 85 22     STA $22               
   $BA28: A9 08     LDA #$08              
   $BA2A: 85 15     STA $15               
-  $BA2C: 20 DB C2  JSR L_C2DB            
+  $BA2C: 20 DB C2  JSR VIEWPORT_PRINT_STR
   $BA2F: A9 00     LDA #$00              
   $BA31: F0 16     BEQ L_BA49            
   $BA33: A9 BC     LDA #$BC              
-  $BA35: 85 D4     STA $D4               
+  $BA35: 85 D4     STA HUD_STR_PTR_LO    
   $BA37: A9 59     LDA #$59               ; 'Y'
-  $BA39: 85 D5     STA $D5               
+  $BA39: 85 D5     STA HUD_STR_PTR_HI    
   $BA3B: A9 02     LDA #$02              
   $BA3D: 85 22     STA $22               
   $BA3F: A9 0C     LDA #$0C              
   $BA41: 85 15     STA $15               
-  $BA43: 20 DB C2  JSR L_C2DB            
+  $BA43: 20 DB C2  JSR VIEWPORT_PRINT_STR
   $BA46: CE 30 BA  DEC D_BA30            
 L_BA49:
   $BA49: 20 47 C3  JSR L_C347            
@@ -6722,14 +6728,14 @@ L_BA49:
   $BA50: A9 0C     LDA #$0C              
   $BA52: 85 22     STA $22               
   $BA54: A0 03     LDY #$03              
-  $BA56: AD 69 82  LDA $8269             
+  $BA56: AD 69 82  LDA PLAYER_PITCH      
   $BA59: 20 E3 C4  JSR L_C4E3            
   $BA5C: A9 1D     LDA #$1D              
   $BA5E: 85 15     STA $15               
   $BA60: A0 03     LDY #$03              
-  $BA62: AD 6D 82  LDA $826D             
+  $BA62: AD 6D 82  LDA PLAYER_ROLL       
   $BA65: 20 E3 C4  JSR L_C4E3            
-  $BA68: AD EC 83  LDA $83EC             
+  $BA68: AD EC 83  LDA ACTIVE_WEAPON     
   $BA6B: C9 FF     CMP #$FF              
   $BA6D: F0 54     BEQ L_BAC3            
   $BA6F: AC 04 98  LDY D_9804            
@@ -6758,29 +6764,29 @@ L_BA49:
   $BAA5: A9 07     LDA #$07              
   $BAA7: 85 15     STA $15               
   $BAA9: A9 F2     LDA #$F2              
-  $BAAB: 85 D4     STA $D4               
+  $BAAB: 85 D4     STA HUD_STR_PTR_LO    
   $BAAD: A9 5A     LDA #$5A               ; 'Z'
-  $BAAF: 85 D5     STA $D5               
-  $BAB1: 20 DB C2  JSR L_C2DB            
+  $BAAF: 85 D5     STA HUD_STR_PTR_HI    
+  $BAB1: 20 DB C2  JSR VIEWPORT_PRINT_STR
   $BAB4: A9 19     LDA #$19              
   $BAB6: 85 15     STA $15               
   $BAB8: A9 F8     LDA #$F8              
-  $BABA: 85 D4     STA $D4               
+  $BABA: 85 D4     STA HUD_STR_PTR_LO    
   $BABC: A9 5A     LDA #$5A               ; 'Z'
-  $BABE: 85 D5     STA $D5               
-  $BAC0: 20 DB C2  JSR L_C2DB            
+  $BABE: 85 D5     STA HUD_STR_PTR_HI    
+  $BAC0: 20 DB C2  JSR VIEWPORT_PRINT_STR
 L_BAC3:
   $BAC3: 20 5C C3  JSR L_C35C            
   $BAC6: 20 57 C3  JSR L_C357            
 L_BAC9:
-  $BAC9: AD ED 83  LDA $83ED             
+  $BAC9: AD ED 83  LDA HUD_REDRAW_FLAG   
   $BACC: D0 03     BNE L_BAD1            
   $BACE: 4C 49 BB  JMP L_BB49            
 L_BAD1:
   $BAD1: AD E6 83  LDA $83E6             
   $BAD4: C9 08     CMP #$08              
   $BAD6: F0 03     BEQ L_BADB            
-  $BAD8: 20 10 B8  JSR L_B810            
+  $BAD8: 20 10 B8  JSR CLEAR_MFD_WINDOW  
 L_BADB:
   $BADB: A9 09     LDA #$09              
   $BADD: 85 22     STA $22               
@@ -6794,19 +6800,19 @@ L_BAE7:
   $BAEB: C6 22     DEC $22               
 L_BAED:
   $BAED: BD D7 59  LDA $59D7,X           
-  $BAF0: 85 D4     STA $D4               
+  $BAF0: 85 D4     STA HUD_STR_PTR_LO    
   $BAF2: BD DC 59  LDA $59DC,X           
-  $BAF5: 85 D5     STA $D5               
+  $BAF5: 85 D5     STA HUD_STR_PTR_HI    
   $BAF7: A9 1C     LDA #$1C              
   $BAF9: 85 15     STA $15               
-  $BAFB: 20 C4 C2  JSR L_C2C4            
+  $BAFB: 20 C4 C2  JSR HUD_PRINT_STR     
   $BAFE: AD 31 C3  LDA D_C331            
   $BB01: F0 25     BEQ L_BB28            
   $BB03: A6 3D     LDX $3D               
   $BB05: D0 0F     BNE L_BB16            
-  $BB07: AD EE 83  LDA $83EE             
+  $BB07: AD EE 83  LDA CANNON_AMMO_LO    
   $BB0A: 85 0B     STA $0B               
-  $BB0C: AD EF 83  LDA $83EF             
+  $BB0C: AD EF 83  LDA CANNON_AMMO_HI    
   $BB0F: 85 0C     STA $0C               
   $BB11: A0 83     LDY #$83              
   $BB13: 4C 21 BB  JMP L_BB21            
@@ -6826,14 +6832,14 @@ L_BB28:
   $BB2A: C6 3D     DEC $3D               
   $BB2C: 10 B9     BPL L_BAE7            
   $BB2E: A9 00     LDA #$00              
-  $BB30: 8D ED 83  STA $83ED             
+  $BB30: 8D ED 83  STA HUD_REDRAW_FLAG   
   $BB33: A9 08     LDA #$08              
   $BB35: 8D E6 83  STA $83E6             
   $BB38: AE F8 83  LDX $83F8             
-  $BB3B: 20 85 C4  JSR L_C485            
+  $BB3B: 20 85 C4  JSR SET_COCKPIT_LAMP_OFF
   $BB3E: A2 0D     LDX #$0D              
   $BB40: 8E F8 83  STX $83F8             
-  $BB43: 20 82 C4  JSR L_C482            
+  $BB43: 20 82 C4  JSR SET_COCKPIT_LAMP_ON
   $BB46: 4C 04 BE  JMP L_BE04            
 L_BB49:
   $BB49: AD F6 83  LDA $83F6             
@@ -6844,12 +6850,12 @@ L_BB51:
   $BB53: 90 3D     BCC L_BB92            
   $BB55: A9 01     LDA #$01              
   $BB57: 8D E6 83  STA $83E6             
-  $BB5A: 20 10 B8  JSR L_B810            
+  $BB5A: 20 10 B8  JSR CLEAR_MFD_WINDOW  
   $BB5D: AE F8 83  LDX $83F8             
-  $BB60: 20 85 C4  JSR L_C485            
+  $BB60: 20 85 C4  JSR SET_COCKPIT_LAMP_OFF
   $BB63: A2 1F     LDX #$1F              
   $BB65: 8E F8 83  STX $83F8             
-  $BB68: 20 82 C4  JSR L_C482            
+  $BB68: 20 82 C4  JSR SET_COCKPIT_LAMP_ON
   $BB6B: AD F6 83  LDA $83F6             
   $BB6E: C9 03     CMP #$03              
   $BB70: D0 27     BNE L_BB99            
@@ -6860,10 +6866,10 @@ L_BB51:
   $BB7A: 20 8D C2  JSR L_C28D            
   $BB7D: E6 22     INC $22               
   $BB7F: A9 06     LDA #$06              
-  $BB81: 85 D4     STA $D4               
+  $BB81: 85 D4     STA HUD_STR_PTR_LO    
   $BB83: A9 5A     LDA #$5A               ; 'Z'
-  $BB85: 85 D5     STA $D5               
-  $BB87: 20 C4 C2  JSR L_C2C4            
+  $BB85: 85 D5     STA HUD_STR_PTR_HI    
+  $BB87: 20 C4 C2  JSR HUD_PRINT_STR     
   $BB8A: A9 00     LDA #$00              
   $BB8C: 8D F6 83  STA $83F6             
   $BB8F: 4C 04 BE  JMP L_BE04            
@@ -6877,7 +6883,7 @@ L_BB99:
   $BB9D: A9 19     LDA #$19              
   $BB9F: 85 15     STA $15               
   $BBA1: 20 8D C2  JSR L_C28D            
-  $BBA4: A5 DA     LDA $DA               
+  $BBA4: A5 DA     LDA FRAME_COUNTER     
   $BBA6: 29 01     AND #$01              
   $BBA8: D0 08     BNE L_BBB2            
   $BBAA: E6 22     INC $22               
@@ -6886,10 +6892,10 @@ L_BB99:
 L_BBB2:
   $BBB2: E6 22     INC $22               
   $BBB4: A9 FB     LDA #$FB              
-  $BBB6: 85 D4     STA $D4               
+  $BBB6: 85 D4     STA HUD_STR_PTR_LO    
   $BBB8: A9 59     LDA #$59               ; 'Y'
-  $BBBA: 85 D5     STA $D5               
-  $BBBC: 20 C4 C2  JSR L_C2C4            
+  $BBBA: 85 D5     STA HUD_STR_PTR_HI    
+  $BBBC: 20 C4 C2  JSR HUD_PRINT_STR     
 L_BBBF:
   $BBBF: A2 01     LDX #$01              
   $BBC1: 86 3D     STX $3D               
@@ -6898,10 +6904,10 @@ L_BBC5:
   $BBC5: E6 22     INC $22               
   $BBC7: A6 3D     LDX $3D               
   $BBC9: BD 2C 5A  LDA $5A2C,X           
-  $BBCC: 85 D4     STA $D4               
+  $BBCC: 85 D4     STA HUD_STR_PTR_LO    
   $BBCE: BD 2E 5A  LDA $5A2E,X           
-  $BBD1: 85 D5     STA $D5               
-  $BBD3: 20 C4 C2  JSR L_C2C4            
+  $BBD1: 85 D5     STA HUD_STR_PTR_HI    
+  $BBD3: 20 C4 C2  JSR HUD_PRINT_STR     
   $BBD6: C6 3D     DEC $3D               
   $BBD8: 10 EB     BPL L_BBC5            
   $BBDA: A9 01     LDA #$01              
@@ -6918,23 +6924,23 @@ L_BBDF:
 L_BC13:
   $BC13: AD F7 77  LDA $77F7             
   $BC16: F0 1E     BEQ L_BC36            
-  $BC18: 20 10 B8  JSR L_B810            
+  $BC18: 20 10 B8  JSR CLEAR_MFD_WINDOW  
   $BC1B: A9 30     LDA #$30               ; '0'
-  $BC1D: 85 D4     STA $D4               
+  $BC1D: 85 D4     STA HUD_STR_PTR_LO    
   $BC1F: A9 5A     LDA #$5A               ; 'Z'
-  $BC21: 85 D5     STA $D5               
+  $BC21: 85 D5     STA HUD_STR_PTR_HI    
   $BC23: A9 19     LDA #$19              
   $BC25: 85 15     STA $15               
   $BC27: A9 06     LDA #$06              
   $BC29: 85 22     STA $22               
-  $BC2B: 20 C4 C2  JSR L_C2C4            
+  $BC2B: 20 C4 C2  JSR HUD_PRINT_STR     
   $BC2E: A9 00     LDA #$00              
   $BC30: 8D F7 77  STA $77F7             
   $BC33: 4C C9 BC  JMP L_BCC9            
 L_BC36:
   $BC36: AD F9 83  LDA $83F9             
   $BC39: F0 50     BEQ L_BC8B            
-  $BC3B: 20 10 B8  JSR L_B810            
+  $BC3B: 20 10 B8  JSR CLEAR_MFD_WINDOW  
   $BC3E: A9 19     LDA #$19              
   $BC40: 85 15     STA $15               
   $BC42: A0 04     LDY #$04              
@@ -6944,10 +6950,10 @@ L_BC36:
 L_BC4A:
   $BC4A: A6 3D     LDX $3D               
   $BC4C: BD 7A 5A  LDA $5A7A,X           
-  $BC4F: 85 D4     STA $D4               
+  $BC4F: 85 D4     STA HUD_STR_PTR_LO    
   $BC51: BD 7D 5A  LDA $5A7D,X           
-  $BC54: 85 D5     STA $D5               
-  $BC56: 20 C4 C2  JSR L_C2C4            
+  $BC54: 85 D5     STA HUD_STR_PTR_HI    
+  $BC56: 20 C4 C2  JSR HUD_PRINT_STR     
   $BC59: E6 22     INC $22               
   $BC5B: C6 3D     DEC $3D               
   $BC5D: 10 EB     BPL L_BC4A            
@@ -6960,10 +6966,10 @@ L_BC4A:
 L_BC6C:
   $BC6C: A4 40     LDY $40               
   $BC6E: B9 FB F1  LDA $F1FB,Y           
-  $BC71: 85 D4     STA $D4               
+  $BC71: 85 D4     STA HUD_STR_PTR_LO    
   $BC73: B9 03 F2  LDA $F203,Y           
-  $BC76: 85 D5     STA $D5               
-  $BC78: 20 C4 C2  JSR L_C2C4            
+  $BC76: 85 D5     STA HUD_STR_PTR_HI    
+  $BC78: 20 C4 C2  JSR HUD_PRINT_STR     
   $BC7B: E6 22     INC $22               
   $BC7D: E6 40     INC $40               
   $BC7F: C6 3D     DEC $3D               
@@ -6978,7 +6984,7 @@ L_BC8B:
   $BC93: CD D7 B7  CMP D_B7D7            
   $BC96: F0 47     BEQ L_BCDF            
   $BC98: 8D D7 B7  STA D_B7D7            
-  $BC9B: 20 10 B8  JSR L_B810            
+  $BC9B: 20 10 B8  JSR CLEAR_MFD_WINDOW  
   $BC9E: A9 06     LDA #$06              
   $BCA0: 85 22     STA $22               
   $BCA2: A9 1A     LDA #$1A              
@@ -6992,39 +6998,39 @@ L_BCB1:
   $BCB1: A9 DE     LDA #$DE              
   $BCB3: A2 5A     LDX #$5A               ; 'Z'
 L_BCB5:
-  $BCB5: 85 D4     STA $D4               
-  $BCB7: 86 D5     STX $D5               
-  $BCB9: 20 C4 C2  JSR L_C2C4            
+  $BCB5: 85 D4     STA HUD_STR_PTR_LO    
+  $BCB7: 86 D5     STX HUD_STR_PTR_HI    
+  $BCB9: 20 C4 C2  JSR HUD_PRINT_STR     
   $BCBC: E6 22     INC $22               
   $BCBE: A9 E7     LDA #$E7              
-  $BCC0: 85 D4     STA $D4               
+  $BCC0: 85 D4     STA HUD_STR_PTR_LO    
   $BCC2: A9 5A     LDA #$5A               ; 'Z'
-  $BCC4: 85 D5     STA $D5               
-  $BCC6: 20 C4 C2  JSR L_C2C4            
+  $BCC4: 85 D5     STA HUD_STR_PTR_HI    
+  $BCC6: 20 C4 C2  JSR HUD_PRINT_STR     
 L_BCC9:
   $BCC9: A9 02     LDA #$02              
   $BCCB: 8D E6 83  STA $83E6             
   $BCCE: AE F8 83  LDX $83F8             
-  $BCD1: 20 85 C4  JSR L_C485            
+  $BCD1: 20 85 C4  JSR SET_COCKPIT_LAMP_OFF
   $BCD4: A2 0F     LDX #$0F              
   $BCD6: 8E F8 83  STX $83F8             
-  $BCD9: 20 82 C4  JSR L_C482            
+  $BCD9: 20 82 C4  JSR SET_COCKPIT_LAMP_ON
   $BCDC: 4C 04 BE  JMP L_BE04            
 L_BCDF:
-  $BCDF: AD FB 83  LDA $83FB             
+  $BCDF: AD FB 83  LDA PAUSE_FLAG        
   $BCE2: D0 0A     BNE L_BCEE            
   $BCE4: AD E6 83  LDA $83E6             
   $BCE7: C9 04     CMP #$04              
   $BCE9: F0 1C     BEQ L_BD07            
   $BCEB: 4C 7F BD  JMP L_BD7F            
 L_BCEE:
-  $BCEE: CE FB 83  DEC $83FB             
+  $BCEE: CE FB 83  DEC PAUSE_FLAG        
   $BCF1: AE F8 83  LDX $83F8             
-  $BCF4: 20 85 C4  JSR L_C485            
+  $BCF4: 20 85 C4  JSR SET_COCKPIT_LAMP_OFF
   $BCF7: A2 0E     LDX #$0E              
   $BCF9: 8E F8 83  STX $83F8             
-  $BCFC: 20 82 C4  JSR L_C482            
-  $BCFF: 20 10 B8  JSR L_B810            
+  $BCFC: 20 82 C4  JSR SET_COCKPIT_LAMP_ON
+  $BCFF: 20 10 B8  JSR CLEAR_MFD_WINDOW  
   $BD02: A9 04     LDA #$04              
   $BD04: 8D E6 83  STA $83E6             
 L_BD07:
@@ -7037,10 +7043,10 @@ L_BD0F:
   $BD11: A9 19     LDA #$19              
   $BD13: 85 15     STA $15               
   $BD15: B9 CF 05  LDA $05CF,Y           
-  $BD18: 85 D4     STA $D4               
+  $BD18: 85 D4     STA HUD_STR_PTR_LO    
   $BD1A: B9 D5 05  LDA $05D5,Y           
-  $BD1D: 85 D5     STA $D5               
-  $BD1F: 20 C4 C2  JSR L_C2C4            
+  $BD1D: 85 D5     STA HUD_STR_PTR_HI    
+  $BD1F: 20 C4 C2  JSR HUD_PRINT_STR     
   $BD22: A4 40     LDY $40               
   $BD24: AD FA 83  LDA $83FA             
   $BD27: 39 70 C2  AND D_C270,Y          
@@ -7048,12 +7054,12 @@ L_BD0F:
   $BD2C: D9 70 C2  CMP D_C270,Y          
   $BD2F: D0 22     BNE L_BD53            
   $BD31: B9 EF 05  LDA $05EF,Y           
-  $BD34: 85 D4     STA $D4               
+  $BD34: 85 D4     STA HUD_STR_PTR_LO    
   $BD36: B9 F5 05  LDA $05F5,Y           
-  $BD39: 85 D5     STA $D5               
+  $BD39: 85 D5     STA HUD_STR_PTR_HI    
   $BD3B: 4C 72 BD  JMP L_BD72            
 L_BD3E:
-  $BD3E: AD 4C 5B  LDA $5B4C             
+  $BD3E: AD 4C 5B  LDA DECOY_COUNT       
   $BD41: 85 0B     STA $0B               
   $BD43: A9 00     LDA #$00              
   $BD45: 85 0C     STA $0C               
@@ -7066,40 +7072,40 @@ L_BD53:
   $BD53: C0 00     CPY #$00              
   $BD55: F0 E7     BEQ L_BD3E            
   $BD57: B9 E4 05  LDA $05E4,Y           
-  $BD5A: 85 D4     STA $D4               
+  $BD5A: 85 D4     STA HUD_STR_PTR_LO    
   $BD5C: B9 E9 05  LDA $05E9,Y           
-  $BD5F: 85 D5     STA $D5               
+  $BD5F: 85 D5     STA HUD_STR_PTR_HI    
   $BD61: 4C 72 BD  JMP L_BD72            
 L_BD64:
   $BD64: C0 00     CPY #$00              
   $BD66: F0 D6     BEQ L_BD3E            
   $BD68: B9 DA 05  LDA $05DA,Y           
-  $BD6B: 85 D4     STA $D4               
+  $BD6B: 85 D4     STA HUD_STR_PTR_LO    
   $BD6D: B9 DF 05  LDA $05DF,Y           
-  $BD70: 85 D5     STA $D5               
+  $BD70: 85 D5     STA HUD_STR_PTR_HI    
 L_BD72:
   $BD72: A9 23     LDA #$23               ; '#'
   $BD74: 85 15     STA $15               
-  $BD76: 20 C4 C2  JSR L_C2C4            
+  $BD76: 20 C4 C2  JSR HUD_PRINT_STR     
 L_BD79:
   $BD79: C6 22     DEC $22               
   $BD7B: C6 40     DEC $40               
   $BD7D: 10 90     BPL L_BD0F            
 L_BD7F:
-  $BD7F: AD 32 7A  LDA $7A32             
+  $BD7F: AD 32 7A  LDA SOUND_MUTED_FLAG  
   $BD82: D0 0A     BNE L_BD8E            
   $BD84: AD E6 83  LDA $83E6             
   $BD87: C9 10     CMP #$10              
   $BD89: F0 1C     BEQ L_BDA7            
   $BD8B: 4C 04 BE  JMP L_BE04            
 L_BD8E:
-  $BD8E: CE 32 7A  DEC $7A32             
+  $BD8E: CE 32 7A  DEC SOUND_MUTED_FLAG  
   $BD91: AE F8 83  LDX $83F8             
-  $BD94: 20 85 C4  JSR L_C485            
+  $BD94: 20 85 C4  JSR SET_COCKPIT_LAMP_OFF
   $BD97: A2 0C     LDX #$0C              
   $BD99: 8E F8 83  STX $83F8             
-  $BD9C: 20 82 C4  JSR L_C482            
-  $BD9F: 20 10 B8  JSR L_B810            
+  $BD9C: 20 82 C4  JSR SET_COCKPIT_LAMP_ON
+  $BD9F: 20 10 B8  JSR CLEAR_MFD_WINDOW  
   $BDA2: A9 10     LDA #$10              
   $BDA4: 8D E6 83  STA $83E6             
 L_BDA7:
@@ -7107,14 +7113,14 @@ L_BDA7:
   $BDA9: 85 22     STA $22               
   $BDAB: A9 19     LDA #$19              
   $BDAD: 85 15     STA $15               
-  $BDAF: A6 88     LDX $88               
+  $BDAF: A6 88     LDX BAY_DOOR_STATE    
   $BDB1: BD 43 F2  LDA $F243,X           
-  $BDB4: 85 D4     STA $D4               
+  $BDB4: 85 D4     STA HUD_STR_PTR_LO    
   $BDB6: BD 4A F2  LDA $F24A,X           
-  $BDB9: 85 D5     STA $D5               
-  $BDBB: 20 C4 C2  JSR L_C2C4            
+  $BDB9: 85 D5     STA HUD_STR_PTR_HI    
+  $BDBB: 20 C4 C2  JSR HUD_PRINT_STR     
   $BDBE: E6 22     INC $22               
-  $BDC0: A5 88     LDA $88               
+  $BDC0: A5 88     LDA BAY_DOOR_STATE    
   $BDC2: C9 05     CMP #$05              
   $BDC4: 90 19     BCC L_BDDF            
   $BDC6: A4 A4     LDY $A4               
@@ -7125,37 +7131,37 @@ L_BDCF:
   $BDCF: BE F4 0D  LDX $0DF4,Y           
 L_BDD2:
   $BDD2: BD C1 84  LDA $84C1,X           
-  $BDD5: 85 D4     STA $D4               
+  $BDD5: 85 D4     STA HUD_STR_PTR_LO    
   $BDD7: BD D0 84  LDA $84D0,X           
-  $BDDA: 85 D5     STA $D5               
+  $BDDA: 85 D5     STA HUD_STR_PTR_HI    
   $BDDC: 4C FE BD  JMP L_BDFE            
 L_BDDF:
   $BDDF: A6 87     LDX $87               
   $BDE1: 10 0E     BPL L_BDF1            
   $BDE3: A9 7F     LDA #$7F              
-  $BDE5: 85 D4     STA $D4               
+  $BDE5: 85 D4     STA HUD_STR_PTR_LO    
   $BDE7: A9 C2     LDA #$C2              
-  $BDE9: 85 D5     STA $D5               
-  $BDEB: 20 C4 C2  JSR L_C2C4            
+  $BDE9: 85 D5     STA HUD_STR_PTR_HI    
+  $BDEB: 20 C4 C2  JSR HUD_PRINT_STR     
   $BDEE: 4C 04 BE  JMP L_BE04            
 L_BDF1:
   $BDF1: BC 9A 82  LDY $829A,X           
   $BDF4: B9 FB 05  LDA $05FB,Y           
-  $BDF7: 85 D4     STA $D4               
+  $BDF7: 85 D4     STA HUD_STR_PTR_LO    
   $BDF9: B9 FD 05  LDA $05FD,Y           
-  $BDFC: 85 D5     STA $D5               
+  $BDFC: 85 D5     STA HUD_STR_PTR_HI    
 L_BDFE:
-  $BDFE: 20 C4 C2  JSR L_C2C4            
+  $BDFE: 20 C4 C2  JSR HUD_PRINT_STR     
   $BE01: 4C 04 BE  JMP L_BE04            
 L_BE04:
-  $BE04: AD F7 83  LDA $83F7             
+  $BE04: AD F7 83  LDA VIEW_FRONT_FLAG   
   $BE07: D0 03     BNE L_BE0C            
   $BE09: 4C C3 BF  JMP L_BFC3            
 L_BE0C:
   $BE0C: A9 00     LDA #$00              
-  $BE0E: 20 D4 7F  JSR $7FD4             
+  $BE0E: 20 D4 7F  JSR SET_DRAW_COLOR    
   $BE11: 38        SEC                   
-  $BE12: AD 55 81  LDA $8155             
+  $BE12: AD 55 81  LDA AIRSPEED          
   $BE15: E9 00     SBC #$00              
   $BE17: 0A        ASL A                 
   $BE18: 18        CLC                   
@@ -7181,10 +7187,10 @@ L_BE29:
   $BE40: 8D 57 C2  STA D_C257            
   $BE43: A9 03     LDA #$03              
   $BE45: 85 3D     STA $3D               
-  $BE47: AD 35 82  LDA $8235             
+  $BE47: AD 35 82  LDA PLAYER_Z_HI       
   $BE4A: 85 4E     STA $4E               
   $BE4C: 38        SEC                   
-  $BE4D: AD 09 82  LDA $8209             
+  $BE4D: AD 09 82  LDA PLAYER_Z_LO       
   $BE50: E9 06     SBC #$06              
   $BE52: B0 02     BCS L_BE56            
   $BE54: C6 4E     DEC $4E               
@@ -7216,14 +7222,14 @@ L_BE7C:
   $BE7E: 85 D3     STA $D3               
   $BE80: A4 03     LDY $03               
   $BE82: BE 04 53  LDX $5304,Y           
-  $BE85: 20 1A C2  JSR L_C21A            
+  $BE85: 20 1A C2  JSR DRAW_HUD_GLYPH    
   $BE88: A4 03     LDY $03               
   $BE8A: BE B8 52  LDX $52B8,Y           
   $BE8D: E6 D3     INC $D3               
-  $BE8F: 20 1A C2  JSR L_C21A            
+  $BE8F: 20 1A C2  JSR DRAW_HUD_GLYPH    
   $BE92: A2 1B     LDX #$1B              
   $BE94: E6 D3     INC $D3               
-  $BE96: 20 1A C2  JSR L_C21A            
+  $BE96: 20 1A C2  JSR DRAW_HUD_GLYPH    
   $BE99: 38        SEC                   
   $BE9A: A5 D2     LDA $D2               
   $BE9C: E9 10     SBC #$10              
@@ -7246,7 +7252,7 @@ L_BEAE:
   $BEB7: 85 03     STA $03               
   $BEB9: D0 1B     BNE L_BED6            
 L_BEBB:
-  $BEBB: AD 09 82  LDA $8209             
+  $BEBB: AD 09 82  LDA PLAYER_Z_LO       
   $BEBE: 38        SEC                   
   $BEBF: E9 06     SBC #$06              
   $BEC1: AA        TAX                   
@@ -7262,13 +7268,13 @@ L_BED6:
   $BED6: A9 00     LDA #$00              
   $BED8: 85 D3     STA $D3               
   $BEDA: A6 03     LDX $03               
-  $BEDC: 20 1A C2  JSR L_C21A            
+  $BEDC: 20 1A C2  JSR DRAW_HUD_GLYPH    
   $BEDF: A2 00     LDX #$00              
   $BEE1: E6 D3     INC $D3               
-  $BEE3: 20 1A C2  JSR L_C21A            
+  $BEE3: 20 1A C2  JSR DRAW_HUD_GLYPH    
   $BEE6: A2 00     LDX #$00              
   $BEE8: E6 D3     INC $D3               
-  $BEEA: 20 1A C2  JSR L_C21A            
+  $BEEA: 20 1A C2  JSR DRAW_HUD_GLYPH    
   $BEED: 38        SEC                   
   $BEEE: A5 D2     LDA $D2               
   $BEF0: E9 0D     SBC #$0D              
@@ -7295,13 +7301,13 @@ L_BF02:
   $BF1D: 8D 57 C2  STA D_C257            
   $BF20: A9 03     LDA #$03              
   $BF22: 85 3D     STA $3D               
-  $BF24: AD 55 81  LDA $8155             
+  $BF24: AD 55 81  LDA AIRSPEED          
   $BF27: 4A        LSR A                 
   $BF28: 4A        LSR A                 
   $BF29: 4A        LSR A                 
   $BF2A: 85 03     STA $03               
   $BF2C: C6 03     DEC $03               
-  $BF2E: AD 55 81  LDA $8155             
+  $BF2E: AD 55 81  LDA AIRSPEED          
   $BF31: 29 07     AND #$07              
   $BF33: 0A        ASL A                 
   $BF34: 85 02     STA $02               
@@ -7315,17 +7321,17 @@ L_BF3D:
   $BF41: A9 00     LDA #$00              
   $BF43: 85 D3     STA $D3               
   $BF45: BE 04 53  LDX $5304,Y           
-  $BF48: 20 1A C2  JSR L_C21A            
+  $BF48: 20 1A C2  JSR DRAW_HUD_GLYPH    
   $BF4B: A4 03     LDY $03               
   $BF4D: BE B8 52  LDX $52B8,Y           
   $BF50: E6 D3     INC $D3               
-  $BF52: 20 1A C2  JSR L_C21A            
+  $BF52: 20 1A C2  JSR DRAW_HUD_GLYPH    
   $BF55: A2 00     LDX #$00              
   $BF57: E6 D3     INC $D3               
-  $BF59: 20 1A C2  JSR L_C21A            
+  $BF59: 20 1A C2  JSR DRAW_HUD_GLYPH    
   $BF5C: A2 00     LDX #$00              
   $BF5E: E6 D3     INC $D3               
-  $BF60: 20 1A C2  JSR L_C21A            
+  $BF60: 20 1A C2  JSR DRAW_HUD_GLYPH    
 L_BF63:
   $BF63: 38        SEC                   
   $BF64: A5 D2     LDA $D2               
@@ -7423,7 +7429,7 @@ L_BFF7:
   $C009: CA        DEX                   
   $C00A: D0 EB     BNE L_BFF7            
 L_C00C:
-  $C00C: A5 64     LDA $64               
+  $C00C: A5 64     LDA FUEL_HI           
   $C00E: 4A        LSR A                 
   $C00F: 4A        LSR A                 
   $C010: CD D0 B7  CMP D_B7D0            
@@ -7584,7 +7590,7 @@ L_C11C:
   $C12E: CA        DEX                   
   $C12F: D0 EB     BNE L_C11C            
 L_C131:
-  $C131: AD F7 83  LDA $83F7             
+  $C131: AD F7 83  LDA VIEW_FRONT_FLAG   
   $C134: F0 03     BEQ L_C139            
   $C136: 20 C0 7A  JSR $7AC0             
 L_C139:
@@ -7618,7 +7624,7 @@ L_C15A:
   $C16F: A0 06     LDY #$06              
 L_C171:
   $C171: B1 CC     LDA ($CC),Y           
-  $C173: 99 08 0C  STA $0C08,Y           
+  $C173: 99 08 0C  STA S_LOAD_TABLE,Y    
   $C176: 88        DEY                   
   $C177: D0 F8     BNE L_C171            
   $C179: BC E0 53  LDY $53E0,X           
@@ -7701,7 +7707,7 @@ L_C20C:
   $C216: CA        DEX                   
   $C217: 10 F3     BPL L_C20C            
   $C219: 60        RTS                   
-L_C21A:
+DRAW_HUD_GLYPH:
   $C21A: BD 50 52  LDA $5250,X           
   $C21D: 85 CC     STA $CC               
   $C21F: BD 8C 52  LDA $528C,X           
@@ -7759,26 +7765,26 @@ D_C270:
   $C280:  .text "NONE ACQUIRED"
 L_C28D:
   $C28D: A9 76     LDA #$76               ; 'v'
-  $C28F: 85 D4     STA $D4               
+  $C28F: 85 D4     STA HUD_STR_PTR_LO    
   $C291: A9 C2     LDA #$C2              
-  $C293: 85 D5     STA $D5               
-  $C295: 20 C4 C2  JSR L_C2C4            
+  $C293: 85 D5     STA HUD_STR_PTR_HI    
+  $C295: 20 C4 C2  JSR HUD_PRINT_STR     
   $C298: E6 22     INC $22               
   $C29A: A9 EF     LDA #$EF              
-  $C29C: 85 D4     STA $D4               
+  $C29C: 85 D4     STA HUD_STR_PTR_LO    
   $C29E: A9 59     LDA #$59               ; 'Y'
-  $C2A0: 85 D5     STA $D5               
-  $C2A2: 20 C4 C2  JSR L_C2C4            
+  $C2A0: 85 D5     STA HUD_STR_PTR_HI    
+  $C2A2: 20 C4 C2  JSR HUD_PRINT_STR     
   $C2A5: 60        RTS                   
 L_C2A6:
   $C2A6: A9 E1     LDA #$E1              
-  $C2A8: 85 D4     STA $D4               
+  $C2A8: 85 D4     STA HUD_STR_PTR_LO    
   $C2AA: A9 59     LDA #$59               ; 'Y'
-  $C2AC: 85 D5     STA $D5               
-  $C2AE: 4C C4 C2  JMP L_C2C4            
+  $C2AC: 85 D5     STA HUD_STR_PTR_HI    
+  $C2AE: 4C C4 C2  JMP HUD_PRINT_STR     
 L_C2B1:
   $C2B1: F0 09     BEQ L_C2BC            
-  $C2B3: A5 DA     LDA $DA               
+  $C2B3: A5 DA     LDA FRAME_COUNTER     
   $C2B5: 29 01     AND #$01              
   $C2B7: F0 03     BEQ L_C2BC            
   $C2B9: A9 01     LDA #$01              
@@ -7786,8 +7792,8 @@ L_C2B1:
 L_C2BC:
   $C2BC: A9 00     LDA #$00              
   $C2BE: 8D AA C4  STA D_C4AA            
-  $C2C1: 4C 8A C4  JMP L_C48A            
-L_C2C4:
+  $C2C1: 4C 8A C4  JMP DRAW_COCKPIT_LAMP 
+HUD_PRINT_STR:
   $C2C4: A4 22     LDY $22               
   $C2C6: A6 15     LDX $15               
   $C2C8: 18        CLC                   
@@ -7798,7 +7804,7 @@ L_C2C4:
   $C2D4: 7D 3A 90  ADC D_903A,X          
   $C2D7: 85 70     STA $70               
   $C2D9: D0 17     BNE L_C2F2            
-L_C2DB:
+VIEWPORT_PRINT_STR:
   $C2DB: A4 22     LDY $22               
   $C2DD: A6 15     LDX $15               
   $C2DF: 18        CLC                   
@@ -7813,7 +7819,7 @@ L_C2F2:
   $C2F2: A9 30     LDA #$30               ; '0'
   $C2F4: 85 01     STA CPU_PORT          
   $C2F6: A0 00     LDY #$00              
-  $C2F8: B1 D4     LDA ($D4),Y           
+  $C2F8: B1 D4     LDA (HUD_STR_PTR_LO),Y
   $C2FA: 8D 31 C3  STA D_C331            
   $C2FD: D0 05     BNE L_C304            
   $C2FF: A9 35     LDA #$35               ; '5'
@@ -7823,7 +7829,7 @@ L_C304:
   $C304: C8        INY                   
 L_C305:
   $C305: 8C 2F C3  STY D_C32F            
-  $C308: B1 D4     LDA ($D4),Y           
+  $C308: B1 D4     LDA (HUD_STR_PTR_LO),Y
   $C30A: AA        TAX                   
   $C30B: E0 2C     CPX #$2C               ; ','
   $C30D: D0 03     BNE L_C312            
@@ -7893,9 +7899,9 @@ L_C37B:
   $C37B: A9 00     LDA #$00              
   $C37D: 8D F6 C3  STA D_C3F6            
   $C380: A9 F0     LDA #$F0              
-  $C382: 85 D4     STA $D4               
+  $C382: 85 D4     STA HUD_STR_PTR_LO    
   $C384: A9 04     LDA #$04              
-  $C386: 85 D5     STA $D5               
+  $C386: 85 D5     STA HUD_STR_PTR_HI    
   $C388: A2 04     LDX #$04              
   $C38A: A9 30     LDA #$30               ; '0'
 L_C38C:
@@ -7937,13 +7943,13 @@ L_C3BB:
   $C3CD: F0 07     BEQ L_C3D6            
 L_C3CF:
   $C3CF: C6 49     DEC $49               
-  $C3D1: E6 D4     INC $D4               
+  $C3D1: E6 D4     INC HUD_STR_PTR_LO    
   $C3D3: 88        DEY                   
   $C3D4: D0 F9     BNE L_C3CF            
 L_C3D6:
   $C3D6: A5 42     LDA $42               
   $C3D8: D0 08     BNE L_C3E2            
-  $C3DA: E6 D4     INC $D4               
+  $C3DA: E6 D4     INC HUD_STR_PTR_LO    
   $C3DC: C6 49     DEC $49               
   $C3DE: A8        TAY                   
   $C3DF: 4C 03 C4  JMP L_C403            
@@ -7951,11 +7957,11 @@ L_C3E2:
   $C3E2: 30 11     BMI L_C3F5            
   $C3E4: A0 02     LDY #$02              
 L_C3E6:
-  $C3E6: B1 D4     LDA ($D4),Y           
+  $C3E6: B1 D4     LDA (HUD_STR_PTR_LO),Y
   $C3E8: C9 30     CMP #$30               ; '0'
   $C3EA: D0 09     BNE L_C3F5            
   $C3EC: A9 20     LDA #$20               ; ' '
-  $C3EE: 91 D4     STA ($D4),Y           
+  $C3EE: 91 D4     STA (HUD_STR_PTR_LO),Y
   $C3F0: C8        INY                   
   $C3F1: C4 49     CPY $49               
   $C3F3: D0 F1     BNE L_C3E6            
@@ -7967,36 +7973,36 @@ L_C3F5:
 L_C3FC:
   $C3FC: A9 2D     LDA #$2D               ; '-'
   $C3FE: A0 01     LDY #$01              
-  $C400: 91 D4     STA ($D4),Y           
+  $C400: 91 D4     STA (HUD_STR_PTR_LO),Y
   $C402: 88        DEY                   
 L_C403:
   $C403: A5 49     LDA $49               
-  $C405: 91 D4     STA ($D4),Y           
+  $C405: 91 D4     STA (HUD_STR_PTR_LO),Y
   $C407: A9 00     LDA #$00              
   $C409: F0 03     BEQ L_C40E            
-  $C40B: 4C DB C2  JMP L_C2DB            
+  $C40B: 4C DB C2  JMP VIEWPORT_PRINT_STR
 L_C40E:
-  $C40E: 4C C4 C2  JMP L_C2C4            
+  $C40E: 4C C4 C2  JMP HUD_PRINT_STR     
 D_C411:
   $C411:  .byte $10, $E8, $64, $0A, $01                ; |..d..|
 D_C416:
   $C416:  .byte $27, $03, $00, $00, $00, $04, $52, $4E ; |'.....RN|
   $C41E:  .byte $47, $3A                               ; |G:|
 L_C420:
-  $C420: AD F7 83  LDA $83F7             
+  $C420: AD F7 83  LDA VIEW_FRONT_FLAG   
   $C423: D0 01     BNE L_C426            
   $C425: 60        RTS                   
 L_C426:
   $C426: 20 4C C3  JSR L_C34C            
   $C429: A9 1B     LDA #$1B              
-  $C42B: 85 D4     STA $D4               
+  $C42B: 85 D4     STA HUD_STR_PTR_LO    
   $C42D: A9 C4     LDA #$C4              
-  $C42F: 85 D5     STA $D5               
+  $C42F: 85 D5     STA HUD_STR_PTR_HI    
   $C431: A9 0B     LDA #$0B              
   $C433: 85 22     STA $22               
   $C435: A9 01     LDA #$01              
   $C437: 85 15     STA $15               
-  $C439: 20 DB C2  JSR L_C2DB            
+  $C439: 20 DB C2  JSR VIEWPORT_PRINT_STR
   $C43C: A5 50     LDA $50               
   $C43E: 06 4E     ASL $4E               
   $C440: 2A        ROL A                 
@@ -8023,22 +8029,22 @@ L_C464:
   $C469: A9 04     LDA #$04              
   $C46B: 8D 00 0C  STA $0C00             
   $C46E: A9 00     LDA #$00              
-  $C470: 85 D4     STA $D4               
+  $C470: 85 D4     STA HUD_STR_PTR_LO    
   $C472: A9 0C     LDA #$0C              
-  $C474: 85 D5     STA $D5               
+  $C474: 85 D5     STA HUD_STR_PTR_HI    
   $C476: A9 0B     LDA #$0B              
   $C478: 85 22     STA $22               
   $C47A: A9 05     LDA #$05              
   $C47C: 85 15     STA $15               
-  $C47E: 20 DB C2  JSR L_C2DB            
+  $C47E: 20 DB C2  JSR VIEWPORT_PRINT_STR
   $C481: 60        RTS                   
-L_C482:
+SET_COCKPIT_LAMP_ON:
   $C482: A9 01     LDA #$01              
   $C484: 2C        .byte $2C              ; BIT-skip next instruction
-L_C485:
+SET_COCKPIT_LAMP_OFF:
   $C485: A9 00     LDA #$00              
   $C487: 8D AA C4  STA D_C4AA            
-L_C48A:
+DRAW_COCKPIT_LAMP:
   $C48A: BD CF 02  LDA $02CF,X           
   $C48D: 85 69     STA $69               
   $C48F: 18        CLC                   
@@ -8107,7 +8113,7 @@ L_C4EE:
   $C4F3: 86 A9     STX $A9               
   $C4F5: A2 01     LDX #$01              
   $C4F7: 86 AA     STX $AA               
-  $C4F9: 20 DE 38  JSR $38DE             
+  $C4F9: 20 DE 38  JSR MATH_MUL16X8_SIGNED
   $C4FC: A5 A6     LDA $A6               
   $C4FE: 85 0B     STA $0B               
   $C500: A5 A7     LDA $A7               
@@ -8167,7 +8173,7 @@ D_C5D1:
 D_C5D2:
   $C5D2:  .byte $FF                                    ; |.|
 L_C5D3:
-  $C5D3: AD 55 81  LDA $8155             
+  $C5D3: AD 55 81  LDA AIRSPEED          
   $C5D6: 8D CA C5  STA D_C5CA            
   $C5D9: A9 80     LDA #$80              
   $C5DB: 85 5B     STA $5B               
@@ -8262,13 +8268,13 @@ L_C689:
   $C68B: 8D C8 C5  STA D_C5C8            
   $C68E: 8D D2 C5  STA D_C5D2            
 L_C691:
-  $C691: AD 45 81  LDA $8145             
+  $C691: AD 45 81  LDA ENGINE_STATE      
   $C694: 4A        LSR A                 
   $C695: 4A        LSR A                 
   $C696: 18        CLC                   
   $C697: 69 74     ADC #$74               ; 't'
   $C699: 8D 18 D4  STA SID_MODVOL        
-  $C69C: AD 55 81  LDA $8155             
+  $C69C: AD 55 81  LDA AIRSPEED          
   $C69F: CD CA C5  CMP D_C5CA            
   $C6A2: F0 0F     BEQ L_C6B3            
   $C6A4: 8D CA C5  STA D_C5CA            
@@ -8356,7 +8362,7 @@ L_C738:
   $C73B: 8C 05 C6  STY D_C605            
   $C73E: 20 30 7C  JSR $7C30             
   $C741: 4C 26 C7  JMP L_C726            
-L_C744:
+SID_SILENCE_ALL:
   $C744: A9 FF     LDA #$FF              
   $C746: 8D D2 C5  STA D_C5D2            
   $C749: A9 00     LDA #$00              
@@ -8382,7 +8388,7 @@ L_C766:
   $C76E: 60        RTS                   
 L_C76F:
   $C76F: AD 7C F1  LDA $F17C             
-  $C772: 99 6E 82  STA $826E,Y           
+  $C772: 99 6E 82  STA ENEMY_ACTIVE_FLAGS,Y
   $C775: A9 00     LDA #$00              
   $C777: 99 9A 82  STA $829A,Y           
   $C77A: BD AE 81  LDA $81AE,X           
@@ -8404,7 +8410,6 @@ L_C76F:
   $C7A5: AD 7B F1  LDA $F17B             
   $C7A8: 99 E8 82  STA $82E8,Y           
   $C7AB: AD 8B F0  LDA $F08B             
-TT_INLINE_LOAD:
   $C7AE: 99 8A F0  STA $F08A,Y           
   $C7B1: 60        RTS                   
 L_C7B2:
@@ -8415,7 +8420,7 @@ L_C7B2:
   $C7BA: AE 6B F0  LDX $F06B             
 L_C7BD:
   $C7BD: BC 6C F0  LDY $F06C,X           
-  $C7C0: B9 6E 82  LDA $826E,Y           
+  $C7C0: B9 6E 82  LDA ENEMY_ACTIVE_FLAGS,Y
   $C7C3: 10 1B     BPL L_C7E0            
   $C7C5: BC D0 0E  LDY $0ED0,X           
   $C7C8: E0 03     CPX #$03              
@@ -8435,7 +8440,7 @@ L_C7E0:
   $C7E0: CA        DEX                   
   $C7E1: 10 DA     BPL L_C7BD            
   $C7E3: 60        RTS                   
-L_C7E4:
+SIM_BLINK_INDICATORS:
   $C7E4: A0 48     LDY #$48               ; 'H'
 L_C7E6:
   $C7E6: B9 1B C8  LDA D_C81B,Y          
@@ -8524,34 +8529,34 @@ L_C895:
   $C8A4: A5 A0     LDA $A0               
   $C8A6: 85 52     STA $52               
   $C8A8: AA        TAX                   
-  $C8A9: BC 88 76  LDY $7688,X           
+  $C8A9: BC 88 76  LDY ABS_SIN_TABLE,X   
   $C8AC: 84 2F     STY $2F               
   $C8AE: 18        CLC                   
   $C8AF: 8A        TXA                   
   $C8B0: 69 40     ADC #$40               ; '@'
   $C8B2: 85 35     STA $35               
   $C8B4: AA        TAX                   
-  $C8B5: BC 88 76  LDY $7688,X           
+  $C8B5: BC 88 76  LDY ABS_SIN_TABLE,X   
   $C8B8: 84 34     STY $34               
   $C8BA: A5 67     LDA $67               
   $C8BC: 30 39     BMI L_C8F7            
   $C8BE: A0 02     LDY #$02              
 L_C8C0:
-  $C8C0: B9 6E 82  LDA $826E,Y           
+  $C8C0: B9 6E 82  LDA ENEMY_ACTIVE_FLAGS,Y
   $C8C3: 10 2F     BPL L_C8F4            
   $C8C5: 38        SEC                   
   $C8C6: B9 56 81  LDA $8156,Y           
-  $C8C9: ED 59 81  SBC $8159             
+  $C8C9: ED 59 81  SBC PLAYER_X_LO       
   $C8CC: 99 40 DF  STA $DF40,Y           
   $C8CF: B9 82 81  LDA $8182,Y           
-  $C8D2: ED 85 81  SBC $8185             
+  $C8D2: ED 85 81  SBC PLAYER_X_HI       
   $C8D5: 99 58 DF  STA $DF58,Y           
   $C8D8: 38        SEC                   
   $C8D9: B9 AE 81  LDA $81AE,Y           
-  $C8DC: ED B1 81  SBC $81B1             
+  $C8DC: ED B1 81  SBC PLAYER_Y_LO       
   $C8DF: 99 70 DF  STA $DF70,Y           
   $C8E2: B9 DA 81  LDA $81DA,Y           
-  $C8E5: ED DD 81  SBC $81DD             
+  $C8E5: ED DD 81  SBC PLAYER_Y_HI       
   $C8E8: 99 88 DF  STA $DF88,Y           
   $C8EB: AD E8 DF  LDA $DFE8             
   $C8EE: 19 96 E9  ORA $E996,Y           
@@ -8582,17 +8587,17 @@ L_C907:
   $C918: 90 2F     BCC L_C949            
   $C91A: 38        SEC                   
   $C91B: B9 94 01  LDA $0194,Y           
-  $C91E: ED 59 81  SBC $8159             
+  $C91E: ED 59 81  SBC PLAYER_X_LO       
   $C921: 9D 40 DF  STA $DF40,X           
   $C924: B9 98 01  LDA $0198,Y           
-  $C927: ED 85 81  SBC $8185             
+  $C927: ED 85 81  SBC PLAYER_X_HI       
   $C92A: 9D 58 DF  STA $DF58,X           
   $C92D: 38        SEC                   
   $C92E: B9 9C 01  LDA $019C,Y           
-  $C931: ED B1 81  SBC $81B1             
+  $C931: ED B1 81  SBC PLAYER_Y_LO       
   $C934: 9D 70 DF  STA $DF70,X           
   $C937: B9 A0 01  LDA $01A0,Y           
-  $C93A: ED DD 81  SBC $81DD             
+  $C93A: ED DD 81  SBC PLAYER_Y_HI       
   $C93D: 9D 88 DF  STA $DF88,X           
   $C940: AD E8 DF  LDA $DFE8             
   $C943: 1D 96 E9  ORA $E996,X           
@@ -8613,7 +8618,7 @@ L_C959:
   $C959: A6 3D     LDX $3D               
   $C95B: BD 6F F0  LDA $F06F,X           
   $C95E: AA        TAX                   
-  $C95F: BD 6E 82  LDA $826E,X           
+  $C95F: BD 6E 82  LDA ENEMY_ACTIVE_FLAGS,X
   $C962: 85 4E     STA $4E               
   $C964: 10 74     BPL L_C9DA            
   $C966: 29 03     AND #$03              
@@ -8631,10 +8636,10 @@ L_C97C:
   $C97C: 99 33 E9  STA $E933,Y           
   $C97F: 38        SEC                   
   $C980: BD 56 81  LDA $8156,X           
-  $C983: ED 59 81  SBC $8159             
+  $C983: ED 59 81  SBC PLAYER_X_LO       
   $C986: 99 48 DF  STA $DF48,Y           
   $C989: BD 82 81  LDA $8182,X           
-  $C98C: ED 85 81  SBC $8185             
+  $C98C: ED 85 81  SBC PLAYER_X_HI       
   $C98F: 30 06     BMI L_C997            
   $C991: C9 18     CMP #$18              
   $C993: B0 45     BCS L_C9DA            
@@ -8646,10 +8651,10 @@ L_C99B:
   $C99B: 99 60 DF  STA $DF60,Y           
   $C99E: 38        SEC                   
   $C99F: BD AE 81  LDA $81AE,X           
-  $C9A2: ED B1 81  SBC $81B1             
+  $C9A2: ED B1 81  SBC PLAYER_Y_LO       
   $C9A5: 99 78 DF  STA $DF78,Y           
   $C9A8: BD DA 81  LDA $81DA,X           
-  $C9AB: ED DD 81  SBC $81DD             
+  $C9AB: ED DD 81  SBC PLAYER_Y_HI       
   $C9AE: 30 06     BMI L_C9B6            
   $C9B0: C9 18     CMP #$18              
   $C9B2: B0 26     BCS L_C9DA            
@@ -8690,7 +8695,7 @@ L_C9F0:
   $C9F5: B0 03     BCS L_C9FA            
   $C9F7: 4C A8 CB  JMP L_CBA8            
 L_C9FA:
-  $C9FA: A5 83     LDA $83               
+  $C9FA: A5 83     LDA MFD_MODE          
   $C9FC: 30 3B     BMI L_CA39            
   $C9FE: F0 1C     BEQ L_CA1C            
   $CA00: BD 40 DF  LDA $DF40,X           
@@ -8730,7 +8735,7 @@ L_CA39:
   $CA49: 09 F8     ORA #$F8              
   $CA4B: D0 E1     BNE L_CA2E            
 L_CA4D:
-  $CA4D: A5 83     LDA $83               
+  $CA4D: A5 83     LDA MFD_MODE          
   $CA4F: 30 3B     BMI L_CA8C            
   $CA51: F0 1C     BEQ L_CA6F            
   $CA53: BD 70 DF  LDA $DF70,X           
@@ -8839,7 +8844,7 @@ L_CB0B:
   $CB0B: 85 A5     STA $A5               
   $CB0D: A4 2F     LDY $2F               
   $CB0F: A2 00     LDX #$00              
-  $CB11: 20 CA 39  JSR $39CA             
+  $CB11: 20 CA 39  JSR MATH_MUL8X8_CORE  
   $CB14: 4A        LSR A                 
   $CB15: 4A        LSR A                 
   $CB16: 4A        LSR A                 
@@ -8851,7 +8856,7 @@ L_CB0B:
   $CB21: A5 03     LDA $03               
   $CB23: 85 A5     STA $A5               
   $CB25: A4 34     LDY $34               
-  $CB27: 20 CA 39  JSR $39CA             
+  $CB27: 20 CA 39  JSR MATH_MUL8X8_CORE  
   $CB2A: 4A        LSR A                 
   $CB2B: 4A        LSR A                 
   $CB2C: 4A        LSR A                 
@@ -8879,7 +8884,7 @@ L_CB46:
   $CB53: 85 A5     STA $A5               
   $CB55: A4 2F     LDY $2F               
   $CB57: A2 00     LDX #$00              
-  $CB59: 20 CA 39  JSR $39CA             
+  $CB59: 20 CA 39  JSR MATH_MUL8X8_CORE  
   $CB5C: 4A        LSR A                 
   $CB5D: 4A        LSR A                 
   $CB5E: 4A        LSR A                 
@@ -8890,7 +8895,7 @@ L_CB46:
   $CB67: A5 05     LDA $05               
   $CB69: 85 A5     STA $A5               
   $CB6B: A4 34     LDY $34               
-  $CB6D: 20 CA 39  JSR $39CA             
+  $CB6D: 20 CA 39  JSR MATH_MUL8X8_CORE  
   $CB70: 4A        LSR A                 
   $CB71: 4A        LSR A                 
   $CB72: 4A        LSR A                 
@@ -8969,7 +8974,7 @@ L_CBF6:
   $CBF9: 10 5D     BPL L_CC58            
   $CBFB: 29 40     AND #$40               ; '@'
   $CBFD: F0 05     BEQ L_CC04            
-  $CBFF: A5 DA     LDA $DA               
+  $CBFF: A5 DA     LDA FRAME_COUNTER     
   $CC01: 4A        LSR A                 
   $CC02: B0 54     BCS L_CC58            
 L_CC04:
@@ -9023,10 +9028,10 @@ L_CC6C:
   $CC6C: 86 50     STX $50               
   $CC6E: 38        SEC                   
   $CC6F: BD 5E 82  LDA $825E,X           
-  $CC72: ED 61 82  SBC $8261             
+  $CC72: ED 61 82  SBC PLAYER_HDG_LO     
   $CC75: 85 4E     STA $4E               
   $CC77: BD 62 82  LDA $8262,X           
-  $CC7A: ED 65 82  SBC $8265             
+  $CC7A: ED 65 82  SBC PLAYER_HDG_HI     
   $CC7D: 4A        LSR A                 
   $CC7E: 66 4E     ROR $4E               
   $CC80: 4A        LSR A                 
@@ -9061,9 +9066,9 @@ L_CC6C:
   $CCB2: A6 50     LDX $50               
   $CCB4: BC 1A 8D  LDY D_8D1A,X          
   $CCB7: BD 06 82  LDA $8206,X           
-  $CCBA: CD 09 82  CMP $8209             
+  $CCBA: CD 09 82  CMP PLAYER_Z_LO       
   $CCBD: BD 32 82  LDA $8232,X           
-  $CCC0: ED 35 82  SBC $8235             
+  $CCC0: ED 35 82  SBC PLAYER_Z_HI       
   $CCC3: 90 03     BCC L_CCC8            
   $CCC5: A9 03     LDA #$03              
   $CCC7: 2C        .byte $2C              ; BIT-skip next instruction
@@ -9097,11 +9102,11 @@ D_CD05:
   $CD05:  .byte $CF, $CC, $C0, $CF, $CF                ; |.....|
 D_CD0A:
   $CD0A:  .byte $C0, $C0, $C0, $00, $C0                ; |.....|
-L_CD0F:
+UPDATE_MFD_DISPLAY:
   $CD0F: A9 30     LDA #$30               ; '0'
   $CD11: 85 01     STA CPU_PORT          
   $CD13: A0 04     LDY #$04              
-  $CD15: A5 83     LDA $83               
+  $CD15: A5 83     LDA MFD_MODE          
   $CD17: 30 32     BMI L_CD4B            
   $CD19: F0 18     BEQ L_CD33            
 L_CD1B:
@@ -9141,17 +9146,17 @@ L_CD64:
   $CD64: A2 02     LDX #$02              
   $CD66: 38        SEC                   
   $CD67: BD 81 7B  LDA $7B81,X           
-  $CD6A: ED 61 82  SBC $8261             
+  $CD6A: ED 61 82  SBC PLAYER_HDG_LO     
   $CD6D: 85 4E     STA $4E               
   $CD6F: 38        SEC                   
-  $CD70: AD 69 82  LDA $8269             
+  $CD70: AD 69 82  LDA PLAYER_PITCH      
   $CD73: FD 84 7B  SBC $7B84,X           
   $CD76: 0A        ASL A                 
   $CD77: 0A        ASL A                 
   $CD78: 85 50     STA $50               
   $CD7A: 38        SEC                   
   $CD7B: A9 00     LDA #$00              
-  $CD7D: ED 6D 82  SBC $826D             
+  $CD7D: ED 6D 82  SBC PLAYER_ROLL       
   $CD80: 85 A8     STA $A8               
   $CD82: 8D 9A CD  STA D_CD9A            
   $CD85: A5 4E     LDA $4E               
@@ -9162,7 +9167,7 @@ L_CD64:
 L_CD8E:
   $CD8E: A9 FF     LDA #$FF              
   $CD90: 85 AA     STA $AA               
-  $CD92: 20 C2 38  JSR $38C2             
+  $CD92: 20 C2 38  JSR MATH_COS_MUL16    
   $CD95: A5 A6     LDA $A6               
   $CD97: 85 AC     STA $AC               
   $CD99: A9 00     LDA #$00              
@@ -9175,7 +9180,7 @@ L_CD8E:
 L_CDA6:
   $CDA6: A9 FF     LDA #$FF              
   $CDA8: 85 AA     STA $AA               
-  $CDAA: 20 CB 38  JSR $38CB             
+  $CDAA: 20 CB 38  JSR MATH_SIN_MUL16    
   $CDAD: 38        SEC                   
   $CDAE: A5 AC     LDA $AC               
   $CDB0: E5 A6     SBC $A6               
@@ -9191,7 +9196,7 @@ L_CDA6:
 L_CDC3:
   $CDC3: A9 FF     LDA #$FF              
   $CDC5: 85 AA     STA $AA               
-  $CDC7: 20 CB 38  JSR $38CB             
+  $CDC7: 20 CB 38  JSR MATH_SIN_MUL16    
   $CDCA: A5 A6     LDA $A6               
   $CDCC: 85 AC     STA $AC               
   $CDCE: A5 50     LDA $50               
@@ -9202,7 +9207,7 @@ L_CDC3:
 L_CDD7:
   $CDD7: A9 FF     LDA #$FF              
   $CDD9: 85 AA     STA $AA               
-  $CDDB: 20 C2 38  JSR $38C2             
+  $CDDB: 20 C2 38  JSR MATH_COS_MUL16    
   $CDDE: 18        CLC                   
   $CDDF: A5 AC     LDA $AC               
   $CDE1: 65 A6     ADC $A6               
@@ -9285,7 +9290,7 @@ L_CE55:
 L_CE6B:
   $CE6B: BC 62 EB  LDY $EB62,X           
   $CE6E: 30 0A     BMI L_CE7A            
-  $CE70: B9 6E 82  LDA $826E,Y           
+  $CE70: B9 6E 82  LDA ENEMY_ACTIVE_FLAGS,Y
   $CE73: 10 05     BPL L_CE7A            
   $CE75: 20 E1 CE  JSR L_CEE1            
   $CE78: B0 2B     BCS L_CEA5            

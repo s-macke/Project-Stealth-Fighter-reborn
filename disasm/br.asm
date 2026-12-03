@@ -1,10 +1,11 @@
 ; Module: br (Mission briefing engine & text database)
 ; File:   data/extract/br (17109 bytes, PRG header=$2000)
 ; Base:   $5C00-$9ED3 (17107 bytes)
+; Symbols: disasm/symbols/side1.json
 ; Mode:   flow-based recursive descent (group: br, st, in)
 ; Stats:  1249 instructions, 2767 B code (16.2%), 14340 B data/unreached
 
-L_5C00:
+BR_BRIEFING_MAIN:
   $5C00: AD 39 8E  LDA D_8E39            
   $5C03: D0 18     BNE L_5C1D            
   $5C05: AE 3B 8E  LDX D_8E3B            
@@ -401,7 +402,7 @@ L_5FA9:
   $5FAD: A9 5F     LDA #$5F               ; '_'
   $5FAF: 85 F1     STA $F1               
   $5FB1: A9 01     LDA #$01              
-  $5FB3: 4C F2 95  JMP L_95F2            
+  $5FB3: 4C F2 95  JMP BR_DRAW_WEAPON_ICON
   $5FB6:  .byte $2E, $01, $00, $01, $00, $01, $00, $01 ; |........|
   $5FBE:  .byte $00, $01, $01, $02, $00, $02, $00, $02 ; |........|
   $5FC6:  .byte $00, $02, $00, $02, $00, $02, $00, $02 ; |........|
@@ -1146,28 +1147,28 @@ L_871E:
   $8722: A9 5F     LDA #$5F               ; '_'
   $8724: 85 F1     STA $F1               
   $8726: A9 02     LDA #$02              
-  $8728: 4C F2 95  JMP L_95F2            
+  $8728: 4C F2 95  JMP BR_DRAW_WEAPON_ICON
 L_872B:
   $872B: A9 9D     LDA #$9D              
   $872D: 85 F0     STA $F0               
   $872F: A9 60     LDA #$60               ; '`'
   $8731: 85 F1     STA $F1               
   $8733: A9 07     LDA #$07              
-  $8735: 4C F2 95  JMP L_95F2            
+  $8735: 4C F2 95  JMP BR_DRAW_WEAPON_ICON
 L_8738:
   $8738: A9 11     LDA #$11              
   $873A: 85 F0     STA $F0               
   $873C: A9 86     LDA #$86              
   $873E: 85 F1     STA $F1               
   $8740: A9 04     LDA #$04              
-  $8742: 4C F2 95  JMP L_95F2            
+  $8742: 4C F2 95  JMP BR_DRAW_WEAPON_ICON
 L_8745:
   $8745: A9 99     LDA #$99              
   $8747: 85 F0     STA $F0               
   $8749: A9 83     LDA #$83              
   $874B: 85 F1     STA $F1               
   $874D: A9 08     LDA #$08              
-  $874F: 4C F2 95  JMP L_95F2            
+  $874F: 4C F2 95  JMP BR_DRAW_WEAPON_ICON
   $8752:  .byte $04, $03, $01, $04, $04, $03, $01, $04 ; |........|
   $875A:  .byte $04, $03, $05, $06, $06, $03, $01, $04 ; |........|
   $8762:  .byte $04, $03, $02, $04, $04, $36, $01, $07 ; |.....6..|
@@ -1228,10 +1229,11 @@ L_8745:
   $8917:  .byte $41, $89, $47, $89, $4D, $89, $53, $89 ; |A.G.M.S.|
   $891F:  .byte $59, $89, $5F, $89, $65, $89, $6B, $89 ; |Y._.e.k.|
   $8927:  .byte $71, $89, $77, $89, $7D, $89, $83, $89 ; |q.w.}...|
-  $892F:  .text "DCC-1 TU-95DTU-95HIL-76 AN-72  P-3  C-13"
-  $8957:  .text "0 MIG-23MIG-25MIG-29MIG-31SU-27 YAK-38 F"
-  $897F:  .text "-4E  F-5E "
-  $8989:  .byte $03                                    ; |.|
+  $892F:  .text "DCC-1 "
+BR_AIRCRAFT_NAME_TABLE:
+  $8935:  .text "TU-95DTU-95HIL-76 AN-72  P-3  C-130 MIG-"
+  $895D:  .text "23MIG-25MIG-29MIG-31SU-27 YAK-38 F-4E  F"
+  $8985:  .byte $2D, $35, $45, $20, $03                ; |-5E .|
   $898A:  .text "doppler"
   $8991:  .byte $00, $03, $70, $75, $6C, $73, $65, $00 ; |..pulse.|
 L_8999:
@@ -1240,14 +1242,14 @@ L_8999:
   $899D: A9 87     LDA #$87              
   $899F: 85 F1     STA $F1               
   $89A1: A9 01     LDA #$01              
-  $89A3: 4C F2 95  JMP L_95F2            
+  $89A3: 4C F2 95  JMP BR_DRAW_WEAPON_ICON
 L_89A6:
   $89A6: A9 67     LDA #$67               ; 'g'
   $89A8: 85 F0     STA $F0               
   $89AA: A9 87     LDA #$87              
   $89AC: 85 F1     STA $F1               
   $89AE: A9 06     LDA #$06              
-  $89B0: 20 F2 95  JSR L_95F2            
+  $89B0: 20 F2 95  JSR BR_DRAW_WEAPON_ICON
   $89B3: E0 00     CPX #$00              
   $89B5: F0 07     BEQ L_89BE            
   $89B7: A2 92     LDX #$92              
@@ -1265,14 +1267,14 @@ L_89C5:
   $89C9: A9 88     LDA #$88              
   $89CB: 85 F1     STA $F1               
   $89CD: A9 02     LDA #$02              
-  $89CF: 4C F2 95  JMP L_95F2            
+  $89CF: 4C F2 95  JMP BR_DRAW_WEAPON_ICON
 L_89D2:
   $89D2: A9 10     LDA #$10              
   $89D4: 85 F0     STA $F0               
   $89D6: A9 89     LDA #$89              
   $89D8: 85 F1     STA $F1               
   $89DA: A9 02     LDA #$02              
-  $89DC: 4C F2 95  JMP L_95F2            
+  $89DC: 4C F2 95  JMP BR_DRAW_WEAPON_ICON
   $89DF:  .byte $24, $02, $01, $01, $10, $02, $01, $01 ; |$.......|
   $89E7:  .byte $0F, $02, $02, $01, $0F, $02, $01, $01 ; |........|
   $89EF:  .byte $10, $02, $01, $01, $0F, $04, $03, $01 ; |........|
@@ -1328,14 +1330,14 @@ L_8B2B:
   $8B2F: A9 89     LDA #$89              
   $8B31: 85 F1     STA $F1               
   $8B33: A9 04     LDA #$04              
-  $8B35: 4C F2 95  JMP L_95F2            
+  $8B35: 4C F2 95  JMP BR_DRAW_WEAPON_ICON
 L_8B38:
   $8B38: A9 94     LDA #$94              
   $8B3A: 85 F0     STA $F0               
   $8B3C: A9 8A     LDA #$8A              
   $8B3E: 85 F1     STA $F1               
   $8B40: A9 02     LDA #$02              
-  $8B42: 4C F2 95  JMP L_95F2            
+  $8B42: 4C F2 95  JMP BR_DRAW_WEAPON_ICON
   $8B45:  .byte $00, $4C, $8B, $53, $8B, $5C, $8B, $03 ; |.L.S.\..|
   $8B4D:  .byte $67, $72, $65, $65, $6E, $00, $03      ; |green..|
   $8B54:  .text "regular"
@@ -1348,7 +1350,7 @@ L_8B65:
   $8B69: A9 8B     LDA #$8B              
   $8B6B: 85 F1     STA $F1               
   $8B6D: A9 02     LDA #$02              
-  $8B6F: 4C F2 95  JMP L_95F2            
+  $8B6F: 4C F2 95  JMP BR_DRAW_WEAPON_ICON
   $8B72:  .byte $5C, $00, $00, $01, $01, $00, $01, $01 ; |\.......|
   $8B7A:  .byte $02, $00, $01, $01, $02, $00, $01, $01 ; |........|
   $8B82:  .byte $02, $00, $00, $01, $01, $00, $01, $02 ; |........|
@@ -1413,7 +1415,7 @@ L_8D3F:
   $8D43: A9 8B     LDA #$8B              
   $8D45: 85 F1     STA $F1               
   $8D47: A9 04     LDA #$04              
-  $8D49: 4C F2 95  JMP L_95F2            
+  $8D49: 4C F2 95  JMP BR_DRAW_WEAPON_ICON
 L_8D4C:
   $8D4C: 20 E8 8D  JSR L_8DE8            
   $8D4F: A9 30     LDA #$30               ; '0'
@@ -1700,7 +1702,7 @@ L_8E8D:
   $8EF3:  .byte $10, $11, $12, $13, $14, $15, $16, $17 ; |........|
   $8EFB:  .byte $18, $19, $1A                          ; |...|
   $8EFE:  .text "RSTUQO,-./0123456789:;<=>?@ABCDE"
-L_8F1E:
+BR_MEMCPY_PAGES:
   $8F1E: 85 03     STA $03               
   $8F20: 86 05     STX $05               
   $8F22: 84 07     STY $07               
@@ -1743,7 +1745,7 @@ L_8F58:
   $8F5A: A5 3D     LDA $3D               
   $8F5C: A2 F8     LDX #$F8              
   $8F5E: A0 08     LDY #$08              
-  $8F60: 20 1E 8F  JSR L_8F1E            
+  $8F60: 20 1E 8F  JSR BR_MEMCPY_PAGES   
   $8F63: A4 30     LDY $30               
   $8F65: A9 00     LDA #$00              
   $8F67: 85 02     STA $02               
@@ -2224,7 +2226,7 @@ D_9302:
 D_937B:
   $937B:  .byte $00, $86, $1A, $85, $1B, $8C, $E6, $94 ; |........|
   $9383:  .byte $60                                    ; |`|
-L_9384:
+BR_CLEAR_DISPLAY:
   $9384: A9 00     LDA #$00              
   $9386: 8D E6 94  STA D_94E6            
   $9389: A9 E8     LDA #$E8              
@@ -2483,7 +2485,7 @@ D_95B1:
   $95E1:  .byte $00, $00, $00, $00, $00, $00, $00, $00 ; |........|
   $95E9:  .byte $00, $00, $00, $00, $00, $00, $00, $00 ; |........|
   $95F1:  .byte $00                                    ; |.|
-L_95F2:
+BR_DRAW_WEAPON_ICON:
   $95F2: 8E 3A 96  STX D_963A            
   $95F5: 85 F4     STA $F4               
   $95F7: 84 F5     STY $F5               
@@ -2746,11 +2748,11 @@ L_9EB9:
   $9EBD: A9 96     LDA #$96              
   $9EBF: 85 F1     STA $F1               
   $9EC1: A9 02     LDA #$02              
-  $9EC3: 4C F2 95  JMP L_95F2            
+  $9EC3: 4C F2 95  JMP BR_DRAW_WEAPON_ICON
 L_9EC6:
   $9EC6: A9 21     LDA #$21               ; '!'
   $9EC8: 85 F0     STA $F0               
   $9ECA: A9 97     LDA #$97              
   $9ECC: 85 F1     STA $F1               
   $9ECE: A9 02     LDA #$02              
-  $9ED0: 4C F2 95  JMP L_95F2            
+  $9ED0: 4C F2 95  JMP BR_DRAW_WEAPON_ICON

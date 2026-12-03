@@ -43,11 +43,11 @@ All tools in `tools/` use only the Python 3 standard library (zero external depe
     - `python3 tools/render_vic.py --file cp --out build/cp.png` — render one named asset
     - `python3 tools/render_vic.py --composite r6 l4 --out build/r6_l4.png` — composite a medal overlay (`l0`–`l4`) onto a rank screen (`r0`–`r6`)
 - **[`tools/disasm6502.py`](tools/disasm6502.py)** — Flow-based (recursive-descent) C64-aware MOS 6502 disassembler.
-  - Traces control flow across cross-module memory groups (`side1`: `st`+`in`+`br`, `side2`: `s`+`m`+`i`+`n`+`sb`+`mr`, `title`: `ms`+`d3`+`tt`), automatically separating reachable code from `.byte`/`.text` data tables, discovering IRQ/NMI vectors and constant indirect-jump targets, handling `BIT`-skip (`$2C`/`$24`) overlaps, labeling code (`L_xxxx:`) and data references (`D_xxxx:`), and decoding inline loader args (`JSR $17FF`, `JSR $C7AE`). Also supports `--linear`, `--entry`, `--symbols`, and `--data-ranges`.
+  - Traces control flow across cross-module memory groups (`side1`: `st`+`in`+`br`, `side2`: `s`+`m`+`i`+`n`+`sb`+`mr`, `title`: `ms`+`d3`+`tt`), automatically separating reachable code from `.byte`/`.text` data tables, discovering IRQ/NMI vectors and constant indirect-jump targets, handling `BIT`-skip (`$2C`/`$24`) overlaps, labeling code (`L_xxxx:`) and data references (`D_xxxx:`), auto-loading group symbol maps from `disasm/symbols/<group>.json`, and decoding group-scoped inline loader args (`JSR $17FF` in `side1`, `JSR $C7AE` in `title`). Also supports `--all-modules`, `--linear`, `--entry`, `--symbols`, `--no-project-symbols`, and `--data-ranges`.
   - Examples:
     - `python3 tools/disasm6502.py --list-modules` — show all 19 preset modules, runtime load addresses, groups, and entry seeds
     - `python3 tools/disasm6502.py --module st --start 0x0900 --end 0x09A0` — inspect a code range
-    - `python3 tools/disasm6502.py --module sb -o disasm/sb.asm` — export a full flow-based annotated listing
+    - `python3 tools/disasm6502.py --all-modules --out-dir disasm` — regenerate all 19 annotated listings using `disasm/symbols/*.json`
 - **[`tools/extract_3d.py`](tools/extract_3d.py)** — 3D enemy aircraft (`za`–`zm`) & theater ground/airport/ship/landscape (`w0`–`w4`) decoder, JSON/OBJ exporter, and wireframe preview renderer.
   - Decodes all 13 aircraft models (LOD 0 & LOD 1) plus all 112 theater ground/airport/ship/landscape 3D objects across `w0`–`w4` (labeled from `j0`–`j4`) per [`docs/3D_MODELS.md`](docs/3D_MODELS.md).
   - Examples:
@@ -58,14 +58,14 @@ All tools in `tools/` use only the Python 3 standard library (zero external depe
 
 As the project grows, keep reverse-engineering artifacts cleanly separated from the web application:
 
-- `docs/` — Architecture notes, file inventories, decoded binary format specs, gameplay & math documentation.
+- `docs/` — Architecture notes, file inventories, decoded binary format specs, runtime memory & symbol map ([`docs/MEMORY_MAP.md`](docs/MEMORY_MAP.md)), gameplay & math documentation.
 - `tools/` — Deterministic Python scripts for unpacking RLE assets, rendering VIC-II graphics, decoding theater maps & 3D geometry, and producing annotated 6502 disassemblies.
-- `disasm/` — Annotated 6502 disassembly listings and symbol/label maps for key code modules (`st`, `br`, `in`, `ng`, `m`, `sb`, `i`, `n`, `mr`, `d3`, `tt`, `ms`).
+- `disasm/` — Annotated 6502 disassembly listings and group symbol maps under `disasm/symbols/` (`side2.json`, `side1.json`, `debrief.json`, `title.json`).
 - `build/` — Generated unpacked binaries and rendered PNGs (ephemeral / reproducible from `data/extract/`).
 - `web/` — The Web port (TypeScript/HTML5 Canvas or WebGL + Web Audio), loading clean converted assets or reading `data/extract/` via build-time extraction scripts.
 
 ## 5. Workflow Guidance
 
-- **Asset pipeline first:** Extend `tools/` with deterministic extractors (e.g., theater maps `w0`–`w4`, 3D models `za`–`zm` and `lh`, lookup tables `lt`/`mt`) reading directly from `data/extract/` so every asset used in the Web port is reproducibly derived from the original C64 files.
-- **Disassembly hygiene:** Use `tools/disasm6502.py --module <name>` with per-module symbol maps and `--data-ranges` under `disasm/` rather than disassembling against raw PRG headers.
-- **Incremental verification:** Verify each decoded format visually or programmatically (e.g., inspect PNGs from `tools/render_vic.py`, plot `za`–`zm` and `lh` 3D wireframes, cross-check `lt`/`mt` lookup tables) before porting the consuming game logic.
+- **Asset pipeline first:** Extend `tools/` with deterministic extractors (e.g., theater maps `w0`–`w4`, 3D models `za`–`zm`, HUD sprites `lh`, lookup tables `lt`/`mt`) reading directly from `data/extract/` so every asset used in the Web port is reproducibly derived from the original C64 files.
+- **Disassembly & symbol hygiene:** Use `tools/disasm6502.py --module <name>` rather than disassembling against raw PRG headers. Whenever new verified variables or subroutines are identified, add them to `disasm/symbols/<group>.json`, document them in `docs/MEMORY_MAP.md`, and run `python3 tools/disasm6502.py --all-modules --out-dir disasm`.
+- **Incremental verification:** Verify each decoded format visually or programmatically (e.g., inspect PNGs from `tools/render_vic.py`, plot `za`–`zm` and `w0`–`w4` 3D wireframes, cross-check `lt`/`mt` lookup tables) before porting the consuming game logic.
