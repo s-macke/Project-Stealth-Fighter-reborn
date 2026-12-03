@@ -1,0 +1,71 @@
+# Project: Stealth Fighter (C64, 1987) — MiG-25 Foxbat (zg, LOD 1 close)
+# Vertices: 33, Edges: 34
+# Coordinate system: X = starboard (+right), Y = forward (+nose), Z = up (+dorsal)
+o mig25_lod1
+v -3 3 1
+v -3 5 2
+v -2 5 2
+v 2 5 2
+v 3 5 2
+v -3 2 0
+v 3 2 0
+v 0 10 1
+v -11 0 1
+v -11 -2 1
+v -3 -2 1
+v 3 -2 1
+v 11 -2 1
+v 11 0 1
+v 3 3 1
+v -3 -10 2
+v -3 -10 0
+v -3 -10 1
+v 3 -10 2
+v 3 -10 0
+v 3 -10 1
+v 6 -11 1
+v 3 -8 1
+v -3 -8 1
+v -6 -11 1
+v -2 -7 2
+v -2 -10 2
+v -2 -10 5
+v 2 -7 2
+v 2 -10 2
+v 2 -10 5
+v -2 2 0
+v 2 2 0
+l 8 3
+l 8 4
+l 8 32
+l 8 33
+l 2 3
+l 3 32
+l 32 6
+l 6 2
+l 4 5
+l 5 7
+l 7 33
+l 33 4
+l 6 17
+l 2 16
+l 7 20
+l 5 19
+l 16 19
+l 19 20
+l 17 20
+l 16 17
+l 1 9
+l 9 10
+l 10 11
+l 15 14
+l 14 13
+l 13 12
+l 24 25
+l 25 18
+l 23 22
+l 22 21
+l 26 28
+l 28 27
+l 29 31
+l 31 30

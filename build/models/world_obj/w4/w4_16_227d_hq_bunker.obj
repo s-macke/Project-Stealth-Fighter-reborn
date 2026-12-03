@@ -1,0 +1,23 @@
+# Project: Stealth Fighter (C64, 1987) — Central Europe - HQ BUNKER (w4, LOD 0 lod0)
+# Vertices: 10, Edges: 9
+# Coordinate system: X = starboard (+right), Y = forward (+nose), Z = up (+dorsal)
+o w4_16_227d_lod0
+v 12 12 0
+v 0 0 0
+v 0 0 0
+v 24 -24 0
+v -1 -1 0
+v -1 0 0
+v 24 24 0
+v 24 -24 0
+v -24 -24 0
+v -24 24 0
+l 1 2
+l 3 4
+l 4 5
+l 5 6
+l 6 3
+l 7 8
+l 8 9
+l 9 10
+l 10 7

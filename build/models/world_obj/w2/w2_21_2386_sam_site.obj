@@ -1,0 +1,23 @@
+# Project: Stealth Fighter (C64, 1987) — Persian Gulf - SAM SITE (w2, LOD 0 lod0)
+# Vertices: 11, Edges: 8
+# Coordinate system: X = starboard (+right), Y = forward (+nose), Z = up (+dorsal)
+o w2_21_2386_lod0
+v 0 0 0
+v 6 6 6
+v -6 6 6
+v 6 -6 6
+v -6 -6 6
+v 12 12 0
+v 12 -12 0
+v -12 -12 0
+v -12 12 0
+v 24 -12 0
+v 24 -12 12
+l 1 2
+l 1 3
+l 4 2
+l 5 3
+l 6 7
+l 7 8
+l 8 9
+l 10 11

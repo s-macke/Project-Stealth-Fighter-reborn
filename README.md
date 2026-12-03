@@ -1,0 +1,68 @@
+# F-19 Stealth Fighter (C64) — Reverse Engineering & Web Port
+
+Reverse-engineering project and Web port of MicroProse's 1987 Commodore 64 stealth combat flight simulator ***Project: Stealth Fighter*** (packaged here as `F-19_Stealth_Fighter_1987_Microprose.d81`, featuring the F-19 Stealth Fighter and serving as the direct C64 predecessor to *F-19 Stealth Fighter*).
+
+## Project Goals
+
+1. **Identify & Document All Original Assets and Code** — Catalog every file from the `.d81` disk image, verify runtime memory layouts, and document binary formats (RLE graphics, theater maps, 3D wireframe/polygon models, lookup tables, SID music, and 6502 code modules).
+2. **Reverse Engineer the Simulation & UI** — Disassemble and analyze the C64 6502 modules covering the title sequence, pre-flight menus, mission briefing, weapons loadout, 3D flight simulation engine (`m`, `sb`, `i`, `n`, `mr`), stealth/radar/SAM models, and post-mission debriefing (`ng`).
+3. **Port to the Web** — Build an authentic, playable browser implementation using decoded original assets (bitmaps, character sets, theater maps, 3D models, audio) and faithful simulation logic.
+
+## Repository Structure
+
+```text
+.
+├── AGENTS.md                 # Guidelines & technical context for AI coding agents
+├── README.md                 # Project overview and roadmap
+├── data/
+│   ├── disk/
+│   │   └── F-19_Stealth_Fighter_1987_Microprose.d81   # Source 800 KB 1581 disk image
+│   └── extract/              # 100 extracted C64 PRG files (read-only originals)
+├── docs/
+│   ├── FILE_INVENTORY.md     # Complete catalog of all 100 files, RLE format & memory map
+│   └── 3D_MODELS.md          # Binary specification for za-zm 3D enemy aircraft wireframes
+└── tools/
+    ├── rle.py                # MicroProse RLE decompressor & stealth fighter boot unpacker
+    ├── render_vic.py         # Pure-Python VIC-II graphics renderer (PNG exporter)
+    ├── disasm6502.py         # C64-aware flow-based (recursive-descent) MOS 6502 disassembler
+    └── extract_3d.py         # 3D enemy aircraft (za-zm) JSON/OBJ/wireframe PNG extractor
+```
+
+## Quick Start (Reverse-Engineering Tools)
+
+All scripts in `tools/` require only Python 3 (standard library only):
+
+```bash
+# Unpack all 48 RLE files (50 streams) + 3-stage `stealth fighter` boot loader
+python3 tools/rle.py --all --unpack-boot --out build/unpacked
+
+# Render all 43 VIC-II screens, bitmaps, charsets, sprites & mini-maps to PNG
+python3 tools/render_vic.py --all --out build/images
+
+# Extract all 13 3D enemy aircraft models (LOD 0 & LOD 1) to JSON, OBJ & wireframe PNGs
+python3 tools/extract_3d.py --all --out build/models --render build/images/models
+
+# Disassemble a game module at its verified runtime load address with C64 symbols
+python3 tools/disasm6502.py --list-modules
+python3 tools/disasm6502.py --module s
+```
+
+## Original Game Architecture (Summary)
+
+The source `.d81` image is a 1990 1581 conversion by **DSD** merging both sides of the original 2-sided 1541 release into 103 directory entries (100 unique files after deduplicating `O`, `P`, and `SF`):
+
+- **Boot & Title Sequence:** `stealth fighter` (multi-stage crunched PRG containing DSD's 1581 cracktro + MicroProse boot loader), `ms` (SID music), `d3`/`wd` (3D rotating F-19 intro), `tt`/`lg`/`mm`/`tn`/`cr` (title & credits screens).
+- **Pre-Flight & Debriefing (Side 1):** `st` (main menu, pilot logbook, aircraft ID quiz, mission generator), `br` (mission briefing), `in` (weapons bay loadout), `ng` (debriefing, ratings, promotions, medals), plus 9 character-mode UI screens (`am`, `cb`, `cl`, `nb`, `gd`, `bd`, `gr`, `dh`, `ts`) and 15 multicolor bitmap/overlay files (`rc`, `r0`–`r6`, `l0`–`l4`, `bq`).
+- **World Theaters & 3D Aircraft:** 5 regions (`0` Libya Training, `1` Libya, `2` Persian Gulf, `3` North Cape, `4` Central Europe), each defined by 4 RLE-compressed files (`w0`–`w4`, `m0`–`m4`, `j0`–`j4`, `f0`–`f4`), plus 13 pre-relocated 3D enemy aircraft models (`za`–`zm`).
+- **Flight Simulator (Side 2):** Loaded by `s` (`$0900`) into a tightly packed 64 KB memory map: `m` (`$2583`), `lt` (`$4000`), `i` (`$4800`), `h3`/`h2`/`hd`/`ld`, `mt`, `n`, `ai0`–`ai3`, `sb` (`$8503–$CF7D`, 19 KB simulation core), `cp` (cockpit VIC-II graphics), `lh` (3D ground-object geometry), `cd`, `is` (HUD sprites), `mr` (`$F1C8`, combat/ejection results), and `end` (return-to-debriefing loader).
+
+See [docs/FILE_INVENTORY.md](docs/FILE_INVENTORY.md) for the complete file-by-file breakdown, exact RLE decompression algorithm, and Side 2 runtime memory map.
+
+## Roadmap
+
+- [x] Inspect `.d81` disk image and identify all 100 files in `data/extract/`
+- [x] Reverse-engineer MicroProse RLE compression and Side 1 / Side 2 load tables
+- [x] Build reusable tooling (`tools/`) for RLE unpacking, VIC-II bitmap/charset/sprite rendering, and C64-aware MOS 6502 disassembly
+- [ ] Decode theater map formats (`w0`–`w4`, `m0`–`m4`, `j0`–`j4`, `f0`–`f4`) and 3D geometry (`lh`, `za`–`zm`)
+- [ ] Disassemble and document flight physics, 3D renderer, stealth/radar model, and weapons/AI (`m`, `sb`, `i`, `n`, `mr`)
+- [ ] Implement Web port (Canvas/WebGL renderer, Web Audio, pre-flight/briefing/debriefing UI, flight simulator)

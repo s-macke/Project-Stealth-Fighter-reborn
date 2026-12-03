@@ -1,0 +1,13 @@
+# Project: Stealth Fighter (C64, 1987) — North Cape - Landscape / Scenery (w3, LOD 0 lod0)
+# Vertices: 5, Edges: 4
+# Coordinate system: X = starboard (+right), Y = forward (+nose), Z = up (+dorsal)
+o w3_04_1edd_lod0
+v -1024 0 0
+v -512 0 0
+v 0 -1040 0
+v 576 768 0
+v 1024 0 0
+l 1 2
+l 2 3
+l 3 4
+l 4 5

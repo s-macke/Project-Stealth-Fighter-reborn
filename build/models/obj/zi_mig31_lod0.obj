@@ -1,0 +1,22 @@
+# Project: Stealth Fighter (C64, 1987) — MiG-31 Foxhound (zi, LOD 0 far)
+# Vertices: 9, Edges: 9
+# Coordinate system: X = starboard (+right), Y = forward (+nose), Z = up (+dorsal)
+o mig31_lod0
+v 0 4 0
+v 0 0 0
+v -9 -4 0
+v 9 -4 0
+v 0 -7 0
+v -3 -11 0
+v 0 -11 0
+v 0 -11 4
+v 3 -11 0
+l 2 7
+l 3 1
+l 1 4
+l 4 3
+l 5 9
+l 9 6
+l 6 5
+l 5 8
+l 7 8

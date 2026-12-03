@@ -1,0 +1,68 @@
+# Project: Stealth Fighter (C64, 1987) — F-5E Tiger II (zm, LOD 1 close)
+# Vertices: 28, Edges: 36
+# Coordinate system: X = starboard (+right), Y = forward (+nose), Z = up (+dorsal)
+o f5e_lod1
+v -2 2 2
+v -2 2 0
+v 0 6 1
+v -3 0 2
+v -3 0 0
+v 2 0 2
+v 2 0 0
+v 3 0 2
+v 3 0 0
+v -3 -1 2
+v -9 -4 2
+v -9 -6 2
+v -3 -6 2
+v 3 -6 2
+v 9 -6 2
+v 9 -4 2
+v 3 -1 2
+v -3 -8 0
+v 3 -8 0
+v -2 -12 2
+v -2 -12 1
+v 2 -12 2
+v 2 -12 1
+v 0 -10 2
+v 4 -12 2
+v -4 -12 2
+v 0 -12 2
+v 0 -12 5
+l 3 1
+l 3 2
+l 3 6
+l 3 7
+l 4 5
+l 5 2
+l 2 1
+l 1 4
+l 6 7
+l 7 9
+l 9 8
+l 8 6
+l 5 18
+l 18 21
+l 9 19
+l 19 23
+l 20 21
+l 21 23
+l 23 22
+l 22 20
+l 4 10
+l 10 11
+l 11 12
+l 12 13
+l 13 20
+l 8 17
+l 17 16
+l 16 15
+l 15 14
+l 14 22
+l 24 26
+l 26 20
+l 24 25
+l 25 22
+l 24 28
+l 28 27

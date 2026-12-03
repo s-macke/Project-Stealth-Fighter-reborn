@@ -1,0 +1,32 @@
+# Project: Stealth Fighter (C64, 1987) — Persian Gulf - MISSILE BOAT (w2, LOD 0 lod0)
+# Vertices: 12, Edges: 16
+# Coordinate system: X = starboard (+right), Y = forward (+nose), Z = up (+dorsal)
+o w2_17_21cc_lod0
+v 0 -32 0
+v 12 -12 0
+v 12 12 0
+v -12 12 0
+v -12 -12 0
+v 0 16 0
+v 0 128 0
+v 0 -16 0
+v 6 -6 6
+v 6 6 6
+v -6 6 6
+v -6 -6 6
+l 1 2
+l 2 3
+l 3 4
+l 4 5
+l 5 1
+l 6 7
+l 2 8
+l 8 5
+l 9 10
+l 10 11
+l 11 12
+l 12 9
+l 2 9
+l 3 10
+l 4 11
+l 5 12

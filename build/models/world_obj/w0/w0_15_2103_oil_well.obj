@@ -1,0 +1,25 @@
+# Project: Stealth Fighter (C64, 1987) — Libya Training - OIL WELL (w0, LOD 0 lod0)
+# Vertices: 12, Edges: 7
+# Coordinate system: X = starboard (+right), Y = forward (+nose), Z = up (+dorsal)
+o w0_15_2103_lod0
+v 0 0 0
+v 0 0 32
+v 12 12 0
+v 12 -12 0
+v -12 -12 0
+v -12 12 0
+v 6 6 16
+v -6 -6 16
+v 6 -6 16
+v -6 6 16
+v 24 24 0
+v 24 -24 0
+l 1 2
+l 3 2
+l 4 2
+l 5 2
+l 6 2
+l 7 8
+l 9 10
+p 11
+p 12

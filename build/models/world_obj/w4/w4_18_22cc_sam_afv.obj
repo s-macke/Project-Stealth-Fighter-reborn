@@ -1,0 +1,28 @@
+# Project: Stealth Fighter (C64, 1987) — Central Europe - SAM AFV (w4, LOD 0 lod0)
+# Vertices: 12, Edges: 0
+# Coordinate system: X = starboard (+right), Y = forward (+nose), Z = up (+dorsal)
+o w4_18_22cc_lod0
+v 12 12 0
+v -96 16 0
+v 1 4 0
+v 32 192 0
+v -256 512 0
+v -1 0 0
+v -1 -1 0
+v 512 0 0
+v 576 768 0
+v 64 -256 0
+v 1536 -1536 0
+v -192 -64 0
+p 1
+p 2
+p 3
+p 4
+p 5
+p 6
+p 7
+p 8
+p 9
+p 10
+p 11
+p 12

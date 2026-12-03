@@ -1,0 +1,25 @@
+# Project: Stealth Fighter (C64, 1987) — Persian Gulf - Landscape / Scenery (w2, LOD 0 lod0)
+# Vertices: 11, Edges: 10
+# Coordinate system: X = starboard (+right), Y = forward (+nose), Z = up (+dorsal)
+o w2_18_22a7_lod0
+v -1024 1792 0
+v 128 128 256
+v 1536 1024 0
+v 256 256 512
+v 1536 -1792 0
+v -1024 -1024 0
+v 1024 1024 0
+v -1024 0 0
+v 0 1024 0
+v 0 -1024 0
+v 1024 0 0
+l 1 2
+l 3 4
+l 5 4
+l 6 2
+l 7 4
+l 8 2
+l 9 2
+l 10 4
+l 11 4
+l 2 4

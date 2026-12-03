@@ -1,0 +1,20 @@
+# Project: Stealth Fighter (C64, 1987) — Persian Gulf - IRAQI LINES (w2, LOD 0 lod0)
+# Vertices: 9, Edges: 4
+# Coordinate system: X = starboard (+right), Y = forward (+nose), Z = up (+dorsal)
+o w2_22_23ad_lod0
+v 0 512 0
+v 64 256 0
+v -16 64 0
+v 24 24 0
+v 32 -64 0
+v 0 -256 0
+v 0 256 0
+v 16 64 0
+v -96 16 0
+l 1 2
+l 2 3
+l 4 5
+l 5 6
+p 7
+p 8
+p 9

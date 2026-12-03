@@ -1,0 +1,7 @@
+# Project: Stealth Fighter (C64, 1987) — Libya - Landscape / Scenery (w1, LOD 0 lod0)
+# Vertices: 2, Edges: 1
+# Coordinate system: X = starboard (+right), Y = forward (+nose), Z = up (+dorsal)
+o w1_01_1ea0_lod0
+v -1024 1762 0
+v 1024 -1762 0
+l 1 2

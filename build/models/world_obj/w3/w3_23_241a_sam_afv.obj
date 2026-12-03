@@ -1,0 +1,14 @@
+# Project: Stealth Fighter (C64, 1987) — North Cape - SAM AFV (w3, LOD 0 lod0)
+# Vertices: 5, Edges: 0
+# Coordinate system: X = starboard (+right), Y = forward (+nose), Z = up (+dorsal)
+o w3_23_241a_lod0
+v 0 0 0
+v 16 64 0
+v 32 -64 0
+v -24 -24 0
+v -24 24 0
+p 1
+p 2
+p 3
+p 4
+p 5

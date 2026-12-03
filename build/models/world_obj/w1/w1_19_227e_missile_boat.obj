@@ -1,0 +1,34 @@
+# Project: Stealth Fighter (C64, 1987) — Libya - MISSILE BOAT (w1, LOD 0 lod0)
+# Vertices: 13, Edges: 16
+# Coordinate system: X = starboard (+right), Y = forward (+nose), Z = up (+dorsal)
+o w1_19_227e_lod0
+v 0 0 6
+v 0 32 0
+v 12 12 0
+v 12 -12 0
+v -12 -12 0
+v -12 12 0
+v 0 -16 0
+v 0 -128 0
+v 0 16 0
+v 6 6 6
+v 6 -6 6
+v -6 -6 6
+v -6 6 6
+l 2 3
+l 3 4
+l 4 5
+l 5 6
+l 6 2
+l 7 8
+l 3 9
+l 9 6
+l 10 11
+l 11 12
+l 12 13
+l 13 10
+l 3 10
+l 4 11
+l 5 12
+l 6 13
+p 1

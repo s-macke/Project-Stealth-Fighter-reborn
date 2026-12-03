@@ -1,0 +1,29 @@
+# Project: Stealth Fighter (C64, 1987) — North Cape - OTH RADAR (w3, LOD 0 lod0)
+# Vertices: 11, Edges: 13
+# Coordinate system: X = starboard (+right), Y = forward (+nose), Z = up (+dorsal)
+o w3_17_2151_lod0
+v -24 -24 0
+v 0 0 0
+v -32 0 0
+v -32 -64 0
+v 0 -64 0
+v -16 0 32
+v -16 -64 32
+v 64 64 0
+v 64 0 0
+v 128 0 0
+v 128 64 0
+l 2 3
+l 3 4
+l 4 5
+l 2 5
+l 2 6
+l 3 6
+l 6 7
+l 4 7
+l 7 5
+l 8 9
+l 9 10
+l 10 11
+l 11 8
+p 1

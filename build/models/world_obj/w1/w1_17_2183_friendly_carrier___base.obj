@@ -1,0 +1,65 @@
+# Project: Stealth Fighter (C64, 1987) — Libya - Friendly Carrier / Base (w1, LOD 0 lod0)
+# Vertices: 30, Edges: 31
+# Coordinate system: X = starboard (+right), Y = forward (+nose), Z = up (+dorsal)
+o w1_17_2183_lod0
+v 24 24 0
+v 48 24 0
+v 32 128 0
+v 48 -24 0
+v 32 -128 0
+v -32 -128 0
+v -64 0 0
+v -64 64 0
+v -32 64 0
+v -32 128 0
+v 16 64 0
+v 16 128 0
+v -16 64 0
+v -16 128 0
+v 24 -24 0
+v 32 128 -8
+v 32 -128 -8
+v -32 -128 -8
+v -32 128 -8
+v 48 -24 8
+v 48 -24 24
+v -32 -64 0
+v 32 -64 0
+v -16 0 0
+v 16 -128 0
+v 48 24 8
+v 24 -24 8
+v 24 24 8
+v 0 -128 -8
+v 0 -512 0
+l 1 2
+l 3 2
+l 4 5
+l 5 6
+l 6 7
+l 7 8
+l 8 9
+l 9 10
+l 3 10
+l 11 12
+l 13 14
+l 2 4
+l 4 15
+l 15 1
+l 3 16
+l 5 17
+l 6 18
+l 17 18
+l 10 19
+l 20 21
+l 22 23
+l 24 25
+l 2 26
+l 4 20
+l 15 27
+l 1 28
+l 26 20
+l 20 27
+l 27 28
+l 28 26
+l 29 30
