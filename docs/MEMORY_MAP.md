@@ -148,7 +148,7 @@ Loaded contiguously in RAM (`st` + `in` + `br`).
 | `$17FF` | `INLINE_LOAD` | `st` | Inline-argument file loader (`JSR $17FF` followed by 2-byte filename + 2-byte load address) |
 | `$3637` | `ST_IRQ_HANDLER_TBL` | `st` | Raster IRQ vector table (`ST_RASTER_IRQ_SPLIT` `$363B`, `ST_RASTER_IRQ_SPRITES` `$369A`) |
 | `$36E3` / `$3730` | `ST_INIT_SPRITE_BANKS` / `ST_POSITION_CURSOR_SPR` | `st` | Menu cursor sprite setup and positioning |
-| `$3900` | `IN_LOADOUT_MAIN` | `in` | Weapons bay loadout ("Inventory") UI and Side 2 (`s`) launch |
+| `$3900` | `IN_STAGE_SIDE2` | `in` | Stages `$CE00–$CFFF` -> `$F000–$F1FF`, copies `w*` `$A000` -> `$1200`, loads `ai*`/`s`/`f6` and launches Side 2 (`JMP $0900`) |
 | `$5A81` / `$5AB5` | `IN_LOAD_FILE_BY_IDX` / `IN_FILE_NAME_TABLE` | `in` | Indexed file loader used by loadout & Side 2 launch |
 | `$5C00` | `BR_BRIEFING_MAIN` | `br` | Mission briefing generator & text/icon display |
 | `$8935` | `BR_AIRCRAFT_NAME_TABLE` | `br` | Aircraft identification names table |

@@ -23,6 +23,7 @@ Reverse-engineering project and Web port of MicroProse's 1987 Commodore 64 steal
 │   └── symbols/              # Verified per-group symbol maps (side2, side1, debrief, title)
 ├── docs/
 │   ├── FILE_INVENTORY.md     # Complete catalog of all 100 files, RLE format & memory map
+│   ├── GAME_FLOW.md          # Complete boot-to-debriefing state machine, menus & career paths
 │   ├── 3D_MODELS.md          # Binary specification for za-zm aircraft & w0-w4 world 3D models
 │   ├── THEATER_FORMAT.md     # Binary specification for world tilemaps, placements & math tables
 │   ├── MEMORY_MAP.md         # Verified runtime zero-page, RAM state & subroutine reference

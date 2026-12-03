@@ -5,7 +5,7 @@
 ; Mode:   flow-based recursive descent (group: in, st, br)
 ; Stats:  605 instructions, 1367 B code (15.8%), 7290 B data/unreached
 
-IN_LOADOUT_MAIN:
+IN_STAGE_SIDE2:
   $3900: A9 A0     LDA #$A0              
   $3902: A2 12     LDX #$12              
   $3904: A0 14     LDY #$14              

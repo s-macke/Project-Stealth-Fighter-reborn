@@ -70,8 +70,8 @@ L_0996:
   $099E: 8D 00 DD  STA CIA2_PRA          
   $09A1: A9 FF     LDA #$FF              
   $09A3: 8D 56 CF  STA $CF56             
-  $09A6: 4C E8 0A  JMP L_0AE8            
-L_09A9:
+  $09A6: 4C E8 0A  JMP ST_PILOT_CLIPBOARD
+ST_AIRCRAFT_ID_QUIZ:
   $09A9: A9 01     LDA #$01              
   $09AB: 85 30     STA $30               
   $09AD: A9 00     LDA #$00              
@@ -209,7 +209,7 @@ L_0AC4:
   $0AD7: 8D 11 D0  STA VIC_CTRL1         
   $0ADA: 20 18 36  JSR L_3618            
   $0ADD: AD 56 CF  LDA $CF56             
-  $0AE0: D0 06     BNE L_0AE8            
+  $0AE0: D0 06     BNE ST_PILOT_CLIPBOARD
   $0AE2: 4C 74 0E  JMP L_0E74            
 D_0AE5:
   $0AE5:  .byte $00                                    ; |.|
@@ -217,7 +217,7 @@ D_0AE6:
   $0AE6:  .byte $00                                    ; |.|
 D_0AE7:
   $0AE7:  .byte $00                                    ; |.|
-L_0AE8:
+ST_PILOT_CLIPBOARD:
   $0AE8: A9 E0     LDA #$E0              
   $0AEA: 85 3D     STA $3D               
   $0AEC: A0 00     LDY #$00              
@@ -315,7 +315,7 @@ L_0B97:
   $0BAA: 4C 18 0B  JMP ST_MENU_LOOP      
 L_0BAD:
   $0BAD: 20 D8 0C  JSR L_0CD8            
-  $0BB0: 20 BD 37  JSR L_37BD            
+  $0BB0: 20 BD 37  JSR ST_DISK_FORMAT    
   $0BB3: F0 06     BEQ L_0BBB            
   $0BB5: 20 B8 0C  JSR L_0CB8            
   $0BB8: 4C 18 0B  JMP ST_MENU_LOOP      
@@ -385,7 +385,7 @@ L_0C3C:
   $0C40: 10 FA     BPL L_0C3C            
   $0C42: 8D 5D CF  STA $CF5D             
   $0C45: 20 E8 0C  JSR L_0CE8            
-  $0C48: 20 F1 37  JSR L_37F1            
+  $0C48: 20 F1 37  JSR ST_DISK_SAVE_PILOT
   $0C4B: F0 06     BEQ L_0C53            
   $0C4D: 20 C0 0C  JSR L_0CC0            
   $0C50: 4C 18 0B  JMP ST_MENU_LOOP      
@@ -397,7 +397,7 @@ L_0C59:
   $0C5B: F0 03     BEQ L_0C60            
   $0C5D: 4C B2 0C  JMP L_0CB2            
 L_0C60:
-  $0C60: 20 D7 37  JSR L_37D7            
+  $0C60: 20 D7 37  JSR ST_DISK_LOAD_PILOT
   $0C63: 90 06     BCC L_0C6B            
   $0C65: 20 F8 0C  JSR L_0CF8            
   $0C68: 4C 18 0B  JMP ST_MENU_LOOP      
@@ -433,7 +433,7 @@ L_0C80:
   $0CAF: 4C FA 0A  JMP L_0AFA            
 L_0CB2:
   $0CB2: 20 2A 37  JSR L_372A            
-  $0CB5: 4C 9B 0E  JMP L_0E9B            
+  $0CB5: 4C 9B 0E  JMP ST_MISSION_OPTIONS
 L_0CB8:
   $0CB8: A2 D0     LDX #$D0              
   $0CBA: A9 0D     LDA #$0D              
@@ -585,7 +585,7 @@ L_0E74:
   $0E92: 20 58 19  JSR L_1958            
   $0E95: 20 59 14  JSR L_1459            
   $0E98: 4C E0 0E  JMP L_0EE0            
-L_0E9B:
+ST_MISSION_OPTIONS:
   $0E9B: A9 00     LDA #$00              
   $0E9D: 85 38     STA $38               
   $0E9F: A9 00     LDA #$00              
@@ -626,7 +626,7 @@ L_0EE0:
   $0EE3: A9 04     LDA #$04              
   $0EE5: 85 32     STA $32               
   $0EE7: 4C BD 0F  JMP L_0FBD            
-L_0EEA:
+ST_NOTEBOOK_HUB:
   $0EEA: A9 0B     LDA #$0B              
   $0EEC: 8D 11 D0  STA VIC_CTRL1         
   $0EEF: 20 52 14  JSR L_1452            
@@ -687,9 +687,9 @@ L_0F58:
   $0F62: D0 0B     BNE L_0F6F            
   $0F64: AD 56 CF  LDA $CF56             
   $0F67: F0 03     BEQ L_0F6C            
-  $0F69: 4C E8 0A  JMP L_0AE8            
+  $0F69: 4C E8 0A  JMP ST_PILOT_CLIPBOARD
 L_0F6C:
-  $0F6C: 4C A9 09  JMP L_09A9            
+  $0F6C: 4C A9 09  JMP ST_AIRCRAFT_ID_QUIZ
 L_0F6F:
   $0F6F: C9 01     CMP #$01              
   $0F71: D0 19     BNE L_0F8C            
@@ -715,17 +715,17 @@ L_0F8C:
   $0F9C: 20 58 8F  JSR $8F58             
   $0F9F: A9 00     LDA #$00              
   $0FA1: 8D 15 D0  STA VIC_SPENA         
-  $0FA4: 20 B4 32  JSR L_32B4            
+  $0FA4: 20 B4 32  JSR ST_PRINT_INTEL_BRIEF
   $0FA7: A0 02     LDY #$02              
   $0FA9: A2 EA     LDX #$EA              
   $0FAB: A9 31     LDA #$31               ; '1'
   $0FAD: 20 5F 0E  JSR L_0E5F            
   $0FB0: 20 58 19  JSR L_1958            
   $0FB3: 20 59 14  JSR L_1459            
-  $0FB6: 4C EA 0E  JMP L_0EEA            
+  $0FB6: 4C EA 0E  JMP ST_NOTEBOOK_HUB   
 L_0FB9:
   $0FB9: C9 03     CMP #$03              
-  $0FBB: D0 29     BNE L_0FE6            
+  $0FBB: D0 29     BNE ST_WEAPONS_LOADOUT
 L_0FBD:
   $0FBD: A9 0B     LDA #$0B              
   $0FBF: 8D 11 D0  STA VIC_CTRL1         
@@ -735,15 +735,15 @@ L_0FBD:
   $0FC9: 20 58 8F  JSR $8F58             
   $0FCC: A9 00     LDA #$00              
   $0FCE: 8D 15 D0  STA VIC_SPENA         
-  $0FD1: 20 B6 34  JSR L_34B6            
+  $0FD1: 20 B6 34  JSR ST_PRINT_MISSION_BRIEF
   $0FD4: A0 02     LDY #$02              
   $0FD6: A2 EA     LDX #$EA              
   $0FD8: A9 31     LDA #$31               ; '1'
   $0FDA: 20 5F 0E  JSR L_0E5F            
   $0FDD: 20 58 19  JSR L_1958            
   $0FE0: 20 59 14  JSR L_1459            
-  $0FE3: 4C EA 0E  JMP L_0EEA            
-L_0FE6:
+  $0FE3: 4C EA 0E  JMP ST_NOTEBOOK_HUB   
+ST_WEAPONS_LOADOUT:
   $0FE6: A9 00     LDA #$00              
   $0FE8: 85 C6     STA $C6               
   $0FEA: A2 00     LDX #$00              
@@ -993,14 +993,14 @@ L_11EC:
   $11FA: 8D 11 D0  STA VIC_CTRL1         
   $11FD: 20 18 36  JSR L_3618            
   $1200: 20 2A 37  JSR L_372A            
-L_1203:
+ST_LOAD_THEATER_ASSETS:
   $1203: 20 A4 37  JSR L_37A4            
   $1206: 20 FF 17  JSR INLINE_LOAD       
   $1209: 51 30 00 C0  .inline "Q0", $C000
   $120D: 90 08     BCC L_1217            
   $120F: A9 01     LDA #$01              
   $1211: 20 A6 12  JSR ST_PROMPT_DISK_SWAP
-  $1214: 4C 03 12  JMP L_1203            
+  $1214: 4C 03 12  JMP ST_LOAD_THEATER_ASSETS
 L_1217:
   $1217: 20 03 04  JSR $0403             
   $121A: AD 39 8E  LDA $8E39             
@@ -1057,7 +1057,7 @@ L_1298:
   $129C: D0 FA     BNE L_1298            
   $129E: A9 02     LDA #$02              
   $12A0: 20 A6 12  JSR ST_PROMPT_DISK_SWAP
-  $12A3: 4C 00 39  JMP IN_LOADOUT_MAIN   
+  $12A3: 4C 00 39  JMP IN_STAGE_SIDE2    
 ST_PROMPT_DISK_SWAP:
   $12A6: A2 02     LDX #$02              
   $12A8: C9 01     CMP #$01              
@@ -2384,7 +2384,7 @@ D_20DD:
   $32A4:  .byte $00                                    ; |.|
   $32A5:  .text "Risk: Ultimate"
   $32B3:  .byte $00                                    ; |.|
-L_32B4:
+ST_PRINT_INTEL_BRIEF:
   $32B4: 20 84 93  JSR BR_CLEAR_DISPLAY  
   $32B7: A2 4F     LDX #$4F               ; 'O'
   $32B9: A9 33     LDA #$33               ; '3'
@@ -2470,7 +2470,7 @@ D_334E:
   $348E:  .byte $00, $01                               ; |..|
   $3490:  .text " believed to be present in this area."
   $34B5:  .byte $00                                    ; |.|
-L_34B6:
+ST_PRINT_MISSION_BRIEF:
   $34B6: 20 84 93  JSR BR_CLEAR_DISPLAY  
   $34B9: A2 52     LDX #$52               ; 'R'
   $34BB: A9 35     LDA #$35               ; '5'
@@ -2788,7 +2788,7 @@ L_37A4:
   $37B5: 20 C0 FF  JSR KERNAL_OPEN       
   $37B8: A9 0F     LDA #$0F              
   $37BA: 4C C3 FF  JMP KERNAL_CLOSE      
-L_37BD:
+ST_DISK_FORMAT:
   $37BD: 20 A4 37  JSR L_37A4            
   $37C0: A9 0F     LDA #$0F              
   $37C2: A2 08     LDX #$08              
@@ -2800,7 +2800,7 @@ L_37BD:
   $37CE: 20 BD FF  JSR KERNAL_SETNAM     
   $37D1: 20 C0 FF  JSR KERNAL_OPEN       
   $37D4: 4C 2E 38  JMP L_382E            
-L_37D7:
+ST_DISK_LOAD_PILOT:
   $37D7: A9 00     LDA #$00              
   $37D9: A2 08     LDX #$08              
   $37DB: A8        TAY                   
@@ -2813,7 +2813,7 @@ L_37D7:
   $37EA: A2 00     LDX #$00              
   $37EC: A0 C0     LDY #$C0              
   $37EE: 4C D5 FF  JMP KERNAL_LOAD       
-L_37F1:
+ST_DISK_SAVE_PILOT:
   $37F1: A9 0F     LDA #$0F              
   $37F3: A2 08     LDX #$08              
   $37F5: A8        TAY                   

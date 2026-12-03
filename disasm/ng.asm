@@ -180,7 +180,7 @@ L_A130:
   $A13B: A9 05     LDA #$05              
   $A13D: 8D 3A CF  STA PILOT_STATUS      
 L_A140:
-  $A140: 20 BC BA  JSR L_BABC            
+  $A140: 20 BC BA  JSR NG_CLASSIFY_LANDING_ZONE
 L_A143:
   $A143: AD 33 CF  LDA $CF33             
   $A146: 85 38     STA $38               
@@ -439,7 +439,7 @@ L_A30C:
 L_A364:
   $A364: AD 57 CF  LDA MISSION_REGION    
   $A367: F0 03     BEQ L_A36C            
-  $A369: 20 11 BB  JSR L_BB11            
+  $A369: 20 11 BB  JSR NG_SHOW_PILOT_OUTCOME
 L_A36C:
   $A36C: 20 17 C1  JSR L_C117            
   $A36F: AD 3A CF  LDA PILOT_STATUS      
@@ -1530,7 +1530,7 @@ D_B89C:
   $BAA5:  .byte $F4, $02, $04, $4C, $6C, $8C, $02, $04 ; |...Ll...|
   $BAAD:  .byte $44, $04, $6C, $02, $44, $5C, $04, $54 ; |D.l.D\.T|
   $BAB5:  .byte $02, $5C, $8C, $04, $3C, $02, $00      ; |.\..<..|
-L_BABC:
+NG_CLASSIFY_LANDING_ZONE:
   $BABC: AD 57 CF  LDA MISSION_REGION    
   $BABF: 0A        ASL A                 
   $BAC0: A8        TAY                   
@@ -1577,7 +1577,7 @@ D_BB07:
 D_BB08:
   $BB08:  .byte $B9, $E1, $B9, $0A, $BA, $51, $BA, $84 ; |.....Q..|
   $BB10:  .byte $BA                                    ; |.|
-L_BB11:
+NG_SHOW_PILOT_OUTCOME:
   $BB11: AD 3A CF  LDA PILOT_STATUS      
   $BB14: F0 3D     BEQ L_BB53            
   $BB16: A2 00     LDX #$00              
