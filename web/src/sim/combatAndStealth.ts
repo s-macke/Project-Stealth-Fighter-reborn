@@ -485,33 +485,37 @@ export function fireActiveBayWeapon(
     return;
   }
 
-  // Special: 135mm/IR Recon Camera (validate envelope BEFORE opening bay doors! No fake groundKills!)
+  // Special: 135mm/IR Recon Camera (validate exact C64 $CF86-$CF89 areaBox or target BEFORE opening bay doors!)
   if (wdef.category === 'camera') {
     const tgt = findGroundTargetBySlot(state, state.lockedGroundSlot);
-    if (!tgt || !tgt.alive) {
-      state.hudMessage = 'CAMERA: LOCK AN ACTIVE GROUND TARGET FIRST (T)';
-      state.hudMessageTimer = 2.5;
-      return;
-    }
-    const dist = Math.hypot(wrappedDelta(tgt.x, state.x), wrappedDelta(tgt.y, state.y));
+    const box = state.mission.areaBox;
+    const xHi = (Math.floor(state.x) >> 8) & 0xff;
+    const yHi = (Math.floor(state.y) >> 8) & 0xff;
+    const inAreaBox = Boolean(
+      box && xHi >= box.x_hi_min && xHi <= box.x_hi_max && yHi >= box.y_hi_min && yHi <= box.y_hi_max
+    );
+    const nearTarget = Boolean(
+      tgt && tgt.alive && Math.hypot(wrappedDelta(tgt.x, state.x), wrappedDelta(tgt.y, state.y)) <= 1600
+    );
     const levelEnough = Math.abs(state.roll) < 0.35 && Math.abs(state.pitch) < 0.35;
-    if (dist > 1600 || state.z < 120 || state.z > 1600 || !levelEnough) {
-      state.hudMessage = 'CAMERA: FLY LEVEL (<20°), 1,200–16,000 FT, WITHIN 2.5 NM';
+    if ((!inAreaBox && !nearTarget) || state.z < 120 || state.z > 2500 || !levelEnough) {
+      state.hudMessage = 'CAMERA: FLY LEVEL (<20°) OVER TARGET AREA AT 1,200–25,000 FT';
       state.hudMessageTimer = 2.8;
       return;
     }
     state.bayDoorsOpen = true;
     state.bayDoorTimer = 2.0;
     bay.ammo -= 1;
-    state.hudMessage = `RECON PHOTO CAPTURED: ${tgt.name}!`;
-    state.hudMessageTimer = 4.0;
-    pushRadioLog(state, `PHOTO: ${tgt.name.slice(0, 10)}`);
-    if (tgt.slot === state.mission.primaryTargetSlot) {
+    const label = tgt?.name ?? state.mission.primaryTargetName;
+    state.hudMessage = `RECON PHOTO CAPTURED: ${label}! RTB TO ${state.mission.landingBaseName}`;
+    state.hudMessageTimer = 4.5;
+    pushRadioLog(state, `PHOTO: ${label.slice(0, 10)}`);
+    if (inAreaBox || tgt?.slot === state.mission.primaryTargetSlot) {
       state.primaryDestroyed = true;
       state.waypointIdx = 1;
-      state.waypointX = state.mission.takeoffX;
-      state.waypointY = state.mission.takeoffY;
-      state.waypointLabel = state.mission.takeoffBaseName;
+      state.waypointX = state.mission.landingX;
+      state.waypointY = state.mission.landingY;
+      state.waypointLabel = state.mission.landingBaseName;
     }
     cb?.onWeaponFire?.('camera');
     return;
@@ -752,9 +756,9 @@ function stepProjectiles(
               state.hudMessage = `PRIMARY INTERCEPT COMPLETE: ${e.name.toUpperCase()} DOWN! RTB!`;
               pushRadioLog(state, 'PRIMARY AIR KILL!');
               state.waypointIdx = 1;
-              state.waypointX = state.mission.takeoffX;
-              state.waypointY = state.mission.takeoffY;
-              state.waypointLabel = state.mission.takeoffBaseName;
+              state.waypointX = state.mission.landingX;
+              state.waypointY = state.mission.landingY;
+              state.waypointLabel = state.mission.landingBaseName;
             } else {
               state.airKills += 1;
               state.hudMessage = `SPLASH ONE! ${e.name.toUpperCase()} DESTROYED!`;
@@ -845,9 +849,9 @@ function checkGroundImpact(
       pushRadioLog(state, 'PRIME TARGET HIT!');
       state.hudMessageTimer = 5.5;
       state.waypointIdx = 1;
-      state.waypointX = state.mission.takeoffX;
-      state.waypointY = state.mission.takeoffY;
-      state.waypointLabel = state.mission.takeoffBaseName;
+      state.waypointX = state.mission.landingX;
+      state.waypointY = state.mission.landingY;
+      state.waypointLabel = state.mission.landingBaseName;
     } else {
       state.groundKills += 1;
       state.hudMessage = `TARGET DESTROYED: ${t.name}!`;
@@ -930,9 +934,9 @@ export function cycleLockedTarget(state: FlightSimState): void {
   if (aliveHostiles.length === 0) {
     state.lockedTargetKind = 'waypoint';
     state.waypointIdx = 1;
-    state.waypointX = state.mission.takeoffX;
-    state.waypointY = state.mission.takeoffY;
-    state.waypointLabel = state.mission.takeoffBaseName;
+    state.waypointX = state.mission.landingX;
+    state.waypointY = state.mission.landingY;
+    state.waypointLabel = state.mission.landingBaseName;
     state.hudMessage = `WAYPOINT: ${state.waypointLabel}`;
     state.hudMessageTimer = 2.5;
     return;

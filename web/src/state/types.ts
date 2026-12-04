@@ -87,6 +87,10 @@ export interface MissionSetupConfig {
 }
 
 export interface GeneratedMission {
+  /** Authentic C64 `br` mission database ID (1..138) */
+  missionId: number;
+  /** Authentic C64 `br` mission type (0..22) */
+  missionType: number;
   config: MissionSetupConfig;
   isNight: boolean;
   isAirToAir: boolean;
@@ -94,10 +98,14 @@ export interface GeneratedMission {
   /** Mission min-fuel distance rating ($CFBD in br.asm:$5CC5, used as 7th score factor in ng.asm:$A240) */
   minFuelRating: number;
   codeName: string;
+  /** Exact C64 stitched briefing paragraph from `br` ($96F2 + $609D + $9721) */
+  fullBriefingText: string;
   primaryTargetSlot: number;
   primaryTargetName: string;
   primaryX: number;
   primaryY: number;
+  /** Optional photo-recon target box ($CF86-$CF89 from `br` $8611) */
+  areaBox: { x_hi_min: number; x_hi_max: number; y_hi_min: number; y_hi_max: number } | null;
   secondaryTargetSlot: number;
   secondaryTargetName: string;
   secondaryX: number;
@@ -106,10 +114,13 @@ export interface GeneratedMission {
   takeoffBaseName: string;
   takeoffX: number;
   takeoffY: number;
-  /** Runway orientation in radians (0 = North, PI/2 = East) */
+  /** Runway orientation in radians (0 = North, PI/2 = East, PI = South) */
   takeoffHeading: number;
   takeoffIsCarrier: boolean;
-  /** Heavy/patrol aircraft ID (2..6 -> za..ze) */
+  landingBaseName: string;
+  landingX: number;
+  landingY: number;
+  /** Heavy/patrol/target aircraft ID (2..6 -> za..ze) */
   enemyHeavyId: number;
   /** Fighter/interceptor aircraft ID (7..14 -> zf..zm) */
   enemyFighterId: number;

@@ -19,6 +19,8 @@ import { findGroundTargetBySlot, wrappedDelta } from './combatAndStealth';
 import { altitudeFeet, shortestAngleDiff, worldToTileCell, wrapAngle } from './flightPhysics';
 import type { FlightSimState } from './simState';
 
+export type DrawDistanceMode = 'c64' | 'extended' | 'full';
+
 interface Vec3 {
   x: number;
   y: number;
@@ -235,14 +237,15 @@ function drawWorldObject(
   oz: number,
   drawPalette: [string, string, string, string],
   isNight: boolean,
-  scale: number
+  scale: number,
+  maxDist: number
 ): void {
   if (objDef.lods.length === 0) return;
 
   const centerCam = worldToCam(cam, ox, oy, oz);
   const radius = objDef.boundingRadius ?? 256;
   // Per-object bounding radius near-Z & lateral frustum culling (no carrier/runway pop-out!)
-  if (centerCam.z < -radius || centerCam.z > 7600 + radius) return;
+  if (centerCam.z < -radius || centerCam.z > maxDist + radius) return;
   const maxX = Math.max(radius, centerCam.z * (cam.vw * 0.55 / cam.focal) + radius);
   if (Math.abs(centerCam.x) > maxX) return;
 
@@ -296,7 +299,8 @@ export function render3DViewport(
   assets: GameAssets,
   state: FlightSimState,
   canvasW: number,
-  canvasH: number
+  canvasH: number,
+  drawDistance: DrawDistanceMode = 'extended'
 ): void {
   const scale = canvasW / 320;
   const vw = canvasW;
@@ -320,18 +324,39 @@ export function render3DViewport(
   // 1. Sky & Ground Horizon
   drawHorizonAndSky(ctx, cam, pal.sky, overWater ? pal.water : pal.ground);
 
-  // 2. Collect 5x5 visible tiles sorted back-to-front by camera depth (painter's order)
-  const tileRadius = 2;
+  // 2. Collect visible tiles based on DrawDistanceMode:
+  //    - 'c64':      3x3 window (authentic 1987 C64 CLAMP_WORLD_TILE_WINDOW)
+  //    - 'extended': 5x5 window
+  //    - 'full':     ENTIRE 32x32 theater to the horizon (frustum-culled!)
+  const maxDist = drawDistance === 'c64' ? 4800 : drawDistance === 'extended' ? 7600 : 48000;
+  const frustumSlopeX = (cam.vw * 0.58) / cam.focal;
   const visibleTiles: { col: number; row: number; tid: number; depth: number; wx: number; wy: number }[] = [];
-  for (let dr = -tileRadius; dr <= tileRadius; dr++) {
-    const row = (pRow + dr + 32) & 31;
-    for (let dc = -tileRadius; dc <= tileRadius; dc++) {
-      const col = (pCol + dc + 32) & 31;
-      const tid = state.theater.tilemap[row]?.[col] ?? 4;
-      const wx = col * 2048;
-      const wy = row * 2048;
-      const c = worldToCam(cam, wx, wy, 0);
-      visibleTiles.push({ col, row, tid, depth: c.z, wx, wy });
+
+  const pushTileIfVisible = (col: number, row: number) => {
+    const tid = state.theater.tilemap[row]?.[col] ?? 4;
+    const wx = col * 2048;
+    const wy = row * 2048;
+    const c = worldToCam(cam, wx, wy, 0);
+    // Frustum cull tiles completely behind camera or outside lateral FOV (+1800 margin for 2048 tile + tall mountains)
+    if (c.z < -1800 || c.z > maxDist + 1800) return;
+    if (Math.abs(c.x) > Math.max(0, c.z) * frustumSlopeX + 2000) return;
+    visibleTiles.push({ col, row, tid, depth: c.z, wx, wy });
+  };
+
+  if (drawDistance === 'full') {
+    for (let row = 0; row < 32; row++) {
+      for (let col = 0; col < 32; col++) {
+        pushTileIfVisible(col, row);
+      }
+    }
+  } else {
+    const tileRadius = drawDistance === 'c64' ? 1 : 2;
+    for (let dr = -tileRadius; dr <= tileRadius; dr++) {
+      const row = (pRow + dr + 32) & 31;
+      for (let dc = -tileRadius; dc <= tileRadius; dc++) {
+        const col = (pCol + dc + 32) & 31;
+        pushTileIfVisible(col, row);
+      }
     }
   }
   visibleTiles.sort((a, b) => b.depth - a.depth);
@@ -417,16 +442,17 @@ export function render3DViewport(
           objDef = craterObj;
         }
 
-        drawWorldObject(ctx, cam, objDef, ox, oy, oz, pal.draw, isNight, scale);
+        drawWorldObject(ctx, cam, objDef, ox, oy, oz, pal.draw, isNight, scale, maxDist);
       }
     }
   }
 
   // 3. Render 3D Enemy Aircraft Wireframes (`za`-`zm`, sorted back-to-front)
+  const maxEntityDist = drawDistance === 'full' ? 32000 : 9000;
   const sortedEnemies = state.enemies
     .filter((e) => e.active)
     .map((e) => ({ e, c: worldToCam(cam, e.x, e.y, e.z) }))
-    .filter((item) => item.c.z > 16 && item.c.z < 9000)
+    .filter((item) => item.c.z > 16 && item.c.z < maxEntityDist)
     .sort((a, b) => b.c.z - a.c.z);
 
   for (const { e: enemy, c: centerCam } of sortedEnemies) {

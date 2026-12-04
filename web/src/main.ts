@@ -12,6 +12,7 @@ import { DebriefScreen } from './screens/DebriefScreen';
 import { FlightScreen } from './screens/FlightScreen';
 import { PreFlightScreens } from './screens/PreFlightScreens';
 import { TitleScreen } from './screens/TitleScreen';
+import type { DrawDistanceMode } from './sim/renderer3d';
 import { generateMission } from './state/missionGen';
 import { applyDebriefToPilot, evaluateDebriefing } from './state/scoring';
 import {
@@ -34,6 +35,7 @@ class StealthFighterApp {
   private audio = new SidAudioEngine();
   private assets: GameAssets | null = null;
   private hiRes = true;
+  private drawDistance: DrawDistanceMode = 'full';
 
   private mode: ActiveMode = 'loading';
   private pilot: PilotRecord = loadPilotFromStorage() ?? createDefaultPilot('MAVERICK');
@@ -81,6 +83,22 @@ class StealthFighterApp {
       this.audio.playBeep(760, 0.05);
     });
 
+    const btnDist = document.getElementById('btn-dist')!;
+    const cycleDist = () => {
+      const order: DrawDistanceMode[] = ['full', 'extended', 'c64'];
+      this.drawDistance = order[(order.indexOf(this.drawDistance) + 1) % order.length];
+      btnDist.textContent =
+        this.drawDistance === 'full'
+          ? 'DRAW: FULL'
+          : this.drawDistance === 'extended'
+            ? 'DRAW: 5×5'
+            : 'DRAW: C64 3×3';
+      btnDist.classList.toggle('active', this.drawDistance === 'full');
+      this.audio.playBeep(760, 0.05);
+    };
+    btnDist.addEventListener('click', cycleDist);
+    btnDist.classList.add('active');
+
     const btnQuick = document.getElementById('btn-quickflight')!;
     btnQuick.addEventListener('click', () => {
       this.audio.unlock();
@@ -121,6 +139,11 @@ class StealthFighterApp {
         const btnAudio = document.getElementById('btn-audio')!;
         btnAudio.textContent = muted ? 'SFX: OFF' : 'SFX: ON';
         btnAudio.classList.toggle('active', !muted);
+        return;
+      }
+
+      if (e.code === 'BracketRight' && !(document.activeElement instanceof HTMLInputElement)) {
+        document.getElementById('btn-dist')?.click();
         return;
       }
 
@@ -286,7 +309,7 @@ class StealthFighterApp {
     } else if (this.mode === 'preflight' && this.preFlight) {
       this.preFlight.renderCanvas(this.ctx, w, h);
     } else if (this.mode === 'flight' && this.flightScreen) {
-      this.flightScreen.updateAndRender(this.ctx, w, h, dt);
+      this.flightScreen.updateAndRender(this.ctx, w, h, dt, this.drawDistance);
       this.statusLeft.textContent = this.flightScreen.getTelemetrySummary();
     } else if (this.mode === 'debrief' && this.debriefScreen) {
       this.debriefScreen.renderCanvas(this.ctx, w, h);

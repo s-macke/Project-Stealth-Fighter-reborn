@@ -395,7 +395,11 @@ export class PreFlightScreens {
         p.lastQuality = this.setupConfig.enemyQuality;
         p.lastLandingMode = this.setupConfig.landingMode;
 
-        const mission = generateMission(this.assets, this.setupConfig);
+        const mission = generateMission(
+          this.assets,
+          this.setupConfig,
+          this.getMission()?.missionId
+        );
         this.setMission(mission);
         this.view = 'mission_brief';
         this.renderUi();

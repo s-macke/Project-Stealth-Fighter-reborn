@@ -89,6 +89,13 @@ Extracted deterministically by `tools/extract_missions.py`, `tools/extract_world
   - Byte `11` (`$F002,X`): bits `7..5` = category (`$80` AAM, `$40` guided AGM/LGB, `$20` unguided bomb/camera/fuel), bits `4..2` = ammo count per bay (`1..4`), bits `1..0` = bay index (`0..3`).
   - Byte `18` (`$F16D,X`): target armor-class vulnerability bitmask (ANDed with `$E996[armor_class]` in `CHECK_GROUND_TARGET_HIT` `$8E3C`).
   - Bytes `19..22` (`$F15C`/`$F164`): 16-bit min and max release altitude (verified in `$8E44–$8E58`).
+- **138 Handcrafted MicroProse Missions & 25 Named Airbases** (`br` `$5C00–$9ED3` -> `build/world/missions.json`):
+  - `br` `$5F35` (5×23 B): per-region tension eligibility bitmask (`bit 0` Cold War, `bit 1` Limited, `bit 2` Conventional).
+  - `br` `$5FB6` (5×23×2 B): `(start_mission_id, count)` mapping each `(region, mission_type 0..22)` into `$609D`.
+  - `br` `$609D` (138 × 7 B): `[desc_ptr_lo, desc_ptr_hi, target_entity_id ($CF32), min_fuel ($CFBD), area_id ($8611), takeoff_base_id ($8399), landing_base_id ($8399)]` (`target_slot = target_entity_id - 4` for ground targets `>= 4`, `1..3` for A/A targets).
+  - `br` `$8399` (25 × 8 B): named takeoff/landing bases (`CV America, UD70`, `Ragusa Airbase UD15`, `Bahrain base`, `Banak`, `Ramstein`, etc.) with exact 16-bit `(x, y)`, heading byte, and carrier/land flag.
+  - `br` `$8611` (67 × 4 B): target/recon area boxes `[x_hi_min, x_hi_max, y_hi_min, y_hi_max]` (`$CF86–$CF89`).
+  - `br` `$8752` (5×4 B), `$8767` (5×9×6 B), `$89DF` (5×9×4 B), `$8A94` (16 SAM names), `$8B72` (5×23×4 B default bay loadouts), `$5EEE` (23 B night eligibility), and `$96F2`/`$9721` (23 mission briefing prefix/suffix templates).
 - **15 Enemy Aircraft Profiles** (`in` `$4392`, 6 B each) & **9 SAM Profiles** (`in` `$43FA`, 5 B each) & **`ai0`–`ai3`** (289 B each) -> `build/world/enemies.json`.
 - **31 Cockpit Warning Lamps** (`ld` `$02CF`/`$03CF` + `sb` `$C525`/`$C546` -> `build/world/math_tables.json` `"cockpit_lamps"`): exact `(row, col)` Color RAM coordinates and C64 lit color index for all 31 annunciators.
 - **62 Compressed HUD/Effect Sprites** (`lh` `$E000` -> `build/images/sprites/lh.png`): 62 × 24×21 C64 sprites compressed as `[lead_zeros, copy_bytes, tail_zeros, data...]` (`lead + copy + tail == 63`): HUD lock boxes/reticles (0–6), missile launch plumes (8–22), and explosion/flak/chaff clouds (27–61).

@@ -19,7 +19,7 @@ import {
   stepFlightPhysics,
   triggerEjection,
 } from '../sim/flightPhysics';
-import { render3DViewport } from '../sim/renderer3d';
+import { render3DViewport, type DrawDistanceMode } from '../sim/renderer3d';
 import {
   createInitialFlightState,
   type FlightSimState,
@@ -309,9 +309,9 @@ export class FlightScreen {
         s.waypointY = s.mission.primaryY;
         s.waypointLabel = s.mission.primaryTargetName;
       } else {
-        s.waypointX = s.mission.takeoffX;
-        s.waypointY = s.mission.takeoffY;
-        s.waypointLabel = s.mission.takeoffBaseName;
+        s.waypointX = s.mission.landingX;
+        s.waypointY = s.mission.landingY;
+        s.waypointLabel = s.mission.landingBaseName;
       }
       s.hudMessage = `INS WP #${s.waypointIdx + 1}: ${s.waypointLabel}`;
       s.hudMessageTimer = 2.2;
@@ -360,7 +360,8 @@ export class FlightScreen {
     ctx: CanvasRenderingContext2D,
     w: number,
     h: number,
-    dt: number
+    dt: number,
+    drawDistance: DrawDistanceMode = 'extended'
   ): void {
     const s = this.state;
 
@@ -408,7 +409,7 @@ export class FlightScreen {
       }
     }
 
-    render3DViewport(ctx, this.assets, s, w, h);
+    render3DViewport(ctx, this.assets, s, w, h, drawDistance);
     renderCockpit(ctx, this.assets, s, w, h);
 
     if (s.ended) {

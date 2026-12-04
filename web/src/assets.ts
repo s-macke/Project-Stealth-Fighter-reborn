@@ -243,6 +243,65 @@ export interface PalettesFile {
   theaters: TheaterPaletteEntry[];
 }
 
+export interface BrAirbase {
+  id: number;
+  name: string;
+  x: number;
+  y: number;
+  heading_byte: number;
+  is_carrier: boolean;
+  flags: number;
+}
+
+export interface BrAreaBox {
+  id: number;
+  x_hi_min: number;
+  x_hi_max: number;
+  y_hi_min: number;
+  y_hi_max: number;
+}
+
+export interface BrDefenseProfile {
+  tension: number;
+  enemy_quality: number;
+  has_radar_net: boolean;
+  fighter_id: number;
+  fighter_name: string;
+  fighter_skill: number;
+  aew_id: number;
+  has_aew: boolean;
+  sam_system_ids: number[];
+  sam_system_names: string[];
+}
+
+export interface BrMissionRecord {
+  id: number;
+  region: number;
+  mission_type: number;
+  tension_mask: number;
+  target_desc: string;
+  full_briefing: string;
+  target_entity_id: number;
+  target_slot: number;
+  min_fuel: number;
+  area_id: number;
+  area_box: BrAreaBox;
+  takeoff_base_id: number;
+  landing_base_id: number;
+  night_eligible: boolean;
+  is_air_to_air: boolean;
+  is_recon: boolean;
+  default_bays: [number, number, number, number];
+}
+
+export interface BrMissionsFile {
+  airbases: BrAirbase[];
+  sam_names: string[];
+  air_to_air_targets: number[][];
+  defense_profiles: BrDefenseProfile[][];
+  missions: BrMissionRecord[];
+}
+
 export interface GameAssets {
   theaters: TheaterData[];
   worldObjects: WorldTheaterObjects[];
@@ -253,6 +312,7 @@ export interface GameAssets {
   weapons: WeaponDef[];
   enemies: EnemiesFile;
   missionConfigs: MissionConfigsFile;
+  missions: BrMissionsFile;
   cockpitLamps: CockpitLampDef[];
   lhSprites: LhSpritesFile;
   /** Precomputed active-pixel centroid (cx, cy) for each of the 62 lh sprites */
@@ -386,6 +446,7 @@ export async function loadAllAssets(
     weapons,
     enemies,
     missionConfigs,
+    missions,
     mathTables,
     lhSprites,
     palettesFile,
@@ -396,6 +457,7 @@ export async function loadAllAssets(
     fetchJson<WeaponDef[]>('assets/data/weapons.json'),
     fetchJson<EnemiesFile>('assets/data/enemies.json'),
     fetchJson<MissionConfigsFile>('assets/data/mission_configs.json'),
+    fetchJson<BrMissionsFile>('assets/data/missions.json'),
     fetchJson<MathTablesFile>('assets/data/math_tables.json'),
     fetchJson<LhSpritesFile>('assets/data/lh_sprites.json'),
     fetchJson<PalettesFile>('assets/data/palettes.json'),
@@ -436,6 +498,7 @@ export async function loadAllAssets(
     weapons,
     enemies,
     missionConfigs,
+    missions,
     cockpitLamps: mathTables.cockpit_lamps,
     lhSprites,
     lhCentroids,
