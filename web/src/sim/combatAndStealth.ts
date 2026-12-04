@@ -286,7 +286,8 @@ export function stepCombatAndStealth(
   state.incomingMissileWarning = incomingThreat;
   if (incomingThreat) highestAlert = 3;
 
-  if (highestAlert >= 2 && state.rwrAlertLevel < 2) {
+  if (highestAlert >= 2 && state.rwrAlertLevel < 2 && state.rwrToneCooldown <= 0) {
+    state.rwrToneCooldown = 1.2;
     cb?.onSamAlert?.(highestAlert === 3);
   }
   state.rwrAlertLevel = highestAlert;
@@ -336,8 +337,13 @@ export function stepCombatAndStealth(
     cb?.onWeaponFire?.('cannon');
   }
 
-  // 7. Step Projectiles & Collisions
-  stepProjectiles(assets, state, dt, cb);
+  // 7. Step Projectiles & Collisions (sub-stepped during 4x time compression to prevent hitbox tunneling!)
+  const projSteps = state.timeCompression;
+  const subDt = dt / projSteps;
+  for (let i = 0; i < projSteps; i++) {
+    if (state.ended) break;
+    stepProjectiles(assets, state, subDt, cb);
+  }
 
   // 8. Step Effects
   for (const fx of state.effects) {
@@ -740,6 +746,42 @@ function stepEnemyAircraft(
   return false;
 }
 
+export interface WeaponRangeSpec {
+  lockRangeUnits: number;
+  fireRangeUnits: number;
+  lockRangeNm: number;
+  fireRangeNm: number;
+  missileSpeedUnitsPerSec: number;
+  ttlSec: number;
+}
+
+/**
+ * Exact C64 weapon lock range (`$F061/$F066`), fire range (`$F193/$F197`), cruise speed (`g[2]`),
+ * and flight duration derived directly from `data/extract/in` (`weapons.json`).
+ */
+export function getWeaponRangeSpec(wdef: WeaponDef): WeaponRangeSpec | null {
+  if (!wdef.is_guided) return null;
+  const g = wdef.guidance_params_CE62_CE57;
+  const b = wdef.ballistic_params_CF94_CF98;
+  if (!g || g.length < 5 || g[0] === 255 || !b || b.length < 2 || b[0] === 255) return null;
+
+  const lockRangeUnits = (g[0] | (g[1] << 8)) * 4;
+  const fireRangeUnits = (b[0] | (b[1] << 8)) * 4;
+  const rawSpeed = g[2]; // 15 (Penguin/Paveway) .. 70 (AMRAAM)
+  const missileSpeedUnitsPerSec = Math.max(48, Math.min(110, 34 + rawSpeed * 1.15)) * SPEED_TO_WORLD_UNITS;
+  // Exact C64 fireRange / speed (+15% tail-chase margin so shots fired at max range reliably reach target)
+  const ttlSec = Math.max(4, (fireRangeUnits * 1.15) / missileSpeedUnitsPerSec);
+
+  return {
+    lockRangeUnits,
+    fireRangeUnits,
+    lockRangeNm: lockRangeUnits / 650,
+    fireRangeNm: fireRangeUnits / 650,
+    missileSpeedUnitsPerSec,
+    ttlSec,
+  };
+}
+
 export function fireActiveBayWeapon(
   assets: GameAssets,
   state: FlightSimState,
@@ -840,14 +882,23 @@ export function fireActiveBayWeapon(
   bay.ammo -= 1;
   cb?.onWeaponFire?.(isBomb ? 'bomb' : 'missile');
 
-  // Find best air target in front hemisphere if firing AAM
+  const rangeSpec = getWeaponRangeSpec(wdef);
+
+  // Find best air target in front hemisphere within this missile's exact C64 lock range (`$F061/$F066`)
   let targetEnemyId: number | null = null;
   if (isAam) {
-    if (state.lockedEnemyId !== null && state.enemies.some((e) => e.id === state.lockedEnemyId)) {
-      targetEnemyId = state.lockedEnemyId;
-    } else {
-      let bestDist = 7500;
+    const maxLock = rangeSpec?.lockRangeUnits ?? 4500;
+    if (state.lockedEnemyId !== null) {
+      const locked = state.enemies.find((e) => e.id === state.lockedEnemyId && e.active);
+      if (locked) {
+        const d = Math.hypot(wrappedDelta(locked.x, state.x), wrappedDelta(locked.y, state.y));
+        if (d <= maxLock) targetEnemyId = locked.id;
+      }
+    }
+    if (targetEnemyId === null) {
+      let bestDist = maxLock;
       for (const e of state.enemies) {
+        if (!e.active) continue;
         const dx = wrappedDelta(e.x, state.x);
         const dy = wrappedDelta(e.y, state.y);
         const d = Math.hypot(dx, dy);
@@ -860,11 +911,13 @@ export function fireActiveBayWeapon(
     }
   }
 
-  const baseSpeed = isAam
-    ? 92 * SPEED_TO_WORLD_UNITS
-    : isGuided
-      ? 64 * SPEED_TO_WORLD_UNITS
-      : Math.max(25, state.airspeed) * SPEED_TO_WORLD_UNITS;
+  const baseSpeed = rangeSpec
+    ? rangeSpec.missileSpeedUnitsPerSec
+    : Math.max(25, state.airspeed) * SPEED_TO_WORLD_UNITS;
+  const projTtl = rangeSpec ? rangeSpec.ttlSec : 18;
+
+  const cosP = Math.cos(state.pitch);
+  const sinP = Math.sin(state.pitch);
 
   state.projectiles.push({
     id: state.nextEntityId++,
@@ -874,12 +927,12 @@ export function fireActiveBayWeapon(
     x: state.x,
     y: state.y,
     z: Math.max(GROUND_Z + 2, state.z - 2),
-    vx: Math.sin(state.heading) * baseSpeed,
-    vy: Math.cos(state.heading) * baseSpeed,
-    vz: isAam ? Math.sin(state.pitch) * baseSpeed * 0.25 : -10,
+    vx: Math.sin(state.heading) * (isAam ? cosP : 1) * baseSpeed,
+    vy: Math.cos(state.heading) * (isAam ? cosP : 1) * baseSpeed,
+    vz: isAam ? sinP * baseSpeed : -10,
     heading: state.heading,
     speed: baseSpeed,
-    ttl: isAam ? 10 : 18,
+    ttl: projTtl,
     targetEnemyId,
     targetGroundSlot: !isAam ? state.lockedGroundSlot : null,
     isGuided,
@@ -898,18 +951,40 @@ export function fireActiveBayWeapon(
 function fireCannonRound(state: FlightSimState): void {
   state.cannonAmmo = Math.max(0, state.cannonAmmo - 1);
   state.cannonCooldown = 0.09;
-  const spd = 115 * SPEED_TO_WORLD_UNITS;
+
+  // Exact isotropic 3D boresight unit vector matching renderer3d.ts `buildOrientationBasis`
+  // (No 0.25 Z compression — cannon tracers now fly dead-straight along crosshair at ANY pitch/roll!)
+  const sy = Math.sin(state.heading);
+  const cy = Math.cos(state.heading);
+  const sp = Math.sin(state.pitch);
+  const cp = Math.cos(state.pitch);
+  const sr = Math.sin(state.roll);
+  const cr = Math.cos(state.roll);
+
+  const fx = sy * cp;
+  const fy = cy * cp;
+  const fz = sp;
+
+  // Camera "up" axis so nose-gun muzzle sits cleanly 3 units below cockpit eye even while banked/inverted
+  const ux = cy * sr - sy * sp * cr;
+  const uy = -sy * sr - cy * sp * cr;
+  const uz = cp * cr;
+
+  const spd = Math.max(150, state.airspeed + 115) * SPEED_TO_WORLD_UNITS;
+  const muzzleFwd = 32;
+  const muzzleDown = 3;
+
   state.projectiles.push({
     id: state.nextEntityId++,
     kind: 'player_cannon',
     weaponName: '20MM VULCAN',
     weaponId: -1,
-    x: state.x,
-    y: state.y,
-    z: Math.max(GROUND_Z + 1, state.z - 1),
-    vx: Math.sin(state.heading) * Math.cos(state.pitch) * spd,
-    vy: Math.cos(state.heading) * Math.cos(state.pitch) * spd,
-    vz: Math.sin(state.pitch) * spd * 0.25,
+    x: wrapWorldCoord(state.x + fx * muzzleFwd - ux * muzzleDown),
+    y: wrapWorldCoord(state.y + fy * muzzleFwd - uy * muzzleDown),
+    z: Math.max(GROUND_Z + 1, state.z + 6 + fz * muzzleFwd - uz * muzzleDown),
+    vx: fx * spd,
+    vy: fy * spd,
+    vz: fz * spd,
     heading: state.heading,
     speed: spd,
     ttl: 2.0,
@@ -943,11 +1018,11 @@ function stepProjectiles(
         if (tgt) {
           const dx = wrappedDelta(tgt.x, p.x);
           const dy = wrappedDelta(tgt.y, p.y);
-          const dz = (tgt.z - p.z) * 4;
+          const dz = tgt.z - p.z;
           const d3 = Math.max(1, Math.hypot(dx, dy, dz));
           p.vx = (dx / d3) * p.speed;
           p.vy = (dy / d3) * p.speed;
-          p.vz = ((tgt.z - p.z) / Math.max(1, d3)) * p.speed;
+          p.vz = (dz / d3) * p.speed;
           p.heading = wrapAngle(Math.atan2(dx, dy));
         }
       } else if (p.targetGroundSlot !== null) {
@@ -1030,7 +1105,8 @@ function stepProjectiles(
     if (p.kind === 'player_missile' || p.kind === 'player_cannon') {
       for (const e of state.enemies) {
         if (!e.active) continue;
-        const d = Math.hypot(wrappedDelta(e.x, p.x), wrappedDelta(e.y, p.y), (e.z - p.z) * 4);
+        // Isotropic 1:1 3D collision distance matching visual 3D renderer
+        const d = Math.hypot(wrappedDelta(e.x, p.x), wrappedDelta(e.y, p.y), e.z - p.z);
         const hitRad = p.kind === 'player_cannon' ? 115 : 155;
         if (d < hitRad) {
           e.hp -= p.kind === 'player_cannon' ? 1 : 3;

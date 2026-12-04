@@ -14,6 +14,7 @@
 
 import type { GameAssets } from '../assets';
 import type { SidAudioEngine } from '../audio/sidAudio';
+import { getWeaponRangeSpec } from '../sim/combatAndStealth';
 import { generateMission } from '../state/missionGen';
 import {
   LANDING_MODE_NAMES,
@@ -34,7 +35,6 @@ import {
 export type PreFlightView =
   | 'pilot_clipboard'
   | 'mission_setup'
-  | 'notebook_hub'
   | 'mission_brief'
   | 'intel_brief'
   | 'arming';
@@ -87,11 +87,12 @@ export class PreFlightScreens {
   public onKeyDown(e: KeyboardEvent): void {
     if (this.editingCallsign) return;
     if (e.key === 'Escape') {
-      if (this.view === 'mission_brief' || this.view === 'intel_brief' || this.view === 'arming') {
-        this.audio.playBeep(520, 0.05);
-        this.view = 'notebook_hub';
-        this.renderUi();
-      } else if (this.view === 'mission_setup') {
+      if (
+        this.view === 'mission_brief' ||
+        this.view === 'intel_brief' ||
+        this.view === 'arming' ||
+        this.view === 'mission_setup'
+      ) {
         this.audio.playBeep(520, 0.05);
         this.view = 'pilot_clipboard';
         this.renderUi();
@@ -135,21 +136,28 @@ export class PreFlightScreens {
         const opt = this.overlay.querySelector(`[data-opt="${Number(e.key) - 1}"]`) as HTMLElement | null;
         opt?.click();
       }
-    } else if (this.view === 'mission_brief' || this.view === 'intel_brief') {
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        (this.overlay.querySelector('#btn-to-arm') as HTMLButtonElement | null)?.click();
-      }
-    } else if (this.view === 'notebook_hub') {
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
+    } else if (this.view === 'mission_brief' || this.view === 'intel_brief' || this.view === 'arming') {
+      if (e.key === '1') {
+        this.audio.playBeep(720, 0.05);
+        this.view = 'mission_brief';
+        this.renderUi();
+      } else if (e.key === '2') {
+        this.audio.playBeep(720, 0.05);
+        this.view = 'intel_brief';
+        this.renderUi();
+      } else if (e.key === '3') {
+        this.audio.playBeep(720, 0.05);
         this.view = 'arming';
         this.renderUi();
-      }
-    } else if (this.view === 'arming') {
-      if (e.key === 'Enter') {
+      } else if (e.key === 'Enter') {
         e.preventDefault();
-        (this.overlay.querySelector('#btn-launch') as HTMLButtonElement | null)?.click();
+        if (this.view === 'arming') {
+          (this.overlay.querySelector('#btn-launch') as HTMLButtonElement | null)?.click();
+        } else {
+          this.audio.playBeep(880, 0.06);
+          this.view = 'arming';
+          this.renderUi();
+        }
       }
     }
   }
@@ -159,11 +167,9 @@ export class PreFlightScreens {
     const bgKey =
       this.view === 'pilot_clipboard' || this.view === 'mission_setup'
         ? 'cl'
-        : this.view === 'notebook_hub'
-          ? 'nb'
-          : this.view === 'arming'
-            ? 'am'
-            : 'cb';
+        : this.view === 'arming'
+          ? 'am'
+          : 'cb';
     const img = this.assets.images[bgKey];
     if (img) {
       ctx.drawImage(img, 0, 0, w, h);
@@ -188,7 +194,6 @@ export class PreFlightScreens {
   private renderUi(): void {
     if (this.view === 'pilot_clipboard') this.renderPilotClipboard();
     else if (this.view === 'mission_setup') this.renderMissionSetup();
-    else if (this.view === 'notebook_hub') this.renderNotebookHub();
     else if (this.view === 'mission_brief') this.renderBriefing(false);
     else if (this.view === 'intel_brief') this.renderBriefing(true);
     else if (this.view === 'arming') this.renderArming();
@@ -425,51 +430,32 @@ export class PreFlightScreens {
     this.overlay.querySelector('#btn-next')?.addEventListener('click', advance);
   }
 
-  private renderNotebookHub(): void {
-    const m = this.getMission();
-    if (!m) {
-      this.view = 'mission_setup';
-      this.renderUi();
-      return;
-    }
-
-    this.overlay.innerHTML = `
-      <div class="c64-panel" style="left: 10%; top: 9%; width: 80%;">
-        <h2>MISSION NOTEBOOK HUB (NB) &mdash; OP ${m.codeName}</h2>
-        <div style="color:#a9ff9f; margin-bottom:8px; font-size:0.9em;">
-          ${REGION_NAMES[m.config.region]} &bull; Primary: ${m.primaryTargetName} &bull; ${m.isNight ? 'NIGHT' : 'DAY'}
-        </div>
-        <ul class="c64-menu-list">
-          <li class="c64-menu-item selected" data-hub="arm">
-            <span>ARM YOUR PLANE &amp; LAUNCH SORTIE</span><span class="c64-badge">AM &rarr; FLIGHT</span>
-          </li>
-          <li class="c64-menu-item" data-hub="brief">
-            <span>MISSION BRIEF &amp; FLIGHT PLAN</span><span>CB + Minimap</span>
-          </li>
-          <li class="c64-menu-item" data-hub="intel">
-            <span>INTELLIGENCE BRIEFING</span><span>Air Defenses</span>
-          </li>
-          <li class="c64-menu-item" data-hub="new_mission">
-            <span>SELECT NEW MISSION</span><span>Change Mission</span>
-          </li>
-          <li class="c64-menu-item" data-hub="leave">
-            <span>GO ON LEAVE (PILOT ROSTER)</span><span>CL Screen</span>
-          </li>
-        </ul>
+  private renderMissionTabBar(active: 'mission_brief' | 'intel_brief' | 'arming'): string {
+    return `
+      <div class="c64-tabbar">
+        <button class="c64-tab ${active === 'mission_brief' ? 'active' : ''}" data-tab="mission_brief">1. MISSION BRIEF</button>
+        <button class="c64-tab ${active === 'intel_brief' ? 'active' : ''}" data-tab="intel_brief">2. INTEL BRIEF</button>
+        <button class="c64-tab ${active === 'arming' ? 'active' : ''}" data-tab="arming">3. ARM PLANE</button>
+        <button class="c64-tab subtle" data-tab="new_mission">NEW MISSION</button>
+        <button class="c64-tab subtle" data-tab="roster">PILOT ROSTER</button>
       </div>
     `;
+  }
 
-    this.overlay.querySelectorAll('[data-hub]').forEach((el) => {
+  private bindMissionTabBar(): void {
+    this.overlay.querySelectorAll('[data-tab]').forEach((el) => {
       el.addEventListener('click', () => {
-        const act = (el as HTMLElement).dataset.hub;
-        this.audio.playBeep(760, 0.06);
-        if (act === 'arm') this.view = 'arming';
-        else if (act === 'brief') this.view = 'mission_brief';
-        else if (act === 'intel') this.view = 'intel_brief';
-        else if (act === 'new_mission') {
+        const tab = (el as HTMLElement).dataset.tab;
+        this.statusFlash = '';
+        this.audio.playBeep(720, 0.05);
+        if (tab === 'mission_brief' || tab === 'intel_brief' || tab === 'arming') {
+          this.view = tab;
+        } else if (tab === 'new_mission') {
           this.setupStep = 0;
           this.view = 'mission_setup';
-        } else if (act === 'leave') this.view = 'pilot_clipboard';
+        } else if (tab === 'roster') {
+          this.view = 'pilot_clipboard';
+        }
         this.renderUi();
       });
     });
@@ -479,34 +465,32 @@ export class PreFlightScreens {
     const m = this.getMission();
     if (!m) return;
     const lines = isIntel ? m.intelSummary : m.briefingLines;
+    const activeTab = isIntel ? 'intel_brief' : 'mission_brief';
 
     this.overlay.innerHTML = `
-      <div class="c64-panel" style="left: 5%; top: 34%; width: 90%;">
-        <h2>${isIntel ? 'INTELLIGENCE BRIEFING (CB)' : `MISSION BRIEFING — OPERATION ${m.codeName}`}</h2>
+      <div class="c64-panel" style="left: 5%; top: 32%; width: 90%;">
+        ${this.renderMissionTabBar(activeTab)}
+        <h2>${isIntel ? `INTELLIGENCE BRIEFING &mdash; ${REGION_NAMES[m.config.region].toUpperCase()}` : `OPERATION ${m.codeName} &mdash; ${REGION_NAMES[m.config.region].toUpperCase()}`}</h2>
         <div style="display:flex; flex-direction:column; gap:3px; font-size:0.88em;">
           ${lines.map((l) => `<div>&bull; ${escapeHtml(l)}</div>`).join('')}
         </div>
-        <div class="c64-btn-row">
-          <button class="c64-btn primary" id="btn-to-arm">ARM YOUR PLANE &rarr;</button>
-          <button class="c64-btn" id="btn-to-hub">NOTEBOOK HUB</button>
-          <button class="c64-btn" id="btn-toggle-brief">${isIntel ? 'VIEW MISSION BRIEF' : 'VIEW INTEL BRIEF'}</button>
+        <div class="c64-btn-row" style="justify-content:space-between;">
+          <button class="c64-btn" id="btn-reroll">REROLL MISSION</button>
+          <button class="c64-btn primary" id="btn-to-arm">PROCEED TO ARM PLANE &rarr;</button>
         </div>
       </div>
     `;
 
+    this.bindMissionTabBar();
+    this.overlay.querySelector('#btn-reroll')?.addEventListener('click', () => {
+      this.audio.playBeep(760, 0.06);
+      const next = generateMission(this.assets, m.config, m.missionId);
+      this.setMission(next);
+      this.renderUi();
+    });
     this.overlay.querySelector('#btn-to-arm')?.addEventListener('click', () => {
       this.audio.playBeep(880, 0.06);
       this.view = 'arming';
-      this.renderUi();
-    });
-    this.overlay.querySelector('#btn-to-hub')?.addEventListener('click', () => {
-      this.audio.playBeep(660, 0.05);
-      this.view = 'notebook_hub';
-      this.renderUi();
-    });
-    this.overlay.querySelector('#btn-toggle-brief')?.addEventListener('click', () => {
-      this.audio.playBeep(720, 0.05);
-      this.view = isIntel ? 'mission_brief' : 'intel_brief';
       this.renderUi();
     });
   }
@@ -534,17 +518,19 @@ export class PreFlightScreens {
     const curWid = m.bayWeapons[this.selectedBay];
 
     this.overlay.innerHTML = `
-      <div class="c64-panel" style="left: 4%; top: 5%; width: 92%; max-height: 90%; display:flex; flex-direction:column;">
-        <h2>4-BAY INTERNAL WEAPONS LOADOUT (AM) &mdash; BAY ${this.selectedBay + 1} &bull; FUEL: ${totalFuelLbs.toLocaleString()} LBS</h2>
+      <div class="c64-panel" style="left: 4%; top: 4%; width: 92%; max-height: 92%; display:flex; flex-direction:column;">
+        ${this.renderMissionTabBar('arming')}
+        <h2>4-BAY WEAPONS LOADOUT (BAY ${this.selectedBay + 1}) &mdash; FUEL: ${totalFuelLbs.toLocaleString()} LBS</h2>
         <div style="display:flex; gap:6px; margin-bottom:8px;">${bayCards}</div>
-        <div style="display:grid; grid-template-columns: 1fr 1fr; gap:2px 10px; overflow-y:auto; max-height:46vh; font-size:0.85em;">
+        <div style="display:grid; grid-template-columns: 1fr 1fr; gap:2px 10px; overflow-y:auto; max-height:44vh; font-size:0.85em;">
           ${this.assets.weapons
             .map((w) => {
+              const spec = getWeaponRangeSpec(w);
               const tag =
                 w.category === 'air_to_air'
-                  ? 'AAM'
+                  ? `AAM ${spec ? `${spec.fireRangeNm.toFixed(1)}NM` : ''}`
                   : w.category === 'guided_air_to_ground'
-                    ? 'GUIDED'
+                    ? `AG ${spec ? `${spec.fireRangeNm.toFixed(1)}NM` : ''}`
                     : w.category === 'camera'
                       ? 'RECON'
                       : w.category === 'fuel_tank'
@@ -560,8 +546,7 @@ export class PreFlightScreens {
             .join('')}
         </div>
         ${this.statusFlash ? `<div style="margin-top:4px; color:#edf171; font-size:0.85em;">${escapeHtml(this.statusFlash)}</div>` : ''}
-        <div class="c64-btn-row" style="justify-content:space-between;">
-          <button class="c64-btn" id="btn-arm-back">&larr; NOTEBOOK</button>
+        <div class="c64-btn-row" style="justify-content:flex-end;">
           <button class="c64-btn primary" id="btn-launch" style="font-weight:bold; padding:6px 16px;">
             ARMING COMPLETE &mdash; LAUNCH 60 FPS SORTIE &rarr;
           </button>
@@ -569,6 +554,7 @@ export class PreFlightScreens {
       </div>
     `;
 
+    this.bindMissionTabBar();
     this.overlay.querySelectorAll('[data-bay]').forEach((el) => {
       el.addEventListener('click', () => {
         this.selectedBay = Number((el as HTMLElement).dataset.bay);
@@ -594,11 +580,6 @@ export class PreFlightScreens {
         this.audio.playBeep(840, 0.05);
         this.renderUi();
       });
-    });
-
-    this.overlay.querySelector('#btn-arm-back')?.addEventListener('click', () => {
-      this.view = 'notebook_hub';
-      this.renderUi();
     });
 
     this.overlay.querySelector('#btn-launch')?.addEventListener('click', () => {

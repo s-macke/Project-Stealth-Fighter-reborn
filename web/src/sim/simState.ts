@@ -11,6 +11,13 @@ export interface BaySlotState {
   ammo: number;
 }
 
+export interface InsWaypoint {
+  x: number;
+  y: number;
+  label: string;
+  kind: 'primary' | 'home' | 'custom';
+}
+
 export interface EnemyAircraftEntity {
   id: number;
   active: boolean;
@@ -211,7 +218,9 @@ export interface FlightSimState {
   lockedTargetKind: 'ground' | 'air' | 'waypoint';
   lockedGroundSlot: number;
   lockedEnemyId: number | null;
-  waypointIdx: 0 | 1; // INS waypoint 1 (Primary) / 2 (Home Base)
+  /** 4-Waypoint INS Flight Plan (WP1=Primary, WP2=Home Base, WP3=Stealth Ingress, WP4=Stealth Egress) */
+  waypoints: [InsWaypoint, InsWaypoint, InsWaypoint, InsWaypoint];
+  waypointIdx: 0 | 1 | 2 | 3;
   waypointX: number;
   waypointY: number;
   waypointLabel: string;
@@ -232,10 +241,15 @@ export interface FlightSimState {
   timeCompression: 1 | 4;
   paused: boolean;
   elapsedSec: number;
+  /** Real wall-clock seconds (unaffected by 4x time compression) for steady UI/lamp blinking */
+  uiClockSec: number;
   hudMessage: string;
   hudMessageTimer: number;
   stallWarning: boolean;
+  stallWarningTimer: number;
   lowAltWarning: boolean;
+  lowAltWarningTimer: number;
+  rwrToneCooldown: number;
   bingoFuel: boolean;
 
   // Combat / mission counters (exact C64 $CF32/$CF33/$CF34/$CF35)
@@ -265,6 +279,47 @@ function parseTerrainMaskZones(stagingBlock: number[] | undefined): TerrainMaskZ
     zones.push({ xHiMin: xMin, xHiMax: xMax, yHiMin: yMin, yHiMax: yMax, maxZHi });
   }
   return zones;
+}
+
+function wrapCoord64k(v: number): number {
+  const m = Math.round(v) % 65536;
+  return m < 0 ? m + 65536 : m;
+}
+
+function buildFlankingWaypoint(
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  sideSign: 1 | -1,
+  label: string
+): InsWaypoint {
+  let dx = ((((bx - ax + 32768) % 65536) + 65536) % 65536) - 32768;
+  let dy = ((((by - ay + 32768) % 65536) + 65536) % 65536) - 32768;
+  const dist = Math.hypot(dx, dy);
+  if (dist < 100) {
+    dx = 4096;
+    dy = 0;
+  }
+  // Offset laterally by 26% of leg length to route around direct SAM corridor
+  const off = Math.min(4800, Math.max(1400, dist * 0.26)) * sideSign;
+  const invLen = 1 / Math.max(1, Math.hypot(dx, dy));
+  const px = -dy * invLen;
+  const py = dx * invLen;
+  return {
+    x: wrapCoord64k(ax + dx * 0.5 + px * off),
+    y: wrapCoord64k(ay + dy * 0.5 + py * off),
+    label,
+    kind: 'custom',
+  };
+}
+
+export function selectWaypoint(state: FlightSimState, idx: 0 | 1 | 2 | 3): void {
+  state.waypointIdx = idx;
+  const wp = state.waypoints[idx];
+  state.waypointX = wp.x;
+  state.waypointY = wp.y;
+  state.waypointLabel = wp.label;
 }
 
 export function createInitialFlightState(
@@ -356,6 +411,41 @@ export function createInitialFlightState(
   // Verified in.asm:$3CD4: base fuel = $9600 (38,400), cap $F600 (62,976)
   const baseFuel = 0x9600;
 
+  const wpPrimary: InsWaypoint = {
+    x: mission.primaryX,
+    y: mission.primaryY,
+    label: mission.primaryTargetName,
+    kind: 'primary',
+  };
+  const wpHome: InsWaypoint = {
+    x: mission.landingX,
+    y: mission.landingY,
+    label: mission.landingBaseName,
+    kind: 'home',
+  };
+  const wpIngress = buildFlankingWaypoint(
+    mission.takeoffX,
+    mission.takeoffY,
+    mission.primaryX,
+    mission.primaryY,
+    1,
+    'STEALTH INGRESS'
+  );
+  const wpEgress = buildFlankingWaypoint(
+    mission.primaryX,
+    mission.primaryY,
+    mission.landingX,
+    mission.landingY,
+    -1,
+    'STEALTH EGRESS'
+  );
+  const waypoints: [InsWaypoint, InsWaypoint, InsWaypoint, InsWaypoint] = [
+    wpPrimary,
+    wpHome,
+    wpIngress,
+    wpEgress,
+  ];
+
   return {
     mission,
     theater,
@@ -425,10 +515,11 @@ export function createInitialFlightState(
     lockedTargetKind: mission.isAirToAir ? 'waypoint' : 'ground',
     lockedGroundSlot: mission.primaryTargetSlot,
     lockedEnemyId: null,
+    waypoints,
     waypointIdx: 0,
-    waypointX: mission.primaryX,
-    waypointY: mission.primaryY,
-    waypointLabel: mission.primaryTargetName,
+    waypointX: wpPrimary.x,
+    waypointY: wpPrimary.y,
+    waypointLabel: wpPrimary.label,
 
     groundTargets,
     enemies: [],
@@ -448,12 +539,16 @@ export function createInitialFlightState(
     timeCompression: 1,
     paused: false,
     elapsedSec: 0,
+    uiClockSec: 0,
     hudMessage: mission.takeoffIsCarrier
       ? 'CARRIER DECK READY — ADVANCE THROTTLE (0/+) FOR CATAPULT LAUNCH'
       : 'RUNWAY READY — ADVANCE THROTTLE (0/+) TO TAKE OFF',
     hudMessageTimer: 6.5,
     stallWarning: false,
+    stallWarningTimer: 0,
     lowAltWarning: false,
+    lowAltWarningTimer: 0,
+    rwrToneCooldown: 0,
     bingoFuel: false,
 
     primaryDestroyed: false,

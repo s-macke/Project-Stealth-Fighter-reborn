@@ -330,6 +330,105 @@ def export_d3_blueprint_json(extract_dir: Path, out_path: Path) -> None:
     )
 
 
+def export_c64_charset_json(extract_dir: Path, out_path: Path) -> None:
+    """Export authentic 1987 MicroProse C64 8x8 bitmap fonts directly from `data/extract/f0` & `am`.
+
+    - `cockpit` (advance 6 px, height 8 px): condensed C64 HUD/MFD font from `f0` ($00-$2A, $31-$3F),
+      copied by `s` from $C000 -> $5800 for in-flight displays.
+    - `ui` (advance 8 px, height 8 px): full upper+lowercase C64 font from `am` ($01-$4E) + `f0` symbols.
+    """
+    f0 = render_vic.load_asset_bytes(extract_dir, "f0")[0]
+    am = render_vic.load_asset_bytes(extract_dir, "am")[0]
+
+    def g(buf: bytes, idx: int) -> list[int]:
+        return list(buf[idx * 8 : idx * 8 + 8])
+
+    # Supplemental crisp C64-style glyphs for ASCII punctuation not present in f0/am
+    extra_6: dict[str, list[int]] = {
+        " ": [0, 0, 0, 0, 0, 0, 0, 0],
+        "/": [0x00, 0x0C, 0x0C, 0x18, 0x30, 0x30, 0x60, 0x00],
+        "(": [0x00, 0x18, 0x30, 0x30, 0x30, 0x30, 0x18, 0x00],
+        ")": [0x00, 0x30, 0x18, 0x18, 0x18, 0x18, 0x30, 0x00],
+        "+": [0x00, 0x00, 0x30, 0x30, 0xFC, 0x30, 0x30, 0x00],
+        "%": [0x00, 0xCC, 0xCC, 0x18, 0x30, 0xCC, 0xCC, 0x00],
+        "#": [0x00, 0x48, 0xFC, 0x48, 0x48, 0xFC, 0x48, 0x00],
+        "[": [0x00, 0x78, 0x60, 0x60, 0x60, 0x60, 0x78, 0x00],
+        "]": [0x00, 0x78, 0x18, 0x18, 0x18, 0x18, 0x78, 0x00],
+        "|": [0x00, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x00],
+        "_": [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFC, 0x00],
+        "*": [0x00, 0x00, 0xCC, 0x78, 0xFC, 0x78, 0xCC, 0x00],
+        "&": [0x00, 0x78, 0xCC, 0x70, 0xDC, 0xCC, 0x76, 0x00],
+    }
+    extra_8: dict[str, list[int]] = {
+        " ": [0, 0, 0, 0, 0, 0, 0, 0],
+        "+": [0x00, 0x18, 0x18, 0x7E, 0x18, 0x18, 0x00, 0x00],
+        "%": [0x00, 0x62, 0x64, 0x08, 0x10, 0x26, 0x46, 0x00],
+        "#": [0x00, 0x36, 0x7F, 0x36, 0x36, 0x7F, 0x36, 0x00],
+        "[": [0x00, 0x3C, 0x30, 0x30, 0x30, 0x30, 0x3C, 0x00],
+        "]": [0x00, 0x3C, 0x0C, 0x0C, 0x0C, 0x0C, 0x3C, 0x00],
+        "|": [0x00, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x00],
+        "_": [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x7E, 0x00],
+        "*": [0x00, 0x00, 0x66, 0x3C, 0xFF, 0x3C, 0x66, 0x00],
+    }
+
+    cockpit: dict[str, list[int]] = dict(extra_6)
+    for d in range(10):
+        cockpit[chr(ord("0") + d)] = g(f0, d)
+    for i in range(26):
+        cockpit[chr(ord("A") + i)] = g(f0, 0x11 + i)
+    cockpit[":"] = g(f0, 0x0A)
+    cockpit["."] = g(f0, 0x0B)
+    cockpit[","] = g(f0, 0x0C)
+    cockpit["-"] = g(f0, 0x0D)
+    cockpit["'"] = g(f0, 0x0E)
+    cockpit["?"] = g(f0, 0x0F)
+    cockpit["!"] = g(f0, 0x10)
+    cockpit['"'] = g(f0, 0x31)
+    cockpit["°"] = g(f0, 0x34)
+    cockpit[";"] = g(f0, 0x3B)
+    cockpit["<"] = g(f0, 0x3C)
+    cockpit["="] = g(f0, 0x3D)
+    cockpit[">"] = g(f0, 0x3E)
+
+    ui: dict[str, list[int]] = dict(extra_8)
+    for i in range(26):
+        ui[chr(ord("A") + i)] = g(am, 0x01 + i)
+        ui[chr(ord("a") + i)] = g(am, 0x2C + i)
+    for d in range(10):
+        ui[chr(ord("0") + d)] = g(am, 0x1B + d)
+    ui["."] = g(am, 0x25)
+    ui[","] = g(am, 0x26)
+    ui["-"] = g(am, 0x27)
+    ui[":"] = g(am, 0x2A)
+    ui["'"] = g(am, 0x2B)
+    ui[";"] = g(am, 0x46)
+    ui["&"] = g(am, 0x4B)
+    ui["("] = g(am, 0x4C)
+    ui[")"] = g(am, 0x4D)
+    ui["/"] = g(am, 0x4E)
+    ui["!"] = g(f0, 0x30)
+    ui['"'] = g(f0, 0x31)
+    ui["°"] = g(f0, 0x34)
+    ui["<"] = g(f0, 0x3C)
+    ui["="] = g(f0, 0x3D)
+    ui[">"] = g(f0, 0x3E)
+    ui["?"] = g(f0, 0x3F)
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(
+        json.dumps(
+            {
+                "cockpit_advance": 7,
+                "ui_advance": 8,
+                "height": 8,
+                "cockpit": cockpit,
+                "ui": ui,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+
 def export_lh_sprites_json(extract_dir: Path, out_path: Path) -> None:
     """Decode all 62 compressed 24x21 HUD/effect sprites from `lh` ($E000) into JSON bitmasks."""
     data = render_vic.load_asset_bytes(extract_dir, "lh")[0]
@@ -401,9 +500,10 @@ def main(argv: list[str] | None = None) -> int:
     if old_cp.exists():
         old_cp.unlink()
 
-    print("[5/5] Exporting title parallax layers, d3 F-19 blueprint & 62 lh HUD/effect sprites...")
+    print("[5/5] Exporting title parallax layers, d3 F-19 blueprint, C64 charsets & 62 lh HUD/effect sprites...")
     export_title_parallax_layers(extract_dir, img_dir / "title")
     export_d3_blueprint_json(extract_dir, data_dir / "d3_blueprint.json")
+    export_c64_charset_json(extract_dir, data_dir / "c64_charset.json")
     export_lh_sprites_json(extract_dir, data_dir / "lh_sprites.json")
 
     print(f"Done! Web assets written to {out_dir}")

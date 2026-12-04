@@ -224,6 +224,14 @@ export interface LhSpritesFile {
   sprites: number[][];
 }
 
+export interface C64CharsetFile {
+  cockpit_advance: number;
+  ui_advance: number;
+  height: number;
+  cockpit: Record<string, number[]>;
+  ui: Record<string, number[]>;
+}
+
 export interface PaletteModeData {
   raw_8bytes: number[];
   sky: number;
@@ -366,6 +374,7 @@ export interface GameAssets {
   missions: BrMissionsFile;
   debriefData: DebriefDataFile;
   cockpitLamps: CockpitLampDef[];
+  c64Charset: C64CharsetFile;
   lhSprites: LhSpritesFile;
   /** Precomputed active-pixel centroid (cx, cy) for each of the 62 lh sprites */
   lhCentroids: [number, number][];
@@ -502,6 +511,7 @@ export async function loadAllAssets(
     missions,
     debriefData,
     mathTables,
+    c64Charset,
     lhSprites,
     d3Blueprint,
     palettesFile,
@@ -515,6 +525,7 @@ export async function loadAllAssets(
     fetchJson<BrMissionsFile>('assets/data/missions.json'),
     fetchJson<DebriefDataFile>('assets/data/debrief_data.json'),
     fetchJson<MathTablesFile>('assets/data/math_tables.json'),
+    fetchJson<C64CharsetFile>('assets/data/c64_charset.json'),
     fetchJson<LhSpritesFile>('assets/data/lh_sprites.json'),
     fetchJson<D3BlueprintFile>('assets/data/d3_blueprint.json'),
     fetchJson<PalettesFile>('assets/data/palettes.json'),
@@ -558,6 +569,7 @@ export async function loadAllAssets(
     missions,
     debriefData,
     cockpitLamps: mathTables.cockpit_lamps,
+    c64Charset,
     lhSprites,
     lhCentroids,
     d3Blueprint,

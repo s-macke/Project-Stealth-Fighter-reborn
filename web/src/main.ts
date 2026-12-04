@@ -119,6 +119,16 @@ class StealthFighterApp {
     // Global pointer unlock for browser Web Audio autoplay policy
     window.addEventListener('pointerdown', () => this.audio.unlock(), { passive: true });
 
+    // Click inside Left MFD on canvas during flight to plot active INS waypoint (#1-#4)
+    this.canvas.addEventListener('pointerdown', (e) => {
+      if (this.mode !== 'flight' || !this.flightScreen) return;
+      const rect = this.canvas.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const normX = (e.clientX - rect.left) / rect.width;
+      const normY = (e.clientY - rect.top) / rect.height;
+      this.flightScreen.onCanvasClick(normX, normY);
+    });
+
     // Prevent stuck flight keys on Alt-Tab / window focus loss / tab hide
     window.addEventListener('blur', () => this.flightScreen?.resetInput());
     document.addEventListener('visibilitychange', () => {
@@ -309,8 +319,11 @@ class StealthFighterApp {
     } else if (this.mode === 'preflight' && this.preFlight) {
       this.preFlight.renderCanvas(this.ctx, w, h);
     } else if (this.mode === 'flight' && this.flightScreen) {
-      this.flightScreen.updateAndRender(this.ctx, w, h, dt, this.drawDistance);
-      this.statusLeft.textContent = this.flightScreen.getTelemetrySummary();
+      const fs = this.flightScreen;
+      fs.updateAndRender(this.ctx, w, h, dt, this.drawDistance);
+      if (this.mode === 'flight' && this.flightScreen === fs) {
+        this.statusLeft.textContent = fs.getTelemetrySummary();
+      }
     } else if (this.mode === 'debrief' && this.debriefScreen) {
       this.debriefScreen.renderCanvas(this.ctx, w, h);
     }

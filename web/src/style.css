@@ -233,6 +233,48 @@ button.active {
   background: #368830;
 }
 
+.c64-tabbar {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid rgba(117, 206, 200, 0.45);
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.c64-tab {
+  background: #171a2b;
+  color: #b8c7ff;
+  border: 1px solid #485478;
+  padding: 3px 8px;
+  font-size: 0.85em;
+  letter-spacing: 0.03em;
+}
+
+.c64-tab:hover {
+  background: #2e2c9b;
+  color: #edf171;
+  border-color: #75cec8;
+}
+
+.c64-tab.active {
+  background: #2e2c9b;
+  color: #edf171;
+  border-color: #edf171;
+  font-weight: bold;
+}
+
+.c64-tab.subtle {
+  margin-left: auto;
+  background: #111420;
+  color: #75cec8;
+}
+
+.c64-tab.subtle + .c64-tab.subtle {
+  margin-left: 0;
+}
+
 .c64-hint {
   position: absolute;
   bottom: 8px;

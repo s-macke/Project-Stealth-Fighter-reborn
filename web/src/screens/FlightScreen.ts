@@ -18,10 +18,13 @@ import {
   altitudeFeet,
   stepFlightPhysics,
   triggerEjection,
+  wrapWorldCoord,
 } from '../sim/flightPhysics';
+import { drawC64Text } from '../sim/c64Font';
 import { render3DViewport, type DrawDistanceMode } from '../sim/renderer3d';
 import {
   createInitialFlightState,
+  selectWaypoint,
   type FlightSimState,
   type RightMfdMode,
   type SimInputState,
@@ -114,8 +117,8 @@ export class FlightScreen {
     // Ignore all flight controls once mission has ended (prevents Shift+E during endDelay!)
     if (s.ended) return;
 
-    // Pause toggle works while paused or unpaused
-    if (!e.repeat && code === 'KeyP') {
+    // Pause toggle works on Esc or P while paused or unpaused
+    if (!e.repeat && (code === 'KeyP' || code === 'Escape')) {
       s.paused = !s.paused;
       if (s.paused) this.resetInput();
       this.audio.setPaused(s.paused);
@@ -123,8 +126,20 @@ export class FlightScreen {
       return;
     }
 
-    // Block all other flight controls while paused!
-    if (s.paused) return;
+    // While paused, only allow 'A' to abort the mission; block all flight controls
+    if (s.paused) {
+      if (!e.repeat && code === 'KeyA') {
+        s.paused = false;
+        this.audio.setPaused(false);
+        this.resetInput();
+        s.ended = true;
+        s.endPilotStatus = 0;
+        s.endOutcomeCode = s.inFriendlyAirspace ? 0 : 1;
+        s.endReason = s.onGround ? 'MISSION CONCLUDED AT BASE' : 'MISSION ABORTED - RETURNED TO BASE';
+        this.audio.playBeep(420, 0.08);
+      }
+      return;
+    }
 
     // Physical-code hold controls (stuck-key proof across modifiers & non-QWERTY layouts)
     if (code === 'ArrowDown' || code === 'KeyS') this.input.pitchUp = true;
@@ -301,20 +316,22 @@ export class FlightScreen {
       s.hudMessage = s.targetMode === 'aa' ? 'TARGET MODE: AIR-TO-AIR' : 'TARGET MODE: AIR-TO-GROUND';
       s.hudMessageTimer = 2.0;
       this.audio.playBeep(760, 0.05);
+    } else if (code === 'BracketLeft' && e.shiftKey) {
+      // Drop / reposition active INS Waypoint #1..#4 at current aircraft position
+      const wp = s.waypoints[s.waypointIdx];
+      wp.x = Math.round(wrapWorldCoord(s.x));
+      wp.y = Math.round(wrapWorldCoord(s.y));
+      wp.label = `CUSTOM WP #${s.waypointIdx + 1}`;
+      selectWaypoint(s, s.waypointIdx);
+      s.hudMessage = `INS WP #${s.waypointIdx + 1} SET TO CURRENT POSITION`;
+      s.hudMessageTimer = 2.4;
+      this.audio.playBeep(860, 0.06);
     } else if (code === 'BracketLeft') {
-      // Toggle INS Waypoint 1 (Primary Target) vs Waypoint 2 (Home Base) (`$2A26`)
-      s.waypointIdx = s.waypointIdx === 0 ? 1 : 0;
-      if (s.waypointIdx === 0) {
-        s.waypointX = s.mission.primaryX;
-        s.waypointY = s.mission.primaryY;
-        s.waypointLabel = s.mission.primaryTargetName;
-      } else {
-        s.waypointX = s.mission.landingX;
-        s.waypointY = s.mission.landingY;
-        s.waypointLabel = s.mission.landingBaseName;
-      }
-      s.hudMessage = `INS WP #${s.waypointIdx + 1}: ${s.waypointLabel}`;
-      s.hudMessageTimer = 2.2;
+      // Cycle all 4 INS Waypoints (WP1 Primary, WP2 Home Base, WP3 Stealth Ingress, WP4 Stealth Egress)
+      const nextIdx = ((s.waypointIdx + 1) % 4) as 0 | 1 | 2 | 3;
+      selectWaypoint(s, nextIdx);
+      s.hudMessage = `INS WP #${nextIdx + 1}: ${s.waypointLabel} (CLICK LEFT MFD TO MOVE)`;
+      s.hudMessageTimer = 2.4;
       this.audio.playBeep(740, 0.05);
     } else if (code === 'KeyT') {
       cycleLockedTarget(s);
@@ -337,12 +354,43 @@ export class FlightScreen {
       s.cameraView = 'right';
     } else if (code === 'F4') {
       s.cameraView = 'rear';
-    } else if (code === 'Escape') {
-      s.ended = true;
-      s.endPilotStatus = 0;
-      s.endOutcomeCode = s.inFriendlyAirspace ? 0 : 1;
-      s.endReason = s.onGround ? 'MISSION CONCLUDED AT BASE' : 'MISSION ABORTED — RETURNED TO BASE';
     }
+  }
+
+  /** Click inside Left MFD (32..111, 136..191 in 320x200 space) to plot active INS waypoint! */
+  public onCanvasClick(normX: number, normY: number): void {
+    const s = this.state;
+    if (s.ended || s.paused) return;
+    const cx = normX * 320;
+    const cy = normY * 200;
+    if (cx < 32 || cx > 112 || cy < 136 || cy > 192) return;
+
+    let newX = s.waypointX;
+    let newY = s.waypointY;
+    if (s.leftMfdMode === 'minimap') {
+      newX = wrapWorldCoord(((cx - 32) / 80) * 65536);
+      newY = wrapWorldCoord((1 - (cy - 136) / 56) * 65536);
+    } else {
+      const zoom = s.leftMfdMode === 'map_near' ? 1.0 : 0.45;
+      const dxPx = cx - (32 + 40);
+      const dyPx = (136 + 28) - cy;
+      const worldPerPx = 65536 / (512 * zoom);
+      newX = wrapWorldCoord(s.x + dxPx * worldPerPx);
+      newY = wrapWorldCoord(s.y + dyPx * worldPerPx);
+    }
+
+    const wp = s.waypoints[s.waypointIdx];
+    wp.x = Math.round(newX);
+    wp.y = Math.round(newY);
+    if (wp.kind === 'custom') {
+      wp.label = s.waypointIdx === 2 ? 'STEALTH INGRESS' : 'STEALTH EGRESS';
+    } else {
+      wp.label = `EDITED WP #${s.waypointIdx + 1}`;
+    }
+    selectWaypoint(s, s.waypointIdx);
+    s.hudMessage = `INS WP #${s.waypointIdx + 1} REPOSITIONED ON MAP`;
+    s.hudMessageTimer = 2.4;
+    this.audio.playBeep(880, 0.05);
   }
 
   public onKeyUp(e: KeyboardEvent): void {
@@ -413,15 +461,33 @@ export class FlightScreen {
     renderCockpit(ctx, this.assets, s, w, h);
 
     if (s.ended) {
-      ctx.fillStyle = 'rgba(0,0,0,0.68)';
-      ctx.fillRect(0, h * 0.18, w, h * 0.22);
-      ctx.fillStyle = s.endPilotStatus !== 0 ? '#c46c71' : '#edf171';
-      ctx.font = `bold ${Math.round(w * 0.028)}px monospace`;
-      ctx.textAlign = 'center';
-      ctx.fillText(s.endReason, w * 0.5, h * 0.28);
-      ctx.fillStyle = '#75cec8';
-      ctx.font = `${Math.round(w * 0.018)}px monospace`;
-      ctx.fillText('TRANSITIONING TO POST-MISSION DEBRIEFING...', w * 0.5, h * 0.35);
+      const scale = w / 320;
+      ctx.fillStyle = 'rgba(0,0,0,0.72)';
+      ctx.fillRect(0, h * 0.17, w, h * 0.23);
+      drawC64Text(
+        ctx,
+        this.assets.c64Charset,
+        s.endReason,
+        w * 0.5,
+        h * 0.22,
+        s.endPilotStatus !== 0 ? '#c46c71' : '#edf171',
+        scale * 1.1,
+        scale * 1.1,
+        'center',
+        'cockpit'
+      );
+      drawC64Text(
+        ctx,
+        this.assets.c64Charset,
+        'TRANSITIONING TO POST-MISSION DEBRIEFING...',
+        w * 0.5,
+        h * 0.31,
+        '#75cec8',
+        scale * 0.78,
+        scale * 0.78,
+        'center',
+        'cockpit'
+      );
     }
   }
 }

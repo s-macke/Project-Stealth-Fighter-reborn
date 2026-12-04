@@ -14,6 +14,7 @@
 
 import type { GameAssets } from '../assets';
 import { C64_PALETTE } from '../palette';
+import { drawC64Text } from './c64Font';
 import { findGroundTargetBySlot, wrappedDelta } from './combatAndStealth';
 import { altitudeFeet } from './flightPhysics';
 import type { FlightSimState } from './simState';
@@ -45,7 +46,7 @@ export function renderCockpit(
   renderLeftMfd(ctx, assets, state, sx, sy);
 
   // 3. Center Scope: Clipped 100/25/12nm Combined Radar + RWR Scope
-  renderCenterScope(ctx, state, sx, sy);
+  renderCenterScope(ctx, assets, state, sx, sy);
 
   // 4. Center Vertical Bar Gauges (V = VSI, C = Fuel Consumption, F = Fuel) + Throttle
   renderCenterGauges(ctx, state, sx, sy);
@@ -87,26 +88,59 @@ function renderLeftMfd(
       ctx.drawImage(mini, x0, y0, w, h);
     }
 
-    const blinkOn = Math.floor(state.elapsedSec * 5) % 2 === 0;
-    // Blinking INS Waypoint marker
-    const wpx = x0 + ((state.waypointX / 65536) * w);
-    const wpy = y0 + ((1 - state.waypointY / 65536) * h);
-    if (blinkOn) {
-      ctx.strokeStyle = C64_PALETTE[7];
-      ctx.lineWidth = Math.max(1, sx * 0.7);
-      ctx.strokeRect(wpx - 2 * sx, wpy - 2 * sy, 4 * sx, 4 * sy);
+    const blinkOn = Math.floor(state.uiClockSec * 5) % 2 === 0;
+    // Draw 4-Waypoint Stealth Route Polyline (WP3 Ingress -> WP1 Primary -> WP4 Egress -> WP2 Home)
+    const routeOrder: (0 | 1 | 2 | 3)[] = [2, 0, 3, 1];
+    ctx.strokeStyle = 'rgba(117,206,200,0.72)';
+    ctx.lineWidth = Math.max(1, sx * 0.6);
+    ctx.setLineDash([2 * sx, 2 * sx]);
+    ctx.beginPath();
+    routeOrder.forEach((wi, idx) => {
+      const wp = state.waypoints[wi];
+      const wx = x0 + (wp.x / 65536) * w;
+      const wy = y0 + (1 - wp.y / 65536) * h;
+      if (idx === 0) ctx.moveTo(wx, wy);
+      else ctx.lineTo(wx, wy);
+    });
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Numbered WP markers 1..4 (blinking yellow reticle on active WP)
+    for (let wi = 0; wi < 4; wi++) {
+      const wp = state.waypoints[wi];
+      const wpx = x0 + (wp.x / 65536) * w;
+      const wpy = y0 + (1 - wp.y / 65536) * h;
+      const isActive = wi === state.waypointIdx;
+      if (isActive && blinkOn) {
+        ctx.strokeStyle = C64_PALETTE[7];
+        ctx.lineWidth = Math.max(1, sx * 0.7);
+        ctx.strokeRect(wpx - 2.5 * sx, wpy - 2.5 * sy, 5 * sx, 5 * sy);
+      } else {
+        ctx.fillStyle = wi === 0 ? C64_PALETTE[7] : wi === 1 ? C64_PALETTE[13] : C64_PALETTE[3];
+        ctx.fillRect(wpx - sx, wpy - sy, 2 * sx, 2 * sy);
+      }
+      drawC64Text(
+        ctx,
+        assets.c64Charset,
+        String(wi + 1),
+        wpx + 2.5 * sx,
+        wpy - 3 * sy,
+        isActive ? C64_PALETTE[7] : C64_PALETTE[3],
+        sx * 0.48,
+        sy * 0.48,
+        'left'
+      );
     }
+
     // Player blip
     const px = x0 + ((state.x / 65536) * w);
     const py = y0 + ((1 - state.y / 65536) * h);
     ctx.fillStyle = C64_PALETTE[1];
     ctx.fillRect(px - 1.5 * sx, py - 1.5 * sy, 3 * sx, 3 * sy);
 
-    ctx.fillStyle = 'rgba(0,0,0,0.65)';
-    ctx.fillRect(x0, y0, 28 * sx, 7.5 * sy);
-    ctx.fillStyle = C64_PALETTE[3];
-    ctx.font = `bold ${Math.round(5.2 * sy)}px monospace`;
-    ctx.fillText('THEATER', x0 + 2 * sx, y0 + 6 * sy);
+    ctx.fillStyle = 'rgba(0,0,0,0.68)';
+    ctx.fillRect(x0, y0, 34 * sx, 7.5 * sy);
+    drawC64Text(ctx, assets.c64Charset, 'THEATER', x0 + 2 * sx, y0 + 1.4 * sy, C64_PALETTE[3], sx * 0.56, sy * 0.56);
   } else {
     // Live Tactical Map (`theater_N.png` 512x512) with 3x3 seamless torus wrapping across 0/512 edges!
     const mapImg = assets.images[`map_${state.mission.config.region}`];
@@ -170,6 +204,41 @@ function renderLeftMfd(
       ctx.fillRect(p.px - sz * 0.5 * sx, p.py - sz * 0.5 * sy, sz * sx, sz * sy);
     }
 
+    // 4-Waypoint Stealth Route Polyline & Markers (`WP3 -> WP1 -> WP4 -> WP2`)
+    const routeOrder: (0 | 1 | 2 | 3)[] = [2, 0, 3, 1];
+    ctx.strokeStyle = 'rgba(117,206,200,0.75)';
+    ctx.lineWidth = Math.max(1, sx * 0.65);
+    ctx.setLineDash([2.5 * sx, 2 * sx]);
+    ctx.beginPath();
+    routeOrder.forEach((wi, idx) => {
+      const p = toMfd(state.waypoints[wi].x, state.waypoints[wi].y);
+      if (idx === 0) ctx.moveTo(p.px, p.py);
+      else ctx.lineTo(p.px, p.py);
+    });
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    const blinkOn = Math.floor(state.uiClockSec * 5) % 2 === 0;
+    for (let wi = 0; wi < 4; wi++) {
+      const p = toMfd(state.waypoints[wi].x, state.waypoints[wi].y);
+      if (p.px < x0 - 8 || p.px > x0 + w + 8 || p.py < y0 - 8 || p.py > y0 + h + 8) continue;
+      const isActive = wi === state.waypointIdx;
+      ctx.strokeStyle = isActive && blinkOn ? C64_PALETTE[7] : C64_PALETTE[3];
+      ctx.lineWidth = Math.max(1, sx * 0.65);
+      ctx.strokeRect(p.px - 2.2 * sx, p.py - 2.2 * sy, 4.4 * sx, 4.4 * sy);
+      drawC64Text(
+        ctx,
+        assets.c64Charset,
+        String(wi + 1),
+        p.px + 2.8 * sx,
+        p.py - 3 * sy,
+        isActive ? C64_PALETTE[7] : C64_PALETTE[3],
+        sx * 0.48,
+        sy * 0.48,
+        'left'
+      );
+    }
+
     // Enemy aircraft blips
     for (const e of state.enemies) {
       if (!e.active) continue;
@@ -190,11 +259,18 @@ function renderLeftMfd(
     ctx.fillStyle = C64_PALETTE[13];
     ctx.fillRect(pcx - sx, pcy - sy, sx * 2.2, sy * 2.2);
 
-    ctx.fillStyle = 'rgba(0,0,0,0.62)';
-    ctx.fillRect(x0, y0, 26 * sx, 7.5 * sy);
-    ctx.fillStyle = C64_PALETTE[7];
-    ctx.font = `bold ${Math.round(5.2 * sy)}px monospace`;
-    ctx.fillText(state.leftMfdMode === 'map_near' ? 'MAP 1X' : 'MAP 2X', x0 + 2 * sx, y0 + 6 * sy);
+    ctx.fillStyle = 'rgba(0,0,0,0.68)';
+    ctx.fillRect(x0, y0, 30 * sx, 7.5 * sy);
+    drawC64Text(
+      ctx,
+      assets.c64Charset,
+      state.leftMfdMode === 'map_near' ? 'MAP 1X' : 'MAP 2X',
+      x0 + 2 * sx,
+      y0 + 1.4 * sy,
+      C64_PALETTE[7],
+      sx * 0.56,
+      sy * 0.56
+    );
   }
 
   ctx.restore();
@@ -202,6 +278,7 @@ function renderLeftMfd(
 
 function renderCenterScope(
   ctx: CanvasRenderingContext2D,
+  assets: GameAssets,
   state: FlightSimState,
   sx: number,
   sy: number
@@ -209,10 +286,17 @@ function renderCenterScope(
   // Top bezel range readout (`UPDATE_MFD_DISPLAY` $CD0F: 100 / 25 / 12 NM at x=136..159, y=104..110)
   ctx.fillStyle = '#000';
   ctx.fillRect(136 * sx, 105 * sy, 23 * sx, 6 * sy);
-  ctx.fillStyle = C64_PALETTE[3];
-  ctx.font = `bold ${Math.round(5 * sy)}px monospace`;
-  ctx.textAlign = 'center';
-  ctx.fillText(`${state.rwrRangeNm}NM`, 147.5 * sx, 109.8 * sy);
+  drawC64Text(
+    ctx,
+    assets.c64Charset,
+    `${state.rwrRangeNm}NM`,
+    147.5 * sx,
+    105.6 * sy,
+    C64_PALETTE[3],
+    sx * 0.55,
+    sy * 0.55,
+    'center'
+  );
 
   // Clip strictly to the asymmetric RWR/Radar dome (x=134..183, y=112..143) so vectors NEVER bleed onto RWR/INR!
   ctx.save();
@@ -256,7 +340,7 @@ function renderCenterScope(
   }
 
   // Plot active enemy missiles as blinking red dots
-  const blink = Math.floor(state.elapsedSec * 12) % 2 === 0;
+  const blink = Math.floor(state.uiClockSec * 10) % 2 === 0;
   for (const p of state.projectiles) {
     if (p.kind !== 'enemy_sam' && p.kind !== 'enemy_aam') continue;
     const sp = projectScope(p.x, p.y);
@@ -368,58 +452,57 @@ function renderRightMfd(
   ctx.fillStyle = '#04060c';
   ctx.fillRect(x0, y0, w, h);
 
-  ctx.font = `bold ${Math.round(5.3 * sy)}px monospace`;
-  ctx.textAlign = 'left';
+  const fsX = sx * 0.64;
+  const fsY = sy * 0.64;
+  const putLine = (txt: string, ox: number, oy: number, col: string) => {
+    drawC64Text(ctx, assets.c64Charset, txt, x0 + ox * sx, y0 + oy * sy, col, fsX, fsY, 'left');
+  };
   const mode = state.rightMfdMode;
 
   if (mode === 'W') {
     // Weapons Inventory + 20MM M61 Cannon Ammo (sb.asm:$BB07-$BB25)
-    ctx.fillStyle = C64_PALETTE[7];
-    ctx.fillText(`20MM M61: ${String(state.cannonAmmo).padStart(3, ' ')} RDS`, x0 + 3 * sx, y0 + 7 * sy);
+    putLine(`20MM M61: ${String(state.cannonAmmo).padStart(3, ' ')} RDS`, 3, 2, C64_PALETTE[7]);
     for (let i = 0; i < 4; i++) {
       const b = state.bays[i];
       const isSel = i === state.activeBay;
       const wdef = b.weaponId >= 0 ? assets.weapons[b.weaponId] : null;
-      const label = wdef ? `${wdef.hud_name.slice(0, 10)} x${b.ammo}` : 'EMPTY';
-      const ry = y0 + (15 + i * 7) * sy;
+      const label = wdef ? `${wdef.hud_name.slice(0, 10)} X${b.ammo}` : 'EMPTY';
+      const ry = 10 + i * 7.2;
       if (isSel) {
         ctx.fillStyle = C64_PALETTE[6];
-        ctx.fillRect(x0 + 2 * sx, ry - 5.2 * sy, w - 4 * sx, 6.2 * sy);
+        ctx.fillRect(x0 + 2 * sx, y0 + (ry - 0.8) * sy, w - 4 * sx, 6.6 * sy);
       }
-      ctx.fillStyle = isSel ? C64_PALETTE[7] : b.ammo > 0 ? C64_PALETTE[13] : C64_PALETTE[11];
-      ctx.fillText(`B${i + 1}: ${label}`, x0 + 3 * sx, ry);
+      putLine(
+        `B${i + 1}: ${label}`,
+        3,
+        ry,
+        isSel ? C64_PALETTE[7] : b.ammo > 0 ? C64_PALETTE[13] : C64_PALETTE[11]
+      );
     }
-    ctx.fillStyle = C64_PALETTE[3];
-    ctx.fillText(`DCY:${state.decoyCount} CHF:${state.chaffCount} FLR:${state.flareCount}`, x0 + 3 * sx, y0 + 45 * sy);
+    putLine(`DCY:${state.decoyCount} CHF:${state.chaffCount} FLR:${state.flareCount}`, 3, 40.5, C64_PALETTE[3]);
   } else if (mode === 'E') {
     // Enemy / Target ID page (sb.asm:$BAD1)
-    ctx.fillStyle = C64_PALETTE[3];
-    ctx.fillText('TARGET IDENTIFIED:', x0 + 3 * sx, y0 + 7.5 * sy);
+    putLine('TARGET IDENTIFIED:', 3, 2.5, C64_PALETTE[3]);
     if (state.lockedTargetKind === 'air' && state.lockedEnemyId !== null) {
       const e = state.enemies.find((en) => en.id === state.lockedEnemyId);
-      ctx.fillStyle = C64_PALETTE[7];
-      ctx.fillText(e ? e.name.toUpperCase().slice(0, 17) : 'NO AIR CONTACT', x0 + 3 * sx, y0 + 16 * sy);
+      putLine(e ? e.name.toUpperCase().slice(0, 21) : 'NO AIR CONTACT', 3, 11, C64_PALETTE[7]);
       if (e) {
         const rng = (Math.hypot(wrappedDelta(e.x, state.x), wrappedDelta(e.y, state.y)) / 650).toFixed(1);
-        ctx.fillStyle = C64_PALETTE[13];
-        ctx.fillText(`RNG: ${rng} NM`, x0 + 3 * sx, y0 + 25 * sy);
-        ctx.fillText(`ALT: ${altitudeFeet(e.z)} FT`, x0 + 3 * sx, y0 + 33 * sy);
-        ctx.fillText(`SPD: ${Math.round(e.speed * 10)} KTS`, x0 + 3 * sx, y0 + 41 * sy);
+        putLine(`RNG: ${rng} NM`, 3, 20, C64_PALETTE[13]);
+        putLine(`ALT: ${altitudeFeet(e.z)} FT`, 3, 28, C64_PALETTE[13]);
+        putLine(`SPD: ${Math.round(e.speed * 10)} KTS`, 3, 36, C64_PALETTE[13]);
       }
     } else {
       const gt = findGroundTargetBySlot(state, state.lockedGroundSlot);
-      ctx.fillStyle = C64_PALETTE[7];
-      ctx.fillText((gt ? gt.name : state.waypointLabel).slice(0, 17), x0 + 3 * sx, y0 + 16 * sy);
+      putLine((gt ? gt.name : state.waypointLabel).slice(0, 21), 3, 11, C64_PALETTE[7]);
       const rng = (Math.hypot(wrappedDelta(state.waypointX, state.x), wrappedDelta(state.waypointY, state.y)) / 650).toFixed(1);
-      ctx.fillStyle = C64_PALETTE[13];
-      ctx.fillText(`RNG: ${rng} NM`, x0 + 3 * sx, y0 + 25 * sy);
-      ctx.fillText(gt ? `STATUS: ${gt.alive ? 'INTACT' : 'DESTROYED'}` : 'NAV WAYPOINT', x0 + 3 * sx, y0 + 33 * sy);
-      ctx.fillText(gt?.isSamSite ? 'THREAT: SAM/RADAR' : 'CLASS: GROUND SITE', x0 + 3 * sx, y0 + 41 * sy);
+      putLine(`RNG: ${rng} NM`, 3, 20, C64_PALETTE[13]);
+      putLine(gt ? `STATUS: ${gt.alive ? 'INTACT' : 'DESTROYED'}` : 'NAV WAYPOINT', 3, 28, C64_PALETTE[13]);
+      putLine(gt?.isSamSite ? 'THREAT: SAM/RADAR' : 'CLASS: GROUND SITE', 3, 36, C64_PALETTE[13]);
     }
   } else if (mode === 'S') {
     // Systems & Damage page (sb.asm:$BC20: FLGT CNTL / BAY DOORS / FUEL / JAMMERS / DECOYS)
-    ctx.fillStyle = C64_PALETTE[3];
-    ctx.fillText(`SYSTEMS  HULL:${state.hullHp}%`, x0 + 3 * sx, y0 + 7.5 * sy);
+    putLine(`SYSTEMS  HULL:${state.hullHp}%`, 3, 2.5, C64_PALETTE[3]);
     const rows: [string, string, boolean][] = [
       ['FLGT CNTL', state.damageFlightCtrl ? 'HVY' : 'OK', state.damageFlightCtrl],
       ['BAY DOORS', state.damageBayDoors ? 'JAM' : 'OK', state.damageBayDoors],
@@ -428,33 +511,40 @@ function renderRightMfd(
       ['DECOYS', `${state.decoyCount} LEFT`, state.decoyCount === 0],
     ];
     rows.forEach(([k, v, bad], idx) => {
-      const ry = y0 + (15.5 + idx * 6.8) * sy;
-      ctx.fillStyle = C64_PALETTE[15];
-      ctx.fillText(k, x0 + 3 * sx, ry);
-      ctx.fillStyle = bad ? C64_PALETTE[10] : C64_PALETTE[13];
-      ctx.fillText(v, x0 + 66 * sx, ry);
+      const ry = 10.5 + idx * 7;
+      putLine(k, 3, ry, C64_PALETTE[15]);
+      putLine(v, 64, ry, bad ? C64_PALETTE[10] : C64_PALETTE[13]);
     });
   } else if (mode === 'R') {
     // Radio / Combat Results log (sb.asm:$BD00)
-    ctx.fillStyle = C64_PALETTE[3];
-    ctx.fillText('RADIO / INTEL LOG:', x0 + 3 * sx, y0 + 7.5 * sy);
-    state.radioLog.slice(-5).forEach((line, idx) => {
-      ctx.fillStyle = idx === state.radioLog.length - 1 ? C64_PALETTE[7] : C64_PALETTE[13];
-      ctx.fillText(line.slice(0, 17), x0 + 3 * sx, y0 + (15.5 + idx * 6.8) * sy);
+    putLine('RADIO / INTEL LOG:', 3, 2.5, C64_PALETTE[3]);
+    const recent = state.radioLog.slice(-5);
+    recent.forEach((line, idx) => {
+      putLine(line.slice(0, 21), 3, 10.5 + idx * 7, idx === recent.length - 1 ? C64_PALETTE[7] : C64_PALETTE[13]);
     });
   } else {
-    // INS Waypoint Navigation page ('I')
-    ctx.fillStyle = C64_PALETTE[3];
-    ctx.fillText(`INS WAYPOINT #${state.waypointIdx + 1}`, x0 + 3 * sx, y0 + 7.5 * sy);
-    ctx.fillStyle = C64_PALETTE[7];
-    ctx.fillText(state.waypointLabel.slice(0, 17), x0 + 3 * sx, y0 + 16 * sy);
-    const rng = (Math.hypot(wrappedDelta(state.waypointX, state.x), wrappedDelta(state.waypointY, state.y)) / 650).toFixed(1);
-    const brg = Math.round(((Math.atan2(wrappedDelta(state.waypointX, state.x), wrappedDelta(state.waypointY, state.y)) * 180) / Math.PI + 360) % 360);
-    ctx.fillStyle = C64_PALETTE[13];
-    ctx.fillText(`BRG: ${String(brg).padStart(3, '0')}°  ${rng}NM`, x0 + 3 * sx, y0 + 25 * sy);
-    ctx.fillText(`PRIM: ${state.primaryDestroyed ? 'DESTROYED' : 'ACTIVE'}`, x0 + 3 * sx, y0 + 34 * sy);
-    ctx.fillStyle = C64_PALETTE[15];
-    ctx.fillText('[[] TOGGLE WP 1/2', x0 + 3 * sx, y0 + 43 * sy);
+    // 4-Waypoint INS Flight Plan page ('I')
+    putLine('INS 4-WP ROUTE  ([)', 3, 2, C64_PALETTE[3]);
+    for (let wi = 0; wi < 4; wi++) {
+      const wp = state.waypoints[wi];
+      const isSel = wi === state.waypointIdx;
+      const ry = 10 + wi * 7.2;
+      if (isSel) {
+        ctx.fillStyle = C64_PALETTE[6];
+        ctx.fillRect(x0 + 2 * sx, y0 + (ry - 0.8) * sy, w - 4 * sx, 6.6 * sy);
+      }
+      const dx = wrappedDelta(wp.x, state.x);
+      const dy = wrappedDelta(wp.y, state.y);
+      const rng = (Math.hypot(dx, dy) / 650).toFixed(0).padStart(2, ' ');
+      const brg = String(Math.round(((Math.atan2(dx, dy) * 180) / Math.PI + 360) % 360)).padStart(3, '0');
+      putLine(
+        `W${wi + 1} ${wp.label.slice(0, 8).padEnd(8, ' ')} ${brg}° ${rng}N`,
+        3,
+        ry,
+        isSel ? C64_PALETTE[7] : C64_PALETTE[13]
+      );
+    }
+    putLine('CLICK LEFT MAP TO MOVE', 3, 40.5, C64_PALETTE[15]);
   }
 
   ctx.restore();
@@ -466,7 +556,7 @@ function renderCockpitLamps(
   sx: number,
   sy: number
 ): void {
-  const blink = Math.floor(state.elapsedSec * 6) % 2 === 0;
+  const blink = Math.floor(state.uiClockSec * 6) % 2 === 0;
 
   const glow = (x: number, y: number, w: number, h: number, color: string) => {
     ctx.fillStyle = color;

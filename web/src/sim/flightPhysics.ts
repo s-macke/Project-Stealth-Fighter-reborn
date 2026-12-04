@@ -17,7 +17,7 @@
 
 import type { GameAssets, TheaterRunway } from '../assets';
 import { isPointInFriendlyBox } from '../state/missionGen';
-import type { FlightSimState, SimInputState } from './simState';
+import { selectWaypoint, type FlightSimState, type SimInputState } from './simState';
 
 const C64_TICKS_PER_SEC = 7.0;
 
@@ -103,6 +103,24 @@ export function findRunwayUnderPoint(
   return null;
 }
 
+/**
+ * Computes angular heading error (radians, 0..PI) relative to a runway/carrier centerline.
+ * Verified across all 5 theaters (`w0`-`w4` / `br` $8399): every runway & carrier is oriented
+ * North-South (000° / 180°). In Realistic mode, carriers require stern-to-bow approach (000°).
+ */
+export function computeRunwayHeadingError(
+  heading: number,
+  rw: TheaterRunway,
+  realisticCarrierOneWay: boolean
+): number {
+  const errNorth = Math.abs(shortestAngleDiff(0, heading));
+  if (rw.is_carrier && realisticCarrierOneWay) {
+    return errNorth;
+  }
+  const errSouth = Math.abs(shortestAngleDiff(Math.PI, heading));
+  return Math.min(errNorth, errSouth);
+}
+
 export interface PhysicsCallbacks {
   onExplosion?: () => void;
   onAlert?: () => void;
@@ -120,9 +138,13 @@ export function stepFlightPhysics(
 
   // Always clamp realDt so tab switches never spike throttle/controls
   const realDt = Math.min(Math.max(rawDt, 0.001), 0.05);
+  state.uiClockSec += realDt;
 
   if (state.hudMessageTimer > 0) {
     state.hudMessageTimer = Math.max(0, state.hudMessageTimer - realDt);
+  }
+  if (state.rwrToneCooldown > 0) {
+    state.rwrToneCooldown = Math.max(0, state.rwrToneCooldown - realDt);
   }
 
   // C64 sb.asm:$B9CA-$B9DF auto-cancels 4x time compression on radar threat or gear down
@@ -192,10 +214,25 @@ function applyControls(state: FlightSimState, input: SimInputState, realDt: numb
   }
 
   if (state.autopilot) {
-    // Smooth wrapped-torus steering toward active waypoint & smooth altitude hold
+    // Auto-sequence intermediate stealth waypoints (WP3 Ingress -> WP1 Primary, WP4 Egress -> WP2 Home)
     const wx = wrappedCoordDelta(state.waypointX, state.x);
     const wy = wrappedCoordDelta(state.waypointY, state.y);
-    const targetHdg = Math.atan2(wx, wy);
+    if (Math.hypot(wx, wy) < 850) {
+      if (state.waypointIdx === 2) {
+        selectWaypoint(state, 0);
+        state.hudMessage = `INS: REACHED WP #3 -> ADVANCING TO WP #1 (${state.waypointLabel})`;
+        state.hudMessageTimer = 3.0;
+      } else if (state.waypointIdx === 3) {
+        selectWaypoint(state, 1);
+        state.hudMessage = `INS: REACHED WP #4 -> ADVANCING TO WP #2 (${state.waypointLabel})`;
+        state.hudMessageTimer = 3.0;
+      }
+    }
+
+    // Smooth wrapped-torus steering toward active waypoint & smooth altitude hold
+    const awx = wrappedCoordDelta(state.waypointX, state.x);
+    const awy = wrappedCoordDelta(state.waypointY, state.y);
+    const targetHdg = Math.atan2(awx, awy);
     const hdgErr = shortestAngleDiff(targetHdg, state.heading);
     const desiredRoll = Math.max(-0.62, Math.min(0.62, hdgErr * 1.7));
     const smoothRoll = 1 - Math.exp(-3.2 * realDt);
@@ -326,13 +363,32 @@ function stepSimulationSlice(
   }
 
   // 3. Coordinated turn & bank-angle stall load factor (m.asm:$2F7B-$2FDA)
+  let aerodynamicStall = false;
   if (!state.onGround) {
     // Bank-angle stall rises from 10 (level/inverted) to 28 (90 deg knife-edge), minus 4 with flaps
     const bankFactor = Math.abs(Math.sin(state.roll));
     const stallSpeed = Math.max(6, 10 + bankFactor * 18 - (state.flapsDown ? 4 : 0));
-    state.stallWarning = state.airspeed <= stallSpeed;
+    const wasStalling = state.stallWarning;
 
-    if (state.stallWarning) {
+    // Hysteresis + 0.85s minimum warning hold prevents 1-frame 60 FPS flicker when wing-leveling
+    // drops bankFactor below stallSpeed immediately on the next frame!
+    if (state.airspeed <= stallSpeed) {
+      state.stallWarning = true;
+      state.stallWarningTimer = 0.85;
+      if (!wasStalling) {
+        cb?.onAlert?.();
+      }
+    } else if (state.stallWarning) {
+      state.stallWarningTimer = Math.max(0, state.stallWarningTimer - dt);
+      if (state.stallWarningTimer <= 0 && state.airspeed >= stallSpeed + 2.5) {
+        state.stallWarning = false;
+      }
+    }
+
+    // Apply aerodynamic stall nose-drop, wing-leveling & sink ONLY while aerodynamically stalled
+    // (decoupled from the 0.85s visual hold timer so recovery feels immediate!)
+    aerodynamicStall = state.airspeed <= stallSpeed + (wasStalling ? 1.5 : 0);
+    if (aerodynamicStall) {
       // C64 stall: nose drops toward -67.5 deg and wings roll toward nearest level (0 or PI)
       state.pitch = Math.max(-1.18, state.pitch - 0.55 * dt);
       const nearestLevel = Math.abs(state.roll) > Math.PI * 0.5 ? (state.roll > 0 ? Math.PI : -Math.PI) : 0;
@@ -343,6 +399,7 @@ function stepSimulationSlice(
     state.heading = wrapAngle(state.heading + turnRate * dt);
   } else {
     state.stallWarning = false;
+    state.stallWarningTimer = 0;
   }
 
   // 4. Integrate 3D position + C64 lift/sink vertical balance (m.asm:$32C9-$3325)
@@ -360,7 +417,7 @@ function stepSimulationSlice(
     const thrustLift = ((state.engineRunning ? state.engineState : 0) - 24) * 0.55;
     const flapsLift = state.flapsDown ? 5.5 : 0;
     const speedDeficitSink = Math.max(0, 23 - pitchUnits - state.airspeed) * 1.1;
-    const stallSink = state.stallWarning ? 14 : 0;
+    const stallSink = aerodynamicStall ? 14 : 0;
     vz = pitchClimb + (thrustLift + flapsLift - speedDeficitSink - stallSink) * 0.48;
   }
 
@@ -377,7 +434,17 @@ function stepSimulationSlice(
     state.y
   );
 
-  state.lowAltWarning = !state.onGround && state.z < 36 && state.vz < -8 && !state.gearDown;
+  // Low-altitude GPWS warning with hysteresis + 0.75s minimum hold (no 1-frame 60 FPS flicker!)
+  if (!state.onGround && !state.gearDown && state.z < 46 && state.vz < -10) {
+    state.lowAltWarning = true;
+    state.lowAltWarningTimer = 0.75;
+  } else if (state.lowAltWarning) {
+    state.lowAltWarningTimer = Math.max(0, state.lowAltWarningTimer - dt);
+    if (state.onGround || state.gearDown || (state.lowAltWarningTimer <= 0 && (state.z >= 56 || state.vz >= -2))) {
+      state.lowAltWarning = false;
+      state.lowAltWarningTimer = 0;
+    }
+  }
 
   // 5. Touchdown & Continuous On-Ground Surface Checks (no driving off carrier onto ocean!)
   if (!state.onGround && state.z <= GROUND_Z) {
@@ -490,8 +557,12 @@ function handleTouchdown(
     const okDescent = state.vz >= maxDescent;
     const okPitch = state.pitch >= minPitch && state.pitch <= maxPitch;
     const okRoll = Math.abs(state.roll) <= maxRoll;
+    // Runway centerline heading alignment: ±35° (Easy) or ±22° (Realistic; carriers stern-to-bow 000°)
+    const maxHdgErr = landingMode === 1 ? (35 * Math.PI) / 180 : (22 * Math.PI) / 180;
+    const hdgErr = computeRunwayHeadingError(state.heading, rw, landingMode === 2);
+    const okHeading = hdgErr <= maxHdgErr;
 
-    if (okGear && okSpeed && okDescent && okPitch && okRoll) {
+    if (okGear && okSpeed && okDescent && okPitch && okRoll && okHeading) {
       state.z = GROUND_Z;
       state.onGround = true;
       state.pitch = 0;
@@ -515,6 +586,7 @@ function handleTouchdown(
     if (!okDescent) reasons.push('HARD SINK');
     if (!okPitch) reasons.push('BAD PITCH');
     if (!okRoll) reasons.push('EXCESS BANK');
+    if (!okHeading) reasons.push(rw.is_carrier && landingMode === 2 ? 'WRONG DECK HDG (USE 360°)' : 'MISALIGNED RWY HDG');
 
     triggerCrash(assets, state, `CRASHED ON LANDING (${reasons.join(', ')})`, cb, 4);
     return;
