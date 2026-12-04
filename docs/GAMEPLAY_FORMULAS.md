@@ -96,7 +96,16 @@ Extracted deterministically by `tools/extract_missions.py`, `tools/extract_world
   - `br` `$8399` (25 × 8 B): named takeoff/landing bases (`CV America, UD70`, `Ragusa Airbase UD15`, `Bahrain base`, `Banak`, `Ramstein`, etc.) with exact 16-bit `(x, y)`, heading byte, and carrier/land flag.
   - `br` `$8611` (67 × 4 B): target/recon area boxes `[x_hi_min, x_hi_max, y_hi_min, y_hi_max]` (`$CF86–$CF89`).
   - `br` `$8752` (5×4 B), `$8767` (5×9×6 B), `$89DF` (5×9×4 B), `$8A94` (16 SAM names), `$8B72` (5×23×4 B default bay loadouts), `$5EEE` (23 B night eligibility), and `$96F2`/`$9721` (23 mission briefing prefix/suffix templates).
-- **15 Enemy Aircraft Profiles** (`in` `$4392`, 6 B each) & **9 SAM Profiles** (`in` `$43FA`, 5 B each) & **`ai0`–`ai3`** (289 B each) -> `build/world/enemies.json`.
+- **15 Enemy Aircraft Profiles** (`in` `$4392`, 6 B each: `[radar_range_bucket ($F0B9), aam_range_bucket ($F0C9), patrol_throttle ($F006), corner_throttle ($F007), burner_throttle ($F008), ir_split_bucket ($F0AB)]`, loaded by `in.asm:$3B76–$3BA8`) & **9 SAM Profiles** (`in` `$43FA`, 5 B each) & **`ai0`–`ai3`** (289 B each at `$8010–$8130`) -> `build/world/enemies.json`.
+  - **AI Profile Selector (`in.asm:$3909–$391A`)**: Loads `ai[enemyQuality + (missionType < 5 ? 1 : 0)]` (`ai0`/`ai1` = horizontal pursuit; `ai2` = vertical yo-yo & loops; `ai3` = Veteran Air-to-Air ace dogfighter).
+  - **289-Byte Layout & Full AI Loop (`m.asm:$2B9E–$2F78`, `$3C4D–$3E51`)**:
+    - **Last-Known-Position (LKP) Snapshot (`$2B9E–$2BE8`, `$829E–$82B9`)**: Updated only while radar net (`$5C != 0`) or airborne radar detects the player; breaking radar lock via stealth leaves interceptors chasing the stale LKP until they arrive without re-acquisition and drop back to Patrol.
+    - `$8010–$804F` (`[0..63]`): Intercept desired **roll** (signed 8-bit, 256 = 360°), indexed by 6-bit aspect `(octEnemy << 3) | octTarget` with bank-lead shifts (`[0x30..0x7F]` -> `+1`, `[0x80..0xD0]` -> `-1`).
+    - `$8050–$808F` (`[64..127]`): Intercept desired **pitch** (signed 8-bit; `0` triggers dynamic altitude chase `±2`/`±6`/`±32`, values like `96` trigger Immelmann vertical loops; negative pitch is clamped by ground avoidance `(z - 10) >> 2`).
+    - **Dynamic Throttle & Energy (`$2D7B–$2DA4`, `$2F78 -> $3037`)**: Patrol uses `$F006`; Intercept uses `$F007` (cornering) when `|roll| >= $15` (`~29.5°`) and `$F008` (afterburner) when wings level, feeding into the same climb/dive gravity and induced-turn-drag airspeed equation.
+    - `$8090–$80B0` (`[128..160]`): 33-entry symmetric **turn-rate table** (`0..21` 10-bit heading units/tick), indexed by `abs(roll ^ $80) >> 2`.
+    - `$80B1–$80F0` (`[161..224]`) & `$80F1–$8130` (`[225..288]`): Patrol desired **roll** and **pitch** tables.
+    - **Airborne Radar & AAM Firing Gate (`$3C4D–$3E51`)**: Slots `0..2` (fighters + AEW Il-76/Tu-95 search radars) run through the same Stealth RCS lock loop; AAM launch requires dead-ahead nose octant (`$82BC == 0`), vertical cone `|dz| < 256`, range `<= $F0C9`, shared cooldown `$5609` & missile cap `$F0A9`, and selects IR vs. Radar AAM via `$F0AB`.
 - **31 Cockpit Warning Lamps** (`ld` `$02CF`/`$03CF` + `sb` `$C525`/`$C546` -> `build/world/math_tables.json` `"cockpit_lamps"`): exact `(row, col)` Color RAM coordinates and C64 lit color index for all 31 annunciators.
 - **62 Compressed HUD/Effect Sprites** (`lh` `$E000` -> `build/images/sprites/lh.png`): 62 × 24×21 C64 sprites compressed as `[lead_zeros, copy_bytes, tail_zeros, data...]` (`lead + copy + tail == 63`): HUD lock boxes/reticles (0–6), missile launch plumes (8–22), and explosion/flak/chaff clouds (27–61).
 - **F-19 Blueprint Intro (`d3` `$8100`)**: 2D pen-plotter command streams (`$8548`, `$859D`, and pointer table `$81BF`) drawn over `wd` (`$FF` move-to, `$FE` draw-to, `$FC` color/mode, `$FB` offset, `$FA` end).
@@ -149,6 +158,12 @@ Checked highest-to-lowest against single-mission score (`$CF53/$CF54`); holding 
 | `2` | Silver Star | `l2` | 115 | Up to 9× |
 | `1` | Bronze Star | `l1` | 70 | Up to 9× |
 | `0` | Airman's Medal | `l0` | 30 | Up to 9× |
+
+### 5.4 Rescue/Capture Zones, Death Causes & Debriefing Text (`ng.asm` `$A9A2–$BC88`)
+Extracted deterministically into `build/world/debrief_data.json` by `tools/extract_missions.py`:
+- **`NG_CLASSIFY_LANDING_ZONE` (`$BABC–$BB10`, pointer table `D_BB07` `$B9B8–$BB10`)**: 51 `0x00`-terminated 5-byte rectangles `[x_hi_min, x_hi_max, y_hi_min, y_hi_max, outcome_code]` across regions `0..4` (`8, 8, 14, 10, 11` rects). Default `OUTCOME_CODE = 3` (Captured/POW); first matching rect with `x_hi_min <= x_hi < x_hi_max && y_hi_min <= y_hi < y_hi_max` sets `OUTCOME_CODE` (`1` or `2` = Friendly Land/Sea SAR Rescue).
+- **Death Causes (`D_BC7E`, `PILOT_STATUS 1..5`, shown on `DH`)**: `1` zero-altitude impact, `2` main fuel tank exhausted, `3` destroyed by enemy missiles before ejecting, `4` crashed onto runway, `5` failed ejection.
+- **Narratives, Citations & Officers' Club**: 17 press narrative templates (`$A9A2–$ADB7`), 5 medal citations (`$AE3F–$AF67`), 6 promotion citations + unchanged rank (`$AFEF–$B0AD`), and all 24 Officers' Club banter entries (`general` `$B121`, `retire_99` `$B1AD`, 6 `celebration` `bq_1`, 9 `routine` `bq_2` split by Green/Regular vs Veteran, and 7 `somber` `bq_0` at `$B89B`).
 
 ---
 

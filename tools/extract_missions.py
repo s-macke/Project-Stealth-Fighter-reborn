@@ -28,6 +28,7 @@ from typing import Any
 
 IN_BASE = 0x3900
 BR_BASE = 0x5C00
+NG_BASE = 0xA000
 RECON_MISSION_TYPES = {5, 6, 7, 8, 9, 15, 16, 17, 21}
 
 THEATER_NAMES = (
@@ -417,9 +418,114 @@ def decode_br_missions(br_body: bytes) -> dict[str, Any]:
     }
 
 
+def _read_ng_str(ng_body: bytes, addr: int) -> str:
+    """Decode a MicroProse debriefing string from `ng` ($A000+)."""
+    off = addr - NG_BASE
+    if off < 0 or off >= len(ng_body):
+        return ""
+    if ng_body[off] in (1, 2, 3):
+        off += 1
+    out: list[str] = []
+    while off < len(ng_body) and ng_body[off] != 0:
+        b = ng_body[off] & 0x7F
+        if b == 0x2B:
+            b = 0x2D
+        if b == 0x0D:
+            out.append("\n")
+        elif 32 <= b < 127:
+            out.append(chr(b))
+        off += 1
+    return "".join(out).strip()
+
+
+def decode_ng_debrief(ng_body: bytes) -> dict[str, Any]:
+    """Decode per-theater rescue/POW zone rectangles (`$B9B8-$BB10`) and all authentic C64 debriefing text from `ng`."""
+
+    def rd(addr: int) -> int:
+        return ng_body[addr - NG_BASE]
+
+    def rd16(addr: int) -> int:
+        return rd(addr) | (rd(addr + 1) << 8)
+
+    # 1. Exact per-theater landing-zone classification rectangles (NG_CLASSIFY_LANDING_ZONE $BABC, D_BB07)
+    landing_zones: list[list[dict[str, int]]] = []
+    for reg in range(5):
+        ptr = rd16(0xBB07 + reg * 2)
+        rects: list[dict[str, int]] = []
+        p = ptr
+        while rd(p) != 0:
+            rects.append({
+                "x_hi_min": rd(p),
+                "x_hi_max": rd(p + 1),
+                "y_hi_min": rd(p + 2),
+                "y_hi_max": rd(p + 3),
+                "outcome_code": rd(p + 4),
+            })
+            p += 5
+        landing_zones.append(rects)
+
+    # 2. Death cause strings (D_BC7E, pilotStatus 1..5)
+    death_causes: dict[str, str] = {}
+    for st in range(1, 6):
+        death_causes[str(st)] = _read_ng_str(ng_body, rd16(0xBC7E + st * 2))
+
+    # 3. Medal citations ($AE3F..$AF67) & Rank promotion citations ($AFEF..$B0AD)
+    medal_citations = [_read_ng_str(ng_body, a) for a in (0xAE3F, 0xAE86, 0xAEC4, 0xAF0E, 0xAF67)]
+    rank_unchanged = _read_ng_str(ng_body, 0xAFEF)
+    rank_promotions = [_read_ng_str(ng_body, a) for a in (0xB00F, 0xB033, 0xB04E, 0xB067, 0xB08D, 0xB0AD)]
+
+    # 4. Press debriefing narrative templates ($A9A2..$ADB7)
+    press_phrases = {
+        "training_would_be_dead": _read_ng_str(ng_body, 0xA9A2),
+        "mission_success": _read_ng_str(ng_body, 0xA9B7),
+        "mission_failed": _read_ng_str(ng_body, 0xA9D4),
+        "kia_success": _read_ng_str(ng_body, 0xA9F8),
+        "kia_failed": _read_ng_str(ng_body, 0xAA30),
+        "pow_prefix": _read_ng_str(ng_body, 0xAA4C),
+        "pow_suffix": _read_ng_str(ng_body, 0xAA7C),
+        "eject_success": _read_ng_str(ng_body, 0xAA98),
+        "eject_failed": _read_ng_str(ng_body, 0xAAE0),
+        "landed_failed": _read_ng_str(ng_body, 0xAB1A),
+        "landed_success": _read_ng_str(ng_body, 0xAB5B),
+        "one_air_kill": _read_ng_str(ng_body, 0xABBC),
+        "multi_air_kills": _read_ng_str(ng_body, 0xABDD),
+        "ace_prefix": _read_ng_str(ng_body, 0xABFD),
+        "ace_suffix": _read_ng_str(ng_body, 0xAC27),
+        "ground_cold_one": _read_ng_str(ng_body, 0xAD2D),
+        "ground_cold_multi": _read_ng_str(ng_body, 0xADB7),
+    }
+
+    # 5. Officers' Club dialogue pools (Celebration $B121-$B4D5, Routine $B51B-$B83A, Somber $B89B table)
+    club_general = _read_ng_str(ng_body, 0xB121)
+    club_retire_99 = _read_ng_str(ng_body, 0xB1AD)
+    club_celebration = [
+        _read_ng_str(ng_body, a) for a in (0xB23B, 0xB2B0, 0xB33F, 0xB3AE, 0xB43D, 0xB4D5)
+    ]
+    club_routine = [
+        _read_ng_str(ng_body, a) for a in (0xB51B, 0xB581, 0xB5E1, 0xB63E, 0xB6AF, 0xB709, 0xB76C, 0xB7CC, 0xB83A)
+    ]
+    club_somber = [_read_ng_str(ng_body, rd16(0xB89B + i * 2)) for i in range(7)]
+
+    return {
+        "landing_zones_by_region": landing_zones,
+        "death_causes": death_causes,
+        "medal_citations": medal_citations,
+        "rank_unchanged": rank_unchanged,
+        "rank_promotions": rank_promotions,
+        "press_phrases": press_phrases,
+        "officers_club": {
+            "general": club_general,
+            "retire_99": club_retire_99,
+            "celebration": club_celebration,
+            "routine": club_routine,
+            "somber": club_somber,
+        },
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Extract weapons, enemy stats, mission configs, and 138 handcrafted `br` missions."
+        description="Extract weapons, enemy stats, mission configs, 138 `br` missions, and `ng` debriefing data."
     )
     parser.add_argument("--extract-dir", default="data/extract", help="Path to data/extract/")
     parser.add_argument("--list", action="store_true", help="Print decoded summary")
@@ -430,10 +536,12 @@ def main(argv: list[str] | None = None) -> int:
     extract_dir = Path(args.extract_dir)
     in_body = (extract_dir / "in").read_bytes()[2:]
     br_body = (extract_dir / "br").read_bytes()[2:]
+    ng_body = (extract_dir / "ng").read_bytes()[2:]
     weapons = decode_weapons(in_body)
     enemies = decode_enemies(in_body, extract_dir)
     configs = decode_mission_configs(in_body)
     br_missions = decode_br_missions(br_body)
+    ng_debrief = decode_ng_debrief(ng_body)
 
     if args.list or not args.all:
         print("18 Weapons (`in` $4048, stride 25):")
@@ -450,6 +558,7 @@ def main(argv: list[str] | None = None) -> int:
         for r in range(5):
             cnt = sum(1 for m in br_missions["missions"] if m["region"] == r)
             print(f"  Region {r} ({THEATER_NAMES[r]}): {cnt} missions")
+        print(f"\nDebrief `ng`: {sum(len(z) for z in ng_debrief['landing_zones_by_region'])} landing-zone rects, {len(ng_debrief['death_causes'])} death causes")
         if not args.all:
             return 0
 
@@ -459,7 +568,8 @@ def main(argv: list[str] | None = None) -> int:
     (out_dir / "enemies.json").write_text(json.dumps(enemies, indent=2) + "\n", encoding="utf-8")
     (out_dir / "mission_configs.json").write_text(json.dumps(configs, indent=2) + "\n", encoding="utf-8")
     (out_dir / "missions.json").write_text(json.dumps(br_missions, indent=2) + "\n", encoding="utf-8")
-    print(f"Wrote weapons.json, enemies.json, mission_configs.json, and missions.json ({len(br_missions['missions'])} missions) into {out_dir}")
+    (out_dir / "debrief_data.json").write_text(json.dumps(ng_debrief, indent=2) + "\n", encoding="utf-8")
+    print(f"Wrote weapons.json, enemies.json, mission_configs.json, missions.json, and debrief_data.json into {out_dir}")
     return 0
 
 

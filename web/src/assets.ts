@@ -159,6 +159,7 @@ export interface WeaponDef {
 export interface EnemyAircraftStat {
   id: number;
   label_hint: string;
+  raw_6bytes?: number[];
   is_fighter_flag: boolean;
   speed_class: number;
   agility_class: number;
@@ -310,6 +311,48 @@ export interface D3BlueprintFile {
   strokes: (['P', number, number, number] | ['L', number, number, number, number, number])[];
 }
 
+export interface NgLandingZoneRect {
+  x_hi_min: number;
+  x_hi_max: number;
+  y_hi_min: number;
+  y_hi_max: number;
+  outcome_code: number;
+}
+
+export interface DebriefDataFile {
+  landing_zones_by_region: NgLandingZoneRect[][];
+  death_causes: Record<string, string>;
+  medal_citations: string[];
+  rank_unchanged: string;
+  rank_promotions: string[];
+  press_phrases: {
+    training_would_be_dead: string;
+    mission_success: string;
+    mission_failed: string;
+    kia_success: string;
+    kia_failed: string;
+    pow_prefix: string;
+    pow_suffix: string;
+    eject_success: string;
+    eject_failed: string;
+    landed_failed: string;
+    landed_success: string;
+    one_air_kill: string;
+    multi_air_kills: string;
+    ace_prefix: string;
+    ace_suffix: string;
+    ground_cold_one: string;
+    ground_cold_multi: string;
+  };
+  officers_club: {
+    general: string;
+    retire_99: string;
+    celebration: string[];
+    routine: string[];
+    somber: string[];
+  };
+}
+
 export interface GameAssets {
   theaters: TheaterData[];
   worldObjects: WorldTheaterObjects[];
@@ -321,6 +364,7 @@ export interface GameAssets {
   enemies: EnemiesFile;
   missionConfigs: MissionConfigsFile;
   missions: BrMissionsFile;
+  debriefData: DebriefDataFile;
   cockpitLamps: CockpitLampDef[];
   lhSprites: LhSpritesFile;
   /** Precomputed active-pixel centroid (cx, cy) for each of the 62 lh sprites */
@@ -456,6 +500,7 @@ export async function loadAllAssets(
     enemies,
     missionConfigs,
     missions,
+    debriefData,
     mathTables,
     lhSprites,
     d3Blueprint,
@@ -468,6 +513,7 @@ export async function loadAllAssets(
     fetchJson<EnemiesFile>('assets/data/enemies.json'),
     fetchJson<MissionConfigsFile>('assets/data/mission_configs.json'),
     fetchJson<BrMissionsFile>('assets/data/missions.json'),
+    fetchJson<DebriefDataFile>('assets/data/debrief_data.json'),
     fetchJson<MathTablesFile>('assets/data/math_tables.json'),
     fetchJson<LhSpritesFile>('assets/data/lh_sprites.json'),
     fetchJson<D3BlueprintFile>('assets/data/d3_blueprint.json'),
@@ -510,6 +556,7 @@ export async function loadAllAssets(
     enemies,
     missionConfigs,
     missions,
+    debriefData,
     cockpitLamps: mathTables.cockpit_lamps,
     lhSprites,
     lhCentroids,

@@ -61,6 +61,29 @@ export function worldToTileCell(x: number, y: number): { col: number; row: numbe
   return { col, row };
 }
 
+/**
+ * Exact C64 `ng.asm:NG_CLASSIFY_LANDING_ZONE` ($BABC-$BB10, table `D_BB07` $B9B8-$BB10).
+ * Scans the region's landing/ejection zone rectangles in high-byte coordinates `[x_hi, y_hi]`.
+ * First matching rect (`x_hi_min <= xHi < x_hi_max && y_hi_min <= yHi < y_hi_max`) returns its
+ * outcome code (`1` or `2` = Friendly SAR Rescue); default is `3` (Hostile / Captured).
+ */
+export function classifyLandingZone(
+  assets: GameAssets,
+  region: number,
+  x: number,
+  y: number
+): number {
+  const xHi = (Math.floor(wrapWorldCoord(x)) >> 8) & 0xff;
+  const yHi = (Math.floor(wrapWorldCoord(y)) >> 8) & 0xff;
+  const zones = assets.debriefData.landing_zones_by_region[region] ?? [];
+  for (const r of zones) {
+    if (xHi >= r.x_hi_min && xHi < r.x_hi_max && yHi >= r.y_hi_min && yHi < r.y_hi_max) {
+      return r.outcome_code;
+    }
+  }
+  return 3;
+}
+
 export function findRunwayUnderPoint(
   state: FlightSimState,
   x: number,
@@ -386,7 +409,7 @@ function validateOnGroundState(
       state.hudMessageTimer = 2.5;
       cb?.onAlert?.();
     } else {
-      triggerCrash(assets, state, 'DROVE OFF DECK / RUNWAY INTO WATER', cb);
+      triggerCrash(assets, state, 'DROVE OFF DECK / RUNWAY INTO WATER', cb, state.fuel <= 0 ? 2 : 1);
     }
     return;
   }
@@ -395,13 +418,14 @@ function validateOnGroundState(
   if (state.hasTakenOff && state.airspeed < 1.5 && (!state.engineRunning || state.engineState <= 8 || state.speedBrake || state.arrestedOnCarrier)) {
     state.ended = true;
     state.endPilotStatus = 0;
-    if (rw && state.inFriendlyAirspace) {
+    const zoneCode = classifyLandingZone(assets, state.mission.config.region, state.x, state.y);
+    if (rw && (state.inFriendlyAirspace || zoneCode !== 3)) {
       state.endOutcomeCode = 0;
       state.endReason = rw.is_carrier
         ? 'SAFE CARRIER ARRESTED LANDING'
         : 'SAFE LANDING AT FRIENDLY AIRBASE';
-    } else if (state.inFriendlyAirspace) {
-      state.endOutcomeCode = 1;
+    } else if (zoneCode !== 3) {
+      state.endOutcomeCode = zoneCode;
       state.endReason = 'EMERGENCY ROUGH-FIELD LANDING IN FRIENDLY TERRITORY';
     } else {
       state.endOutcomeCode = 3;
@@ -492,13 +516,19 @@ function handleTouchdown(
     if (!okPitch) reasons.push('BAD PITCH');
     if (!okRoll) reasons.push('EXCESS BANK');
 
-    triggerCrash(assets, state, `CRASHED ON LANDING (${reasons.join(', ')})`, cb);
+    triggerCrash(assets, state, `CRASHED ON LANDING (${reasons.join(', ')})`, cb, 4);
     return;
   }
 
   // Off-runway touchdown: water/rough crashes immediately; flat ground requires very low speed (`m.asm:$342A`)
   if (isWaterOrRough) {
-    triggerCrash(assets, state, 'CRASHED INTO WATER / ROUGH TERRAIN', cb);
+    triggerCrash(
+      assets,
+      state,
+      'CRASHED INTO WATER / ROUGH TERRAIN',
+      cb,
+      state.fuel <= 0 ? 2 : 1
+    );
     return;
   }
 
@@ -513,21 +543,23 @@ function handleTouchdown(
     state.hudMessageTimer = 6;
     cb?.onTouchdown?.();
   } else {
-    triggerCrash(assets, state, 'CRASHED INTO TERRAIN', cb);
+    triggerCrash(assets, state, 'CRASHED INTO TERRAIN', cb, state.fuel <= 0 ? 2 : 1);
   }
 }
 
 export function triggerCrash(
-  _assets: GameAssets,
+  assets: GameAssets,
   state: FlightSimState,
   reason: string,
-  cb?: PhysicsCallbacks
+  cb?: PhysicsCallbacks,
+  pilotStatus = 1
 ): void {
   state.z = GROUND_Z;
   state.airspeed = 0;
   state.ended = true;
-  state.endPilotStatus = 1; // KIA (Training resets status to 0 in applyDebriefToPilot)
-  state.endOutcomeCode = state.inFriendlyAirspace ? 1 : 3;
+  // Exact C64 D_BC7E death cause codes: 1=impact, 2=fuel out, 3=missile, 4=runway crash, 5=failed eject
+  state.endPilotStatus = pilotStatus === 1 && state.fuel <= 0 ? 2 : pilotStatus;
+  state.endOutcomeCode = classifyLandingZone(assets, state.mission.config.region, state.x, state.y);
   state.endReason = reason;
   cb?.onExplosion?.();
 }
@@ -535,13 +567,11 @@ export function triggerCrash(
 /**
  * Ejection survival evaluation modeled on `ng.asm:$A01B-$A142` across all landing modes:
  * evaluates low-altitude envelope (<$00A0 = 160 Z), high-altitude exposure (>=$0461 = 1121 Z),
- * and inverted/steep pitch attitude penalties.
+ * and inverted/steep pitch attitude penalties, then classifies rescue/capture via `NG_CLASSIFY_LANDING_ZONE`.
  */
-export function triggerEjection(state: FlightSimState): void {
+export function triggerEjection(assets: GameAssets, state: FlightSimState): void {
   if (state.ended) return;
-  const { col, row } = worldToTileCell(state.x, state.y);
-  const tileId = state.theater.tilemap[row]?.[col] ?? 4;
-  const isWater = tileId === 4 || (state.theater.tiles[tileId]?.is_water_or_crash ?? false);
+  const zoneCode = classifyLandingZone(assets, state.mission.config.region, state.x, state.y);
 
   let survivalProb = 0.96;
   const absRoll = Math.abs(state.roll);
@@ -566,20 +596,20 @@ export function triggerEjection(state: FlightSimState): void {
   state.ended = true;
   if (Math.random() > survivalProb) {
     state.endPilotStatus = 5; // C64 ejection fatality code ($A13B)
-    state.endOutcomeCode = state.inFriendlyAirspace ? (isWater ? 2 : 1) : 3;
+    state.endOutcomeCode = zoneCode;
     state.endReason =
       state.z < 160
         ? 'EJECTION FAILED — TOO LOW / BAD ATTITUDE'
         : 'EJECTION FAILED — HIGH-ALTITUDE EXPOSURE';
   } else {
     state.endPilotStatus = 0;
-    if (state.inFriendlyAirspace) {
-      state.endOutcomeCode = isWater ? 2 : 1;
-      state.endReason = isWater
-        ? 'EJECTED OVER FRIENDLY WATERS — SAR RESCUE'
-        : 'EJECTED OVER FRIENDLY TERRITORY — RESCUED';
+    state.endOutcomeCode = zoneCode;
+    if (zoneCode === 1 || zoneCode === 2) {
+      state.endReason =
+        zoneCode === 2
+          ? 'EJECTED OVER FRIENDLY WATERS — SAR RESCUE'
+          : 'EJECTED OVER FRIENDLY TERRITORY — RESCUED';
     } else {
-      state.endOutcomeCode = 3;
       state.endReason = 'EJECTED OVER HOSTILE TERRITORY — CAPTURED';
     }
   }

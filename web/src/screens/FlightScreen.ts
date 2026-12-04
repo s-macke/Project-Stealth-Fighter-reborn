@@ -228,7 +228,7 @@ export class FlightScreen {
         this.audio.playEngineSpool(s.engineRunning);
       }
     } else if (code === 'KeyE' && e.shiftKey) {
-      triggerEjection(s);
+      triggerEjection(this.assets, s);
       this.audio.playExplosion();
     } else if (code === 'KeyE') {
       if (s.damageJammers) {

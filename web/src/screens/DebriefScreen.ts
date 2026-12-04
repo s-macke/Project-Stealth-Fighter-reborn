@@ -24,6 +24,7 @@ type DebriefStage = 'outcome' | 'press' | 'rank_medal' | 'officers_club';
 export class DebriefScreen {
   private stages: DebriefStage[] = [];
   private stageIdx = 0;
+  private selectedClubBanter = '';
 
   constructor(
     private assets: GameAssets,
@@ -38,7 +39,73 @@ export class DebriefScreen {
     if (evalResult.outcomeScreen) this.stages.push('outcome');
     this.stages.push('press');
     this.stages.push('rank_medal');
-    if (evalResult.clubVariant !== null) this.stages.push('officers_club');
+    if (evalResult.clubVariant !== null) {
+      this.stages.push('officers_club');
+      this.selectedClubBanter = this.pickClubBanter();
+    }
+  }
+
+  /** Selects authentic Officers' Club banter directly from `data/extract/ng` (`ng.asm:$A635-$A6D5`). */
+  private pickClubBanter(): string {
+    const club = this.assets.debriefData.officers_club;
+    if (this.evalResult.newRank === 6) return club.general;
+    if (this.pilot.missionsCompleted >= 99) return club.retire_99;
+
+    if (this.evalResult.clubVariant === 1) {
+      const pool = club.celebration;
+      return pool[Math.floor(Math.random() * pool.length)] ?? '';
+    }
+    if (this.evalResult.clubVariant === 2) {
+      const pool = club.routine;
+      // Verified ng.asm:$A665-$A678: Green/Regular picks lower pool (0..4), Veteran picks upper pool (4..8)
+      const isVet = this.mission.config.enemyQuality >= 2;
+      const start = isVet ? Math.min(4, Math.max(0, pool.length - 5)) : 0;
+      const span = Math.min(5, pool.length - start);
+      return pool[start + Math.floor(Math.random() * Math.max(1, span))] ?? '';
+    }
+    const pool = club.somber;
+    return pool[Math.floor(Math.random() * pool.length)] ?? '';
+  }
+
+  /** Builds authentic C64 Press Debriefing narrative from `ng.asm:$A3D6-$A4F4`. */
+  private buildPressNarrative(): string {
+    const p = this.assets.debriefData.press_phrases;
+    const r = this.evalResult.report;
+    const name = this.pilot.callsign;
+    const ok = this.evalResult.missionSuccess;
+    const sentences: string[] = [];
+
+    if (this.mission.config.region === 0 && r.pilotStatus !== 0) {
+      sentences.push(`${name} ${p.training_would_be_dead} ${ok ? p.mission_success : p.mission_failed}`);
+    } else if (r.pilotStatus !== 0) {
+      sentences.push(`${name} ${ok ? p.kia_success : p.kia_failed}`);
+    } else if (r.outcomeCode === 3) {
+      sentences.push(`${p.pow_prefix} ${name} ${p.pow_suffix} ${ok ? p.mission_success : p.mission_failed}`);
+    } else if (r.outcomeCode === 1 || r.outcomeCode === 2) {
+      sentences.push(`${name} ${ok ? p.eject_success : p.eject_failed}`);
+    } else {
+      sentences.push(`${name} ${ok ? p.landed_success : p.landed_failed}`);
+    }
+
+    const totalAirKills = r.airKills + (this.mission.isAirToAir && r.primaryDestroyed ? 1 : 0);
+    if (totalAirKills === 1) {
+      sentences.push(p.one_air_kill);
+    } else if (totalAirKills >= 5) {
+      sentences.push(`${p.ace_prefix} ${totalAirKills} ${p.ace_suffix}`);
+    } else if (totalAirKills > 1) {
+      sentences.push(`${totalAirKills} ${p.multi_air_kills}`);
+    }
+
+    // Cold War UN / Presidential political fallout on additional ground targets (ng.asm:$A4C8-$A4F4)
+    if (this.mission.config.tension === 0 && this.mission.config.region > 0 && r.groundKills > 0) {
+      if (r.groundKills === 1) {
+        sentences.push(p.ground_cold_one);
+      } else {
+        sentences.push(`${r.groundKills} ${p.ground_cold_multi}`);
+      }
+    }
+
+    return sentences.join(' ');
   }
 
   public mount(): void {
@@ -114,11 +181,20 @@ export class DebriefScreen {
           : this.evalResult.outcomeScreen === 'ts'
             ? 'PILOT CAPTURED — POW (TS)'
             : 'SEARCH & RESCUE RECOVERY (RC)';
+      const deathCause =
+        this.evalResult.outcomeScreen === 'dh'
+          ? this.assets.debriefData.death_causes[String(r.pilotStatus)] ?? r.endReason
+          : this.evalResult.outcomeScreen === 'ts'
+            ? `${this.assets.debriefData.press_phrases.pow_prefix} ${this.pilot.callsign} ${this.assets.debriefData.press_phrases.pow_suffix}`
+            : r.outcomeCode === 2
+              ? 'Naval Search & Rescue helicopter recovered you from friendly waters.'
+              : 'Friendly ground Search & Rescue team recovered you safely.';
       this.overlay.innerHTML = `
-        <div class="c64-panel" style="left:10%; bottom:7%; width:80%;">
+        <div class="c64-panel" style="left:8%; bottom:6%; width:84%;">
           <h2>${title}</h2>
-          <div>${escapeHtml(r.endReason)}</div>
-          <div style="color:#75cec8; font-size:0.9em; margin-top:4px;">
+          <div style="color:#edf171; line-height:1.35;">${escapeHtml(deathCause)}</div>
+          <div style="color:#b8c7ff; font-size:0.86em; margin-top:4px;">${escapeHtml(r.endReason)}</div>
+          <div style="color:#75cec8; font-size:0.86em; margin-top:4px;">
             Flight Time: ${Math.floor(r.flightTimeSec / 60)}m ${r.flightTimeSec % 60}s &bull; Stealth: ${r.stealthPercent}% Undetected
           </div>
           <div class="c64-btn-row">
@@ -133,10 +209,14 @@ export class DebriefScreen {
           : this.evalResult.pressScreen === 'gd'
             ? `OPERATION ${this.mission.codeName} DEEMED A SUCCESS!`
             : `OPERATION ${this.mission.codeName} FALLS SHORT OF OBJECTIVES`;
+      const narrative = this.buildPressNarrative();
       this.overlay.innerHTML = `
-        <div class="c64-panel" style="left:6%; bottom:5%; width:88%;">
+        <div class="c64-panel" style="left:5%; bottom:4%; width:90%;">
           <h2>${headline}${this.isQuickFlight ? ' (QUICK FLIGHT)' : ''}</h2>
-          <div style="display:grid; grid-template-columns: 1fr auto; gap:2px 12px; font-size:0.86em;">
+          <div style="color:#edf171; font-size:0.85em; line-height:1.35; margin-bottom:6px;">
+            ${escapeHtml(narrative)}
+          </div>
+          <div style="display:grid; grid-template-columns: 1fr auto; gap:2px 12px; font-size:0.82em;">
             ${this.evalResult.scoreBreakdown
               .map(
                 (row, i) => `
@@ -151,20 +231,32 @@ export class DebriefScreen {
         </div>
       `;
     } else if (stage === 'rank_medal') {
+      const db = this.assets.debriefData;
+      const promoCitation =
+        this.evalResult.promoted && this.evalResult.newRank >= 1
+          ? db.rank_promotions[this.evalResult.newRank - 1] ?? `was promoted to ${RANK_NAMES[this.evalResult.newRank]}.`
+          : db.rank_unchanged;
       const promoLine = this.evalResult.promoted
-        ? `<div class="c64-badge">PROMOTED TO ${RANK_NAMES[this.evalResult.newRank].toUpperCase()}!</div>`
-        : `<div>CURRENT RANK: ${RANK_NAMES[this.evalResult.newRank].toUpperCase()}</div>`;
+        ? `<div class="c64-badge">PROMOTED TO ${RANK_NAMES[this.evalResult.newRank].toUpperCase()}!</div>
+           <div style="color:#a9ff9f; font-size:0.88em; margin-top:3px;">${safeName} ${escapeHtml(promoCitation)}</div>`
+        : `<div>CURRENT RANK: ${RANK_NAMES[this.evalResult.newRank].toUpperCase()} &mdash; <span style="color:#b8c7ff;">${safeName} ${escapeHtml(promoCitation)}</span></div>`;
+
+      const medalCitation =
+        this.evalResult.awardedMedal >= 0
+          ? db.medal_citations[this.evalResult.awardedMedal] ?? ''
+          : '';
       const medalLine =
         this.evalResult.awardedMedal >= 0
-          ? `<div style="color:#edf171; font-weight:bold;">DECORATION AWARDED: ${MEDAL_NAMES[this.evalResult.awardedMedal].toUpperCase()}!</div>`
-          : `<div style="color:#8b95aa;">No new decoration awarded on this sortie.</div>`;
+          ? `<div style="color:#edf171; font-weight:bold; margin-top:5px;">DECORATION: ${MEDAL_NAMES[this.evalResult.awardedMedal].toUpperCase()}</div>
+             <div style="color:#edf171; font-size:0.86em; line-height:1.3;">${safeName} ${escapeHtml(medalCitation)}</div>`
+          : `<div style="color:#8b95aa; margin-top:4px;">No new decoration awarded on this sortie.</div>`;
 
       this.overlay.innerHTML = `
-        <div class="c64-panel" style="left:8%; bottom:5%; width:84%;">
+        <div class="c64-panel" style="left:6%; bottom:4%; width:88%;">
           <h2>CAREER RECORD &amp; CITATIONS &mdash; ${safeName}</h2>
           ${promoLine}
           ${medalLine}
-          <div style="font-size:0.88em; color:#75cec8; margin-top:4px;">
+          <div style="font-size:0.86em; color:#75cec8; margin-top:5px;">
             Career Total: ${this.pilot.totalScore} pts &bull; Missions: ${this.pilot.missionsCompleted}
             ${this.isQuickFlight ? ' (Quick Flight does not modify saved career)' : ''}
           </div>
@@ -174,15 +266,23 @@ export class DebriefScreen {
         </div>
       `;
     } else {
-      const clubText =
+      const clubHeader =
         this.evalResult.clubVariant === 1
-          ? "OFFICERS' CLUB — TOASTING YOUR PROMOTION & DECORATION!"
+          ? "OFFICERS' CLUB — CELEBRATION"
           : this.evalResult.clubVariant === 2
-            ? "OFFICERS' CLUB — ANOTHER SUCCESSFUL STEALTH SORTIE IN THE BOOKS."
-            : "OFFICERS' CLUB — A QUIET NIGHT AFTER A ROUGH MISSION.";
+            ? "OFFICERS' CLUB — POST-FLIGHT DEBRIEF"
+            : "OFFICERS' CLUB — QUIET EVENING";
+      const banterHtml = this.selectedClubBanter
+        .split('\n')
+        .filter((line) => line.trim().length > 0)
+        .map((line) => `<div>${escapeHtml(line)}</div>`)
+        .join('');
       this.overlay.innerHTML = `
-        <div class="c64-panel" style="left:10%; bottom:6%; width:80%;">
-          <h2>${clubText}</h2>
+        <div class="c64-panel" style="left:8%; bottom:5%; width:84%;">
+          <h2>${clubHeader}</h2>
+          <div style="color:#edf171; font-size:0.92em; line-height:1.4; margin:4px 0;">
+            ${banterHtml}
+          </div>
           <div class="c64-btn-row">
             <button class="c64-btn primary" id="btn-debrief-next">${nextLabel}</button>
           </div>

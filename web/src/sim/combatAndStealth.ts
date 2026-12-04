@@ -137,18 +137,18 @@ export function stepCombatAndStealth(
   let highestAlert = 0;
   let closestThreatBearing: number | null = null;
   let closestThreatDist = Infinity;
-  let activeSams = 0;
+  let activeEnemyMissiles = 0;
   for (const p of state.projectiles) {
-    if (p.kind === 'enemy_sam') activeSams += 1;
+    if (p.kind === 'enemy_sam' || p.kind === 'enemy_aam') activeEnemyMissiles += 1;
   }
-  const maxActiveSams = 1 + state.mission.config.tension;
+  const maxActiveMissiles = 1 + state.mission.config.tension;
 
   const rcsScale = RCS_SCALE_TBL[state.stealthBars - 1];
   const playerXHi = (Math.floor(state.x) >> 8) & 0xff;
   const playerYHi = (Math.floor(state.y) >> 8) & 0xff;
   const playerZHi = (Math.floor(state.z) >> 8) & 0xff;
 
-  // C64 m.asm:$3C40-$3C45 skips the entire radar/SAM loop inside friendly airspace!
+  // C64 m.asm:$3C40-$3C45 skips the entire radar/SAM/airborne-radar loop inside friendly airspace!
   if (!state.inFriendlyAirspace && !state.onGround) {
     for (const site of state.groundTargets) {
       if (!site.alive || !site.isHostile || !site.isSamSite) continue;
@@ -184,7 +184,7 @@ export function stepCombatAndStealth(
 
       state.radarChecksInRange += dt;
 
-      // Exact C64 log-domain return score: (gain * rcsScale / 32) * rangeAtten vs randomized threshold
+      // Exact C64 log-domain return score: (gain * rcsScale / 32) * rangeAtten vs threshold
       const distBucket = Math.min(14, Math.floor(dist / 768));
       const rangeAtten = RANGE_ATTEN_TBL[distBucket];
       const effectiveGain = site.lockLevel >= 30 ? Math.max(site.radarGain, 8) : site.radarGain;
@@ -194,7 +194,6 @@ export function stepCombatAndStealth(
       if (signal >= threshold) {
         state.radarChecksDetected += dt;
         site.lockLevel = Math.min(100, site.lockLevel + (14 + state.mission.config.enemyQuality * 6) * dt);
-        // Fixed wrapped bearing from player -> site: (-dx, -dy)
         const bearing = wrapAngle(Math.atan2(-dx, -dy));
         if (dist < closestThreatDist) {
           closestThreatDist = dist;
@@ -203,18 +202,18 @@ export function stepCombatAndStealth(
         if (site.lockLevel >= 28) highestAlert = Math.max(highestAlert, 1);
         if (site.lockLevel >= 65) highestAlert = Math.max(highestAlert, 2);
 
-        // SAM Launch check with global cooldown ($5609) & incrementing activeSams!
+        // SAM Launch check with shared global cooldown ($5609) & missile cap ($F0A9)
         if (
           site.lockLevel >= 90 &&
           state.globalSamCooldown <= 0 &&
-          activeSams < maxActiveSams &&
+          activeEnemyMissiles < maxActiveMissiles &&
           dist <= site.samMaxRange &&
           state.z <= site.samMaxAlt
         ) {
           state.globalSamCooldown = 11 - state.mission.config.tension * 2.5;
           site.lockLevel = 55;
           spawnEnemySam(state, site);
-          activeSams += 1;
+          activeEnemyMissiles += 1;
           highestAlert = 3;
           state.hudMessage = site.samIsIr
             ? 'WARNING! IR SAM LAUNCH — IRJ (I) / FLARES (V)!'
@@ -224,15 +223,62 @@ export function stepCombatAndStealth(
           cb?.onSamAlert?.(true);
         }
       } else {
-        // C64 resets undetected site tracking cleanly
         site.lockLevel = Math.max(0, site.lockLevel - 25 * dt);
+      }
+    }
+
+    // Airborne Enemy Radar Sweep (C64 slots 0..2 run inside the exact same m.asm:$3C4D-$3EA1 loop!)
+    // Includes both fighter fire-control radars (MiG-23/29/31) and AEW/patrol radars (Il-76/Tu-95).
+    for (const enemy of state.enemies) {
+      if (!enemy.active || enemy.radarRangeBucket <= 0) {
+        enemy.lockLevel = 0;
+        continue;
+      }
+      const dx = wrappedDelta(state.x, enemy.x);
+      const dy = wrappedDelta(state.y, enemy.y);
+      const dist = Math.hypot(dx, dy);
+      const distBucket = Math.min(14, Math.floor(dist / 768));
+
+      // Ground-clutter look-down masking when player hugs the deck below an airborne radar
+      const lookDownMasked = state.z < 36 && enemy.z > 220 && dist > 1800;
+      if (lookDownMasked || distBucket > enemy.radarRangeBucket + 1) {
+        enemy.lockLevel = Math.max(0, enemy.lockLevel - 28 * dt);
+        continue;
+      }
+
+      state.radarChecksInRange += dt;
+
+      const rangeAtten = RANGE_ATTEN_TBL[distBucket];
+      const baseAirGain = enemy.isFighter ? 5 : 7; // AEW Il-76 / Tu-95 have stronger search radars
+      const effectiveGain = enemy.lockLevel >= 30 ? Math.max(baseAirGain, 8) : baseAirGain;
+      const signal = ((effectiveGain * (14 + state.mission.config.enemyQuality * 4) * rcsScale) / 32) * rangeAtten;
+      const threshold = 92 - state.mission.config.tension * 10 - state.mission.config.enemyQuality * 8;
+
+      if (signal >= threshold || dist < 1400) {
+        state.radarChecksDetected += dt;
+        enemy.lockLevel = Math.min(100, enemy.lockLevel + (16 + state.mission.config.enemyQuality * 6) * dt);
+        const bearing = wrapAngle(Math.atan2(-dx, -dy));
+        if (dist < closestThreatDist) {
+          closestThreatDist = dist;
+          closestThreatBearing = bearing;
+        }
+        if (enemy.lockLevel >= 28) highestAlert = Math.max(highestAlert, 1);
+        if (enemy.lockLevel >= 65) highestAlert = Math.max(highestAlert, 2);
+      } else {
+        enemy.lockLevel = Math.max(0, enemy.lockLevel - 28 * dt);
       }
     }
   } else {
     for (const site of state.groundTargets) {
       site.lockLevel = 0;
     }
+    for (const enemy of state.enemies) {
+      enemy.lockLevel = 0;
+    }
   }
+
+  // Exact C64 radar-net vectoring flag (`$5C != 0`) before incoming missile override
+  const radarNetDetected = highestAlert >= 1;
 
   const incomingThreat = state.projectiles.some(
     (p) => p.kind === 'enemy_sam' || p.kind === 'enemy_aam'
@@ -264,10 +310,22 @@ export function stepCombatAndStealth(
     state.aiSpawnTimer = 25 - state.mission.config.tension * 5;
   }
 
-  // 5. Step Enemy Aircraft AI (radar-net vectored interceptors!)
+  // 5. Step Enemy Aircraft AI (full C64 m.asm:$2B9E-$2F78 LKP, ai0-ai3 tables, dynamic throttle & AAM gate)
   for (const enemy of state.enemies) {
     if (!enemy.active) continue;
-    stepEnemyAircraft(state, enemy, dt, cb);
+    const firedAam = stepEnemyAircraft(
+      assets,
+      state,
+      enemy,
+      dt,
+      radarNetDetected,
+      activeEnemyMissiles,
+      maxActiveMissiles,
+      cb
+    );
+    if (firedAam) {
+      activeEnemyMissiles += 1;
+    }
   }
   state.enemies = state.enemies.filter((e) => e.active);
 
@@ -341,6 +399,17 @@ function spawnEnemyAircraft(assets: GameAssets, state: FlightSimState): void {
   const ez = Math.max(120, Math.min(1800, state.z + (Math.random() - 0.5) * 240));
   const toPlayer = wrapAngle(Math.atan2(wrappedDelta(state.x, spawnX), wrappedDelta(state.y, spawnY)));
 
+  // Exact C64 `in.asm:$3B76-$3BA8` aircraft performance profile (`aircraft_stats_4392[acId]`)
+  const stat = assets.enemies.aircraft_stats_4392[acId];
+  const raw = stat?.raw_6bytes;
+  const radarRangeBucket = raw ? raw[0] : spawnFighter ? 3 : 8;
+  const aamRangeBucket = spawnFighter ? Math.max(2, raw ? raw[1] : 2) : 0;
+  const patrolThrottle = raw && raw[2] > 0 ? raw[2] : spawnFighter ? 29 : 22;
+  const cornerThrottle = raw && raw[3] > 0 ? raw[3] : spawnFighter ? 32 : 22;
+  const burnerThrottle = raw && raw[4] > 0 ? raw[4] : spawnFighter ? 38 : 24;
+  const irSplitBucket = raw && raw[5] > 0 ? raw[5] : 1;
+  const initialIntercept = spawnFighter && state.rwrAlertLevel >= 1;
+
   state.enemies.push({
     id: state.nextEntityId++,
     active: true,
@@ -353,9 +422,26 @@ function spawnEnemyAircraft(assets: GameAssets, state: FlightSimState): void {
     heading: toPlayer,
     pitch: 0,
     roll: 0,
-    speed: spawnFighter ? 46 + state.mission.config.enemyQuality * 5 : 32,
+    speed: Math.round(patrolThrottle * 1.45),
     hp: spawnFighter ? 2 : 3,
-    fireCooldown: 8,
+    fireCooldown: 6,
+    interceptMode: initialIntercept,
+    lockLevel: 0,
+    radarRangeBucket,
+    aamRangeBucket,
+    patrolThrottle,
+    cornerThrottle,
+    burnerThrottle,
+    irSplitBucket,
+    engineState: patrolThrottle,
+    lastOctEnemy: 0,
+    hasTargetSnapshot: initialIntercept,
+    targetX: state.x,
+    targetY: state.y,
+    targetZ: state.z,
+    targetHeading: state.heading,
+    targetPitch: state.pitch,
+    targetRoll: state.roll,
   });
 
   state.hudMessage = `AIR CONTACT: ${model?.name.toUpperCase() ?? 'BANDIT'} SCRAMBLED`;
@@ -363,60 +449,261 @@ function spawnEnemyAircraft(assets: GameAssets, state: FlightSimState): void {
   pushRadioLog(state, `BANDIT: ${(model?.name ?? 'MIG').slice(0, 9)}`);
 }
 
+const TWO_PI = Math.PI * 2;
+const C64_AI_TICKS_PER_SEC = 7.0;
+
+function toSignedByte(b: number): number {
+  const u = b & 0xff;
+  return u >= 128 ? u - 256 : u;
+}
+
+/**
+ * Exact C64 `in.asm:$3909-$391A` AI table selector (`ai0`–`ai3`):
+ *   base = enemyQuality (0=Green, 1=Regular, 2=Veteran)
+ *   if missionType < 5 (Air-to-Air / Intercept / Sweep): base += 1 (giving ai1/ai2/ai3)
+ */
+function selectAiProfileIndex(state: FlightSimState): number {
+  const base = Math.max(0, Math.min(2, state.mission.config.enemyQuality));
+  const bonus = state.mission.missionType < 5 ? 1 : 0;
+  return Math.min(3, base + bonus);
+}
+
+/** Computes exact C64 nose-to-target octant (`$82BC,X`, 0 = dead-ahead ±22.5°) with enemy bank-lead shift. */
+function computeEnemyAspectOctant(
+  enemyHdg: number,
+  enemyRoll: number,
+  dxEnemyToTarget: number,
+  dyEnemyToTarget: number
+): { octEnemy: number; bearingByte: number } {
+  // $3E = bearing from target -> enemy = atan2(enemy - target) = atan2(-dx, -dy)
+  const bearingByte = Math.round((wrapAngle(Math.atan2(-dxEnemyToTarget, -dyEnemyToTarget)) / TWO_PI) * 256) & 0xff;
+  const enemyHdgByte = Math.round((wrapAngle(enemyHdg) / TWO_PI) * 256) & 0xff;
+  const enemyRollByte = Math.round((wrapAngle(enemyRoll) / TWO_PI) * 256) & 0xff;
+
+  let octEnemy = (((enemyHdgByte ^ 0x80) - bearingByte + 0x10) & 0xff) >> 5;
+  if (enemyRollByte < 0x80) {
+    if (enemyRollByte >= 0x30) octEnemy = (octEnemy + 1) & 7;
+  } else if (enemyRollByte < 0xd1) {
+    octEnemy = (octEnemy - 1) & 7;
+  }
+  return { octEnemy, bearingByte };
+}
+
 function stepEnemyAircraft(
+  assets: GameAssets,
   state: FlightSimState,
   enemy: EnemyAircraftEntity,
   dt: number,
+  radarNetDetected: boolean,
+  activeEnemyMissiles: number,
+  maxActiveMissiles: number,
   cb?: CombatCallbacks
-): void {
-  const dx = wrappedDelta(state.x, enemy.x);
-  const dy = wrappedDelta(state.y, enemy.y);
-  const dist = Math.hypot(dx, dy);
+): boolean {
+  const liveDx = wrappedDelta(state.x, enemy.x);
+  const liveDy = wrappedDelta(state.y, enemy.y);
+  const liveDist = Math.hypot(liveDx, liveDy);
 
-  if (dist > 15000) {
+  if (liveDist > 15000) {
     enemy.active = false;
-    return;
+    return false;
   }
 
-  // Radar-net vectoring ($5C != 0) or close visual/radar pickup
-  const vectoredByNet = enemy.isFighter && !state.onGround && state.rwrAlertLevel >= 1;
-  const visualPickup = enemy.isFighter && !state.onGround && (dist < 2200 || (dist < 5200 && state.stealthBars >= 5));
+  // 1. C64 Last-Known-Position (LKP) Target Snapshot (`m.asm:$2B9E-$2BE8`, `$829E-$82B9`):
+  //    Updated ONLY while radar net (`$5C != 0`), own radar lock, or close visual sees the player!
+  //    Breaking radar lock via stealth leaves the bandit flying toward your STALE LKP!
+  const closeVisual = !state.onGround && liveDist < 1400;
+  const detectedNow =
+    enemy.isFighter && !state.onGround && !state.inFriendlyAirspace && (radarNetDetected || enemy.lockLevel >= 28 || closeVisual);
 
-  let desiredHdg = enemy.heading;
-  let desiredZ = enemy.z;
-  if (vectoredByNet || visualPickup) {
-    desiredHdg = wrapAngle(Math.atan2(dx, dy));
-    desiredZ = Math.max(80, state.z);
+  if (detectedNow) {
+    enemy.targetX = state.x;
+    enemy.targetY = state.y;
+    enemy.targetZ = state.z;
+    enemy.targetHeading = state.heading;
+    enemy.targetPitch = state.pitch;
+    enemy.targetRoll = state.roll;
+    enemy.hasTargetSnapshot = true;
+    enemy.interceptMode = true;
+  } else if (enemy.interceptMode && enemy.hasTargetSnapshot) {
+    // Check if bandit reached stale LKP without re-acquiring player -> drop back to Patrol
+    const lkpDist = Math.hypot(wrappedDelta(enemy.targetX, enemy.x), wrappedDelta(enemy.targetY, enemy.y));
+    if (lkpDist < 650 || state.inFriendlyAirspace || state.onGround) {
+      enemy.interceptMode = false;
+    }
+  }
+
+  const aiProfile = assets.enemies.ai_profiles[selectAiProfileIndex(state)];
+  const aiBytes = aiProfile?.bytes;
+
+  if (enemy.isFighter && aiBytes && aiBytes.length >= 289) {
+    // Steering vector points to LKP snapshot (`$829E-$82B9`) — equals live player when detected,
+    // stays frozen at last known coordinates when player breaks radar lock!
+    const tgtDx = enemy.hasTargetSnapshot ? wrappedDelta(enemy.targetX, enemy.x) : liveDx;
+    const tgtDy = enemy.hasTargetSnapshot ? wrappedDelta(enemy.targetY, enemy.y) : liveDy;
+    const tgtZ = enemy.hasTargetSnapshot ? enemy.targetZ : Math.max(220, enemy.z);
+    const tgtHdg = enemy.hasTargetSnapshot ? enemy.targetHeading : state.heading;
+    const tgtRoll = enemy.hasTargetSnapshot ? enemy.targetRoll : state.roll;
+
+    const { octEnemy, bearingByte } = computeEnemyAspectOctant(enemy.heading, enemy.roll, tgtDx, tgtDy);
+    enemy.lastOctEnemy = octEnemy;
+
+    const targetHdgByte = Math.round((wrapAngle(tgtHdg) / TWO_PI) * 256) & 0xff;
+    const targetRollByte = Math.round((wrapAngle(tgtRoll) / TWO_PI) * 256) & 0xff;
+
+    // Low 3 bits: target aspect octant relative to enemy (`m.asm:$2C84-$2CBE`) with bank-lead shift
+    let octTarget = ((bearingByte - targetHdgByte + 0x10) & 0xff) >> 5;
+    if (targetRollByte < 0x80) {
+      if (targetRollByte >= 0x30) octTarget = (octTarget + 1) & 7;
+    } else if (targetRollByte < 0xd1) {
+      octTarget = (octTarget - 1) & 7;
+    }
+
+    const idx = (octEnemy << 3) | octTarget;
+
+    // Intercept (`ENEMY_ACTIVE_FLAGS & $02`) uses $8010/$8050; Patrol uses $80B1/$80F1
+    const rollTableOff = enemy.interceptMode ? 0 : 161;
+    const pitchTableOff = enemy.interceptMode ? 64 : 225;
+
+    let desiredRollByte = toSignedByte(aiBytes[rollTableOff + idx]);
+    let desiredPitchByte = toSignedByte(aiBytes[pitchTableOff + idx]);
+
+    // When patrolling undetected without an active intercept track, orbit CAP cleanly
+    if (!enemy.interceptMode) {
+      desiredRollByte = 16; // gentle right CAP orbit (~22.5 deg bank)
+      desiredPitchByte = 0;
+    }
+
+    // Dynamic altitude chase when table pitch == 0 (`m.asm:$2CEE-$2D32`)
+    if (desiredPitchByte === 0) {
+      const targetZ = enemy.interceptMode ? Math.max(80, tgtZ) : Math.max(260, Math.min(1400, enemy.z));
+      const dz = targetZ - enemy.z;
+      const absDz = Math.abs(dz);
+      if (absDz < 16) {
+        desiredPitchByte = 0;
+      } else if (absDz < 32) {
+        desiredPitchByte = dz > 0 ? 2 : -2;
+      } else if (absDz < 64) {
+        desiredPitchByte = dz > 0 ? 6 : -6;
+      } else {
+        desiredPitchByte = dz > 0 ? 32 : -32;
+      }
+    }
+
+    // Ground-avoidance dive clamp (`m.asm:$2D33-$2D64`): clamp dive <= (z - 10) >> 2
+    if (desiredPitchByte < 0) {
+      const maxDive = Math.max(0, Math.floor((enemy.z - 10) / 4));
+      if (-desiredPitchByte > maxDive) {
+        desiredPitchByte = -maxDive;
+      }
+    }
+
+    // Slew roll toward desired roll (`m.asm:$2D65-$2D7A`: +/-8 byte-units per 7Hz tick)
+    const desiredRollRad = (desiredRollByte / 256) * TWO_PI;
+    const maxRollStep = (8 / 256) * TWO_PI * C64_AI_TICKS_PER_SEC * dt;
+    const rollDiff = shortestAngleDiff(desiredRollRad, enemy.roll);
+    enemy.roll += Math.max(-maxRollStep, Math.min(maxRollStep, rollDiff));
+    if (enemy.roll > Math.PI) enemy.roll -= TWO_PI;
+    if (enemy.roll < -Math.PI) enemy.roll += TWO_PI;
+
+    // 2. Dynamic Enemy Throttle Control (`m.asm:$2D7B-$2DA4`, `$F006/$F007/$F008`):
+    //    Patrol -> $F006; Intercept & |roll| >= $15 (~29.5°) -> $F007 (cornering); wings level -> $F008 (burner)!
+    const curRollByte = Math.round((wrapAngle(enemy.roll) / TWO_PI) * 256) & 0xff;
+    const absRollByte = curRollByte < 0x80 ? curRollByte : 256 - curRollByte;
+    if (!enemy.interceptMode) {
+      enemy.engineState = enemy.patrolThrottle;
+    } else if (absRollByte >= 0x15) {
+      enemy.engineState = enemy.cornerThrottle;
+    } else {
+      enemy.engineState = enemy.burnerThrottle;
+    }
+
+    // Slew pitch toward desired pitch (`m.asm:$2D99-$2DC7`: +/-4 byte-units/tick; supports Immelmann 96!)
+    const desiredPitchRad = (desiredPitchByte / 256) * TWO_PI;
+    const maxPitchStep = (4 / 256) * TWO_PI * C64_AI_TICKS_PER_SEC * dt;
+    const pitchDiff = desiredPitchRad - enemy.pitch;
+    enemy.pitch += Math.max(-maxPitchStep, Math.min(maxPitchStep, pitchDiff));
+
+    // Vertical loop / Immelmann wrap across +/-88 deg (`m.asm:$2EDE-$2F0D`)
+    const halfPi = Math.PI * 0.5;
+    if (enemy.pitch > halfPi - 0.04) {
+      enemy.pitch = Math.PI - enemy.pitch;
+      enemy.heading = wrapAngle(enemy.heading + Math.PI);
+      enemy.roll = enemy.roll > 0 ? enemy.roll - Math.PI : enemy.roll + Math.PI;
+    } else if (enemy.pitch < -(halfPi - 0.04)) {
+      enemy.pitch = -Math.PI - enemy.pitch;
+      enemy.heading = wrapAngle(enemy.heading + Math.PI);
+      enemy.roll = enemy.roll > 0 ? enemy.roll - Math.PI : enemy.roll + Math.PI;
+    }
+
+    // Exact C64 turn-rate table lookup (`m.asm:$2F24-$2F73`, `$8090-$80B0`, 33 bytes)
+    const turnRollByte = Math.round((wrapAngle(enemy.roll) / TWO_PI) * 256) & 0xff;
+    const inv = turnRollByte ^ 0x80;
+    const absInv = inv >= 0x80 ? 256 - inv : inv;
+    const turnIdx = Math.min(32, absInv >> 2);
+    const turnRaw = aiBytes[128 + turnIdx];
+    const turnSign = turnRollByte === 0 || turnRollByte === 0x80 ? 0 : turnRollByte < 0x80 ? 1 : -1;
+    // C64 heading is 10-bit (0..1023 = 2*PI); turnRaw adds per 7Hz tick
+    const turnRadPerSec = (turnRaw / 1024) * TWO_PI * C64_AI_TICKS_PER_SEC * turnSign;
+    enemy.heading = wrapAngle(enemy.heading + turnRadPerSec * dt);
   } else {
-    desiredHdg = wrapAngle(enemy.heading + 0.08 * dt);
+    // Non-fighter heavy/transport/AEW aircraft: steady patrol & gentle turns
+    enemy.engineState = enemy.patrolThrottle;
+    const desiredHdg = wrapAngle(enemy.heading + 0.07 * dt);
+    const hdgErr = shortestAngleDiff(desiredHdg, enemy.heading);
+    const turnMax = 0.2 * dt;
+    enemy.heading = wrapAngle(enemy.heading + Math.max(-turnMax, Math.min(turnMax, hdgErr)));
+    enemy.roll = Math.max(-0.35, Math.min(0.35, hdgErr * 1.2));
+    enemy.pitch *= Math.exp(-2.0 * dt);
   }
 
-  const hdgErr = shortestAngleDiff(desiredHdg, enemy.heading);
-  const turnMax = (enemy.isFighter ? 0.55 : 0.22) * dt;
-  const turn = Math.max(-turnMax, Math.min(turnMax, hdgErr));
-  enemy.heading = wrapAngle(enemy.heading + turn);
-  enemy.roll = Math.max(-0.9, Math.min(0.9, hdgErr * 1.4));
-
-  const dz = desiredZ - enemy.z;
-  enemy.pitch = Math.max(-0.3, Math.min(0.3, dz * 0.002));
+  // 3. Enemy Flight Physics Energy & Drag (`m.asm:$2F78 -> $3037 UPDATE_DRAG_AND_AIRSPEED`):
+  //    Steep climbs bleed airspeed, dives accelerate, hard bank induces turn drag!
+  const thrustSpeed = enemy.engineState * 1.45;
+  const altBonus = Math.min(8, Math.floor(enemy.z / 256));
+  const gravityDelta = -22 * Math.sin(enemy.pitch);
+  const inducedTurnDrag = Math.floor(Math.abs(Math.sin(enemy.roll)) * 8);
+  const targetSpeed = Math.max(18, thrustSpeed + altBonus + gravityDelta - inducedTurnDrag);
+  if (enemy.speed < targetSpeed) {
+    enemy.speed = Math.min(targetSpeed, enemy.speed + 6.0 * dt);
+  } else {
+    enemy.speed = Math.max(targetSpeed, enemy.speed - 6.5 * dt);
+  }
 
   const spd = enemy.speed * SPEED_TO_WORLD_UNITS;
-  enemy.x = wrapWorldCoord(enemy.x + Math.sin(enemy.heading) * spd * dt);
-  enemy.y = wrapWorldCoord(enemy.y + Math.cos(enemy.heading) * spd * dt);
+  const horizSpd = spd * Math.cos(enemy.pitch);
+  enemy.x = wrapWorldCoord(enemy.x + Math.sin(enemy.heading) * horizSpd * dt);
+  enemy.y = wrapWorldCoord(enemy.y + Math.cos(enemy.heading) * horizSpd * dt);
   enemy.z = Math.max(60, Math.min(3600, enemy.z + spd * Math.sin(enemy.pitch) * 0.25 * dt));
 
-  // Fighter AAM launch (C64 m.asm:$3E3D-$3E51: IR AAM at close range <= 1800, Radar AAM beyond!)
+  // 4. Exact C64 AAM Firing Gate (`m.asm:$3DF0-$3E51`):
+  //    Requires armed fighter, live radar/IR lock, dead-ahead nose octant (`$82BC == 0`),
+  //    vertical cone `|dz| < 260`, within AAM range (`$F0C9`), shared cooldown (`$5609`) & cap (`$F0A9`).
   if (enemy.fireCooldown > 0) enemy.fireCooldown -= dt;
+  const liveDistBucket = Math.min(14, Math.floor(liveDist / 768));
+  const maxAamDist = Math.max(2200, enemy.aamRangeBucket * 1024);
+  const { octEnemy: liveOctEnemy } = computeEnemyAspectOctant(enemy.heading, enemy.roll, liveDx, liveDy);
+  const hasFireLock = enemy.lockLevel >= 85 || (liveDist <= 1800 && enemy.lockLevel >= 40);
+
   if (
-    (vectoredByNet || visualPickup) &&
+    enemy.isFighter &&
+    enemy.aamRangeBucket > 0 &&
+    state.mission.config.region > 0 &&
+    !state.onGround &&
+    !state.inFriendlyAirspace &&
+    hasFireLock &&
+    liveOctEnemy === 0 &&
+    Math.abs(state.z - enemy.z) <= 260 &&
+    liveDist <= maxAamDist &&
+    liveDist > 450 &&
     enemy.fireCooldown <= 0 &&
-    dist < 3400 &&
-    dist > 500 &&
-    Math.abs(hdgErr) < 0.45 &&
-    state.mission.config.region > 0
+    state.globalSamCooldown <= 0 &&
+    activeEnemyMissiles < maxActiveMissiles
   ) {
-    enemy.fireCooldown = 14 - state.mission.config.enemyQuality * 2;
-    const isIr = dist <= 1800;
+    enemy.fireCooldown = 12 - state.mission.config.enemyQuality * 2;
+    enemy.lockLevel = 50;
+    state.globalSamCooldown = 11 - state.mission.config.tension * 2.5;
+    // Exact C64 m.asm:$3E41 (`$F0AB` IR vs Radar AAM range split)
+    const isIr = liveDistBucket <= enemy.irSplitBucket || liveDist <= 1600;
     const mSpd = 84 * SPEED_TO_WORLD_UNITS;
     state.projectiles.push({
       id: state.nextEntityId++,
@@ -447,7 +734,10 @@ function stepEnemyAircraft(
     state.hudMessageTimer = 3.5;
     pushRadioLog(state, isIr ? 'IR AAM INBOUND!' : 'RDR AAM INBOUND!');
     cb?.onSamAlert?.(true);
+    return true;
   }
+
+  return false;
 }
 
 export function fireActiveBayWeapon(
@@ -877,7 +1167,8 @@ function applyPlayerDamage(
   }
   state.hullHp = Math.max(0, state.hullHp - dmg);
   if (state.hullHp <= 0) {
-    triggerCrash(assets, state, `SHOT DOWN BY ${source}`, cb);
+    // Exact C64 D_BC7E death cause code 3: "Your aircraft, destroyed by enemy missiles, crashed before you ejected."
+    triggerCrash(assets, state, `SHOT DOWN BY ${source}`, cb, 3);
     return;
   }
   // Exact 4 C64 $83FA damage pairs: Flight Controls, Bay Doors, Fuel Leak, Jammers

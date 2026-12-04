@@ -26,6 +26,32 @@ export interface EnemyAircraftEntity {
   speed: number; // C64 airspeed units (0..80)
   hp: number;
   fireCooldown: number;
+  /** C64 ENEMY_ACTIVE_FLAGS bit 1 ($02): true = Intercepting, false = Patrolling */
+  interceptMode: boolean;
+  /** Own airborne radar tracking/lock counter ($E8EA,X: 0..100) */
+  lockLevel: number;
+  /** Airborne radar max range bucket ($F0B9, from aircraft_stats_4392[id].raw_6bytes[0]) */
+  radarRangeBucket: number;
+  /** AAM max range bucket ($F0C9, from aircraft_stats_4392[id].raw_6bytes[1]) */
+  aamRangeBucket: number;
+  /** Patrol / cornering / afterburner throttle settings ($F006/$F007/$F008) */
+  patrolThrottle: number;
+  cornerThrottle: number;
+  burnerThrottle: number;
+  /** IR vs Radar AAM range bucket split ($F0AB, from raw_6bytes[5]) */
+  irSplitBucket: number;
+  /** Current engine throttle ($8142,X) */
+  engineState: number;
+  /** Last computed nose-to-target octant ($82BC,X; 0 = dead-ahead ±22.5°) */
+  lastOctEnemy: number;
+  /** Last-Known-Position (LKP) target snapshot ($829E-$82B9), updated only while detected */
+  hasTargetSnapshot: boolean;
+  targetX: number;
+  targetY: number;
+  targetZ: number;
+  targetHeading: number;
+  targetPitch: number;
+  targetRoll: number;
 }
 
 export interface ProjectileEntity {
