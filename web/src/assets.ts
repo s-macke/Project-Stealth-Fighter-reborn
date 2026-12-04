@@ -302,6 +302,14 @@ export interface BrMissionsFile {
   missions: BrMissionRecord[];
 }
 
+export interface D3BlueprintFile {
+  width: number;
+  height: number;
+  fg_c64_color: number;
+  border: (['P', number, number, number] | ['L', number, number, number, number, number])[];
+  strokes: (['P', number, number, number] | ['L', number, number, number, number, number])[];
+}
+
 export interface GameAssets {
   theaters: TheaterData[];
   worldObjects: WorldTheaterObjects[];
@@ -317,6 +325,7 @@ export interface GameAssets {
   lhSprites: LhSpritesFile;
   /** Precomputed active-pixel centroid (cx, cy) for each of the 62 lh sprites */
   lhCentroids: [number, number][];
+  d3Blueprint: D3BlueprintFile;
   palettes: TheaterPaletteEntry[];
   images: Record<string, HTMLImageElement>;
 }
@@ -449,6 +458,7 @@ export async function loadAllAssets(
     missions,
     mathTables,
     lhSprites,
+    d3Blueprint,
     palettesFile,
   ] = await Promise.all([
     fetchJson<TheaterData[]>('assets/data/theaters.json'),
@@ -460,6 +470,7 @@ export async function loadAllAssets(
     fetchJson<BrMissionsFile>('assets/data/missions.json'),
     fetchJson<MathTablesFile>('assets/data/math_tables.json'),
     fetchJson<LhSpritesFile>('assets/data/lh_sprites.json'),
+    fetchJson<D3BlueprintFile>('assets/data/d3_blueprint.json'),
     fetchJson<PalettesFile>('assets/data/palettes.json'),
   ]);
 
@@ -502,6 +513,7 @@ export async function loadAllAssets(
     cockpitLamps: mathTables.cockpit_lamps,
     lhSprites,
     lhCentroids,
+    d3Blueprint,
     palettes: palettesFile.theaters,
     images,
   };

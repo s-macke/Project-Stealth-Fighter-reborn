@@ -229,6 +229,107 @@ def export_theater_palettes_json(extract_dir: Path, out_path: Path) -> None:
     out_path.write_text(json.dumps({"theaters": theaters}, indent=2), encoding="utf-8")
 
 
+def export_d3_blueprint_json(extract_dir: Path, out_path: Path) -> None:
+    """Decode `d3` ($8100-$892A) 2D pen-plotter VM commands for the animated F-19 blueprint over `wd`.
+
+    Verified against `disasm/d3.asm`:
+      - Border/divider streams `$8548` & `$859D` drawn immediately (before display enable)
+      - 16 symmetric F-19 strokes from pointer table `$81BF` (each executed mirror=0 then mirror=1)
+      - Final asymmetric F-19 side-elevation stream `$876E` (mirror=0)
+      - Screen RAM color across all 40x25 cells of `wd` is C64 Light Blue (14, #706DEB) on Black (0).
+    """
+    d3 = (extract_dir / "d3").read_bytes()[2:]
+    d3_base = 0x8100
+    state = {
+        "x_base": 0,
+        "x_fine": 0,
+        "y_off": 0,
+        "color": 1,
+        "mirror_x": 0,
+        "mirror_odd": 0,
+        "cur_x": 0,
+        "cur_y": 0,
+    }
+    border_cmds: list[list[int | str]] = []
+    anim_cmds: list[list[int | str]] = []
+
+    def exec_stream(addr: int, mirror: int, out: list[list[int | str]]) -> None:
+        pc = addr - d3_base
+        mode: str | None = None
+        while pc < len(d3):
+            b = d3[pc]
+            pc += 1
+            if b >= 0xC8:
+                if b == 0xFF:
+                    mode = "move"
+                elif b == 0xFE:
+                    mode = "line"
+                elif b == 0xFC:
+                    state["color"] = d3[pc]
+                    pc += 1
+                    mode = "color"
+                elif b == 0xFB:
+                    rx = d3[pc]
+                    ry = d3[pc + 1]
+                    pc += 2
+                    state["x_base"] = rx & 0xF8
+                    state["x_fine"] = rx & 0x07
+                    state["y_off"] = ry
+                    mode = "color"
+                elif b == 0xFA:
+                    state["mirror_x"] = d3[pc]
+                    state["mirror_odd"] = d3[pc + 1]
+                    pc += 2
+                    mode = "color"
+                elif b == 0xFD:
+                    mode = "color"
+                else:
+                    return
+                continue
+            if mode == "color":
+                state["color"] = b
+            elif mode in ("move", "line"):
+                lx = (b + state["x_fine"]) & 0xFF
+                ly = (d3[pc] + state["y_off"]) & 0xFF
+                pc += 1
+
+                def to_screen(x: int) -> int:
+                    mx = (
+                        ((2 * state["mirror_x"] - x + (1 if state["mirror_odd"] else 0)) & 0xFF)
+                        if mirror
+                        else x
+                    )
+                    return state["x_base"] + mx
+
+                sx1, sy1 = to_screen(lx), ly
+                if mode == "move":
+                    out.append(["P", sx1, sy1, state["color"]])
+                else:
+                    sx0, sy0 = to_screen(state["cur_x"]), state["cur_y"]
+                    out.append(["L", sx0, sy0, sx1, sy1, state["color"]])
+                state["cur_x"], state["cur_y"] = lx, ly
+
+    exec_stream(0x8548, 0, border_cmds)
+    exec_stream(0x859D, 0, border_cmds)
+
+    p = 0x81BF - d3_base
+    while p + 1 < len(d3):
+        lo, hi = d3[p], d3[p + 1]
+        p += 2
+        if hi == 0:
+            break
+        saddr = lo | (hi << 8)
+        exec_stream(saddr, 0, anim_cmds)
+        exec_stream(saddr, 1, anim_cmds)
+
+    exec_stream(0x876E, 0, anim_cmds)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(
+        json.dumps({"width": 320, "height": 200, "fg_c64_color": 14, "border": border_cmds, "strokes": anim_cmds}),
+        encoding="utf-8",
+    )
+
+
 def export_lh_sprites_json(extract_dir: Path, out_path: Path) -> None:
     """Decode all 62 compressed 24x21 HUD/effect sprites from `lh` ($E000) into JSON bitmasks."""
     data = render_vic.load_asset_bytes(extract_dir, "lh")[0]
@@ -300,8 +401,9 @@ def main(argv: list[str] | None = None) -> int:
     if old_cp.exists():
         old_cp.unlink()
 
-    print("[5/5] Exporting title parallax layers (incl. clouds & moon) & 62 lh HUD/effect sprites...")
+    print("[5/5] Exporting title parallax layers, d3 F-19 blueprint & 62 lh HUD/effect sprites...")
     export_title_parallax_layers(extract_dir, img_dir / "title")
+    export_d3_blueprint_json(extract_dir, data_dir / "d3_blueprint.json")
     export_lh_sprites_json(extract_dir, data_dir / "lh_sprites.json")
 
     print(f"Done! Web assets written to {out_dir}")
