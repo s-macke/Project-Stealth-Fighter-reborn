@@ -269,13 +269,13 @@ SFX_START_VOICE3:
 L_7C12:
   $7C12: 8E CE C5  STX $C5CE             
   $7C15: 60        RTS                   
-SFX_PLAY_VOICE2_SWEEP:
+SFX_PLAY_MISSILE_SWEEP:
   $7C16: A9 18     LDA #$18              
   $7C18: 8D CC C5  STA $C5CC             
   $7C1B: A9 FF     LDA #$FF              
   $7C1D: 8D 05 C6  STA $C605             
   $7C20: 30 0C     BMI L_7C2E            
-SFX_SILENCE_VOICE2:
+SFX_PLAY_EXPLOSION_RUMBLE:
   $7C22: A9 00     LDA #$00              
   $7C24: 8D 0D D4  STA SID_V2_SR         
   $7C27: A9 18     LDA #$18              

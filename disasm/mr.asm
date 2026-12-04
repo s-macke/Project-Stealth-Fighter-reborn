@@ -107,7 +107,7 @@ L_F28A:
   $F28F: 90 01     BCC L_F292            
   $F291: 60        RTS                   
 L_F292:
-  $F292: A5 88     LDA BAY_DOOR_STATE    
+  $F292: A5 88     LDA TARGET_MODE_STATE 
   $F294: C9 01     CMP #$01              
   $F296: F0 36     BEQ L_F2CE            
   $F298: C9 02     CMP #$02              
@@ -166,7 +166,7 @@ L_F2E3:
   $F2F3: 9D C0 01  STA $01C0,X           
   $F2F6: A9 03     LDA #$03              
   $F2F8: 9D B0 01  STA $01B0,X           
-  $F2FB: A5 88     LDA BAY_DOOR_STATE    
+  $F2FB: A5 88     LDA TARGET_MODE_STATE 
   $F2FD: 9D D2 01  STA $01D2,X           
   $F300: 86 A1     STX $A1               
   $F302: EE 0B F2  INC D_F20B            
@@ -179,7 +179,7 @@ L_F2E3:
   $F312: 8D 41 5B  STA $5B41             
   $F315: A9 05     LDA #$05              
   $F317: 8D 30 BA  STA $BA30             
-  $F31A: 20 2A C7  JSR SFX_PLAY_EXPLOSION
+  $F31A: 20 2A C7  JSR SFX_PLAY_BOMB_DROP
   $F31D: A9 2C     LDA #$2C               ; ','
   $F31F: 4C 2D F3  JMP L_F32D            
 L_F322:
@@ -293,7 +293,7 @@ L_F3F6:
 MR_FLIGHT_SYSTEMS_TICK:
   $F3FF: 20 63 7B  JSR $7B63             
   $F402: 20 3E CE  JSR UPDATE_INFLIGHT_WEAPONS
-  $F405: AD F1 83  LDA FLAPS_STATE       
+  $F405: AD F1 83  LDA LANDING_GEAR_STATE
   $F408: F0 0F     BEQ L_F419            
   $F40A: AD 55 81  LDA AIRSPEED          
   $F40D: C9 1C     CMP #$1C              
@@ -302,7 +302,7 @@ MR_FLIGHT_SYSTEMS_TICK:
   $F413: 2C        .byte $2C              ; BIT-skip next instruction
 L_F414:
   $F414: A9 04     LDA #$04              
-  $F416: 8D F1 83  STA FLAPS_STATE       
+  $F416: 8D F1 83  STA LANDING_GEAR_STATE
 L_F419:
   $F419: AD EC 83  LDA ACTIVE_WEAPON     
   $F41C: 29 E0     AND #$E0              
@@ -318,7 +318,7 @@ L_F42A:
   $F42F: F0 26     BEQ L_F457            
   $F431: C9 0C     CMP #$0C              
   $F433: F0 05     BEQ L_F43A            
-  $F435: AD F0 83  LDA SPEED_BRAKE_STATE 
+  $F435: AD F0 83  LDA BAY_DOOR_STATE    
   $F438: D0 1D     BNE L_F457            
 L_F43A:
   $F43A: AD EC 83  LDA ACTIVE_WEAPON     
@@ -1502,14 +1502,14 @@ KEY_TOGGLE_SPEED_BRAKE:
   $FD3A: AD FA 83  LDA $83FA             
   $FD3D: 29 0C     AND #$0C              
   $FD3F: D0 1D     BNE L_FD5E            
-  $FD41: AD F0 83  LDA SPEED_BRAKE_STATE 
+  $FD41: AD F0 83  LDA BAY_DOOR_STATE    
   $FD44: D0 08     BNE L_FD4E            
   $FD46: A9 06     LDA #$06              
-  $FD48: 8D F0 83  STA SPEED_BRAKE_STATE 
+  $FD48: 8D F0 83  STA BAY_DOOR_STATE    
   $FD4B: 4C 5E FD  JMP L_FD5E            
 L_FD4E:
   $FD4E: A9 00     LDA #$00              
-  $FD50: 8D F0 83  STA SPEED_BRAKE_STATE 
+  $FD50: 8D F0 83  STA BAY_DOOR_STATE    
   $FD53: 20 5F FD  JSR MR_GET_BAY_DRAG   
   $FD56: AC 04 98  LDY $9804             
   $FD59: F0 03     BEQ L_FD5E            
@@ -1517,14 +1517,14 @@ L_FD4E:
 L_FD5E:
   $FD5E: 60        RTS                   
 MR_GET_BAY_DRAG:
-  $FD5F: A5 88     LDA BAY_DOOR_STATE    
+  $FD5F: A5 88     LDA TARGET_MODE_STATE 
   $FD61: C9 05     CMP #$05              
   $FD63: B0 03     BCS L_FD68            
   $FD65: A9 00     LDA #$00              
   $FD67: 2C        .byte $2C              ; BIT-skip next instruction
 L_FD68:
   $FD68: A9 05     LDA #$05              
-  $FD6A: 85 88     STA BAY_DOOR_STATE    
+  $FD6A: 85 88     STA TARGET_MODE_STATE 
   $FD6C: 60        RTS                   
 UPDATE_MFD_TACTICAL_MAP:
   $FD6D: 20 E0 FF  JSR L_FFE0            

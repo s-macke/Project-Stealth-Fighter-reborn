@@ -272,6 +272,11 @@ def parse_world_models(
     placements.reverse()
 
     first_obj = min(obj_ptrs)
+    # Also harvest crater/rubble models from DESTROYED_MODEL_LO/HI ($1AD9/$1AE8, 15 entries)
+    for k in range(15):
+        dptr = rd(0x1AD9 + k) | (rd(0x1AE8 + k) << 8)
+        if first_obj <= dptr < base + len(w) - 9:
+            obj_ptrs.add(dptr)
     shift_span = first_obj - 0x1E20
     if shift_span % 2 != 0:
         raise ValueError(f"{file_name}: unexpected odd shift table span {shift_span}")

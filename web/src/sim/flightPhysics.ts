@@ -1,0 +1,586 @@
+/**
+ * 60 FPS Continuous-Time Flight Dynamics Engine derived directly from verified
+ * C64 formulas in `disasm/m.asm` ($2DCA-$35B6) & `disasm/ng.asm` ($A01B-$A142).
+ *
+ * Key verified alignments:
+ *  - Unified C64 `PLAYER_Z` scale (`6..4040`, `Z_TO_FEET = 10` -> 0..40,340 ft AGL)
+ *  - True `m.asm:$30DA` engine-off glide offset (`+28`) + altitude TAS bonus `min(z>>8, 8)`
+ *  - True C64 drag terms (bay doors `6`, loaded bays `2/bay`, gear `4`/`8` overspeed,
+ *    flaps `4`, speed brake `max(9, airspeed>>2)` + 2x decel, induced turn drag)
+ *  - C64 lift/sink balance (`m.asm:$32C9-$3325`) enabling smooth flared landings
+ *  - Bank-angle stall load factor (`10` level -> `28` at 90 deg bank, `-4` flaps)
+ *  - Inverted pitch (`cos(roll)`) + vertical loops crossing +/-90 deg
+ *  - `hasTakenOff` ($77F6) + continuous on-ground surface/carrier deck checks
+ *  - Exact Easy/Realistic touchdown envelope (requires Gear `$83F1`, NOT Flaps)
+ *  - Decoupled `realDt` (stick/throttle/UI) vs sub-stepped `simDt` during 4x warp
+ */
+
+import type { GameAssets, TheaterRunway } from '../assets';
+import { isPointInFriendlyBox } from '../state/missionGen';
+import type { FlightSimState, SimInputState } from './simState';
+
+const C64_TICKS_PER_SEC = 7.0;
+
+// World horizontal speed scale (1 tile = 2048 units; cruise 55 -> ~185 units/sec)
+export const SPEED_TO_WORLD_UNITS = 3.4;
+// Exact C64 PLAYER_Z ($0006..$0FC8 = 6..4040) -> 0..40,340 ft AGL
+export const GROUND_Z = 6;
+export const CEILING_Z = 4040;
+export const Z_TO_FEET = 10;
+
+export function altitudeFeet(z: number): number {
+  return Math.max(0, Math.round((z - GROUND_Z) * Z_TO_FEET));
+}
+
+export function wrapWorldCoord(v: number): number {
+  const m = v % 65536;
+  return m < 0 ? m + 65536 : m;
+}
+
+export function wrapAngle(rad: number): number {
+  const twoPi = Math.PI * 2;
+  const m = rad % twoPi;
+  return m < 0 ? m + twoPi : m;
+}
+
+export function shortestAngleDiff(target: number, current: number): number {
+  let d = wrapAngle(target - current);
+  if (d > Math.PI) d -= Math.PI * 2;
+  return d;
+}
+
+export function wrappedCoordDelta(a: number, b: number): number {
+  return ((((a - b + 32768) % 65536) + 65536) % 65536) - 32768;
+}
+
+export function worldToTileCell(x: number, y: number): { col: number; row: number } {
+  const wx = wrapWorldCoord(x);
+  const wy = wrapWorldCoord(y);
+  const col = ((Math.floor(wx) + 0x400) >> 11) & 31;
+  const row = ((Math.floor(wy) + 0x400) >> 11) & 31;
+  return { col, row };
+}
+
+export function findRunwayUnderPoint(
+  state: FlightSimState,
+  x: number,
+  y: number
+): TheaterRunway | null {
+  for (const rw of state.theater.runways) {
+    if (rw.x === 0 && rw.y === 0) continue;
+    // Slight playability margin over raw C64 byte half-sizes while avoiding overlapping adjacent decks
+    const hx = rw.is_carrier ? Math.max(72, rw.half_x * 2.0) : Math.max(64, rw.half_x * 2.2);
+    const hy = rw.is_carrier ? Math.max(100, rw.half_y * 2.0) : Math.max(110, rw.half_y * 1.8);
+    const dx = Math.abs(wrappedCoordDelta(x, rw.x));
+    const dy = Math.abs(wrappedCoordDelta(y, rw.y));
+    if (dx <= hx && dy <= hy) {
+      return rw;
+    }
+  }
+  return null;
+}
+
+export interface PhysicsCallbacks {
+  onExplosion?: () => void;
+  onAlert?: () => void;
+  onTouchdown?: () => void;
+}
+
+export function stepFlightPhysics(
+  assets: GameAssets,
+  state: FlightSimState,
+  input: SimInputState,
+  rawDt: number,
+  cb?: PhysicsCallbacks
+): void {
+  if (state.paused || state.ended) return;
+
+  // Always clamp realDt so tab switches never spike throttle/controls
+  const realDt = Math.min(Math.max(rawDt, 0.001), 0.05);
+
+  if (state.hudMessageTimer > 0) {
+    state.hudMessageTimer = Math.max(0, state.hudMessageTimer - realDt);
+  }
+
+  // C64 sb.asm:$B9CA-$B9DF auto-cancels 4x time compression on radar threat or gear down
+  if (state.timeCompression === 4 && (state.rwrAlertLevel >= 2 || state.gearDown || state.onGround)) {
+    state.timeCompression = 1;
+    state.hudMessage = 'TIME COMPRESSION CANCELLED';
+    state.hudMessageTimer = 2.0;
+  }
+
+  // 1. Real-time throttle input (0..35, decoupled from 4x warp)
+  const throttleRate = 18;
+  if (state.engineRunning) {
+    if (input.throttleUp) {
+      state.engineState = Math.min(35, state.engineState + throttleRate * realDt);
+    }
+    if (input.throttleDown) {
+      state.engineState = Math.max(6, state.engineState - throttleRate * realDt);
+    }
+  } else {
+    state.engineState = 0;
+  }
+
+  // 2. Real-time manual stick pitch/roll (decoupled from 4x warp!)
+  applyControls(state, input, realDt);
+
+  // 3. Sub-step kinematics & fuel (4 substeps during 4x warp to prevent runway/ground tunneling)
+  const substeps = state.timeCompression;
+  for (let i = 0; i < substeps; i++) {
+    if (state.ended) break;
+    stepSimulationSlice(assets, state, realDt, cb);
+  }
+}
+
+function applyControls(state: FlightSimState, input: SimInputState, realDt: number): void {
+  const controlAuth = state.damageFlightCtrl ? 0.58 : 1.0;
+  const rollSpeed = 2.05 * controlAuth;
+  const pitchSpeed = 1.15 * controlAuth;
+  const manualStick = input.rollLeft || input.rollRight || input.pitchUp || input.pitchDown;
+
+  if (manualStick && state.autopilot) {
+    state.autopilot = false;
+  }
+
+  if (state.onGround) {
+    state.roll = 0;
+    // Nosewheel steering only when rolling (m.asm:$2E1F-$2E22)
+    if (state.airspeed > 0.8) {
+      const steerRate = 0.65 * Math.min(1, state.airspeed / 10);
+      if (input.rollLeft) state.heading = wrapAngle(state.heading - steerRate * realDt);
+      if (input.rollRight) state.heading = wrapAngle(state.heading + steerRate * realDt);
+    }
+    // Liftoff / rotation
+    const liftoffSpeed = state.flapsDown ? 13.5 : 16.5;
+    if (state.airspeed >= liftoffSpeed && (input.pitchUp || state.catapultActive)) {
+      state.onGround = false;
+      state.hasTakenOff = true;
+      state.catapultActive = false;
+      state.arrestedOnCarrier = false;
+      state.pitch = 0.16;
+      state.z = GROUND_Z + 3;
+      state.hudMessage = 'AIRBORNE — RAISE GEAR (G)';
+      state.hudMessageTimer = 3.5;
+    } else {
+      state.pitch = 0;
+    }
+    return;
+  }
+
+  if (state.autopilot) {
+    // Smooth wrapped-torus steering toward active waypoint & smooth altitude hold
+    const wx = wrappedCoordDelta(state.waypointX, state.x);
+    const wy = wrappedCoordDelta(state.waypointY, state.y);
+    const targetHdg = Math.atan2(wx, wy);
+    const hdgErr = shortestAngleDiff(targetHdg, state.heading);
+    const desiredRoll = Math.max(-0.62, Math.min(0.62, hdgErr * 1.7));
+    const smoothRoll = 1 - Math.exp(-3.2 * realDt);
+    state.roll += (desiredRoll - state.roll) * smoothRoll;
+
+    // Hold current cruise altitude cleanly (only climb out if dangerously low < 120 Z = 1,140 ft)
+    const desiredPitch =
+      state.z < 120
+        ? Math.min(0.22, (160 - state.z) * 0.004)
+        : Math.max(-0.08, Math.min(0.08, -state.vz * 0.002));
+    const smoothPitch = 1 - Math.exp(-2.8 * realDt);
+    state.pitch += (desiredPitch - state.pitch) * smoothPitch;
+    return;
+  }
+
+  // Roll input
+  if (input.rollLeft) state.roll -= rollSpeed * realDt;
+  if (input.rollRight) state.roll += rollSpeed * realDt;
+  if (!input.rollLeft && !input.rollRight && Math.abs(state.roll) < 0.08) {
+    state.roll *= Math.exp(-4.5 * realDt);
+  }
+  if (state.roll > Math.PI) state.roll -= Math.PI * 2;
+  if (state.roll < -Math.PI) state.roll += Math.PI * 2;
+
+  // Pitch input modulated by cos(roll) for authentic inverted flight & vertical loops (m.asm:$2EA9-$2F0D)
+  const cosR = Math.cos(state.roll);
+  let pitchDelta = 0;
+  if (input.pitchUp) pitchDelta += pitchSpeed * cosR * realDt;
+  if (input.pitchDown) pitchDelta -= pitchSpeed * cosR * realDt;
+
+  state.pitch += pitchDelta;
+
+  // Vertical loop wrap across +/-90 deg (m.asm:$2EDE-$2F0D flips roll by 180 deg & heading by 180 deg)
+  const halfPi = Math.PI * 0.5;
+  if (state.pitch > halfPi - 0.02) {
+    state.pitch = Math.PI - state.pitch;
+    state.heading = wrapAngle(state.heading + Math.PI);
+    state.roll = state.roll > 0 ? state.roll - Math.PI : state.roll + Math.PI;
+  } else if (state.pitch < -(halfPi - 0.02)) {
+    state.pitch = -Math.PI - state.pitch;
+    state.heading = wrapAngle(state.heading + Math.PI);
+    state.roll = state.roll > 0 ? state.roll - Math.PI : state.roll + Math.PI;
+  }
+}
+
+function stepSimulationSlice(
+  assets: GameAssets,
+  state: FlightSimState,
+  dt: number,
+  cb?: PhysicsCallbacks
+): void {
+  state.elapsedSec += dt;
+
+  if (state.bayDoorTimer > 0) {
+    state.bayDoorTimer -= dt;
+    if (state.bayDoorTimer <= 0) {
+      state.bayDoorsOpen = false;
+    }
+  }
+  if (state.chaffTimer > 0) state.chaffTimer = Math.max(0, state.chaffTimer - dt);
+  if (state.flareTimer > 0) state.flareTimer = Math.max(0, state.flareTimer - dt);
+
+  // 1. Fuel consumption (exact m.asm:$2FDD-$3036)
+  const engInt = state.engineRunning ? Math.round(state.engineState) : 0;
+  let baseBurn = engInt <= 32 ? engInt >> 2 : engInt === 33 ? 9 : engInt === 34 ? 11 : 13;
+  baseBurn += state.fuelLeak;
+  state.fuelBurnRate = baseBurn;
+
+  state.fuel = Math.max(0, state.fuel - baseBurn * C64_TICKS_PER_SEC * 0.65 * dt);
+  state.bingoFuel = state.fuel < 0x1800; // < 6,144 units (~15% of base tank)
+  if (state.fuel <= 0 && state.engineRunning) {
+    state.engineRunning = false;
+    state.engineState = 0;
+    state.hudMessage = 'FLAMEOUT — FUEL EXHAUSTED!';
+    state.hudMessageTimer = 3.5;
+  }
+
+  // 2. Target airspeed & verified C64 drag equation (m.asm:$3037-$316F)
+  const thrustSpeed = state.engineRunning ? state.engineState * 1.5 : 0;
+  // Verified m.asm:$30D7-$3117: +28 ($1C) is ENGINE-OFF AIRBORNE GLIDE offset; powered flight gets altitude TAS bonus!
+  const altBonus = state.engineRunning ? Math.min(8, Math.floor(state.z / 256)) : 0;
+  const glideBaseline = !state.engineRunning && !state.onGround ? 28 : 0;
+  const pitchGravityScale = !state.engineRunning ? 32 : 22;
+  const gravityDelta = state.onGround ? 0 : -pitchGravityScale * Math.sin(state.pitch);
+
+  const loadedBays = state.bays.reduce((acc, b) => acc + (b.weaponId >= 0 && b.ammo > 0 ? 1 : 0), 0);
+  const bayDrag = (state.bayDoorsOpen ? 6 : 0) + loadedBays * 2;
+  const fuelDrag = Math.min(7, Math.floor(state.fuel / 8192));
+  // Gear overspeed drag jumps 4 -> 8 when airspeed >= 28 ($1C) (mr.asm:$F405-$F418)
+  const gearDrag = state.gearDown ? (state.airspeed >= 28 ? 8 : 4) : 0;
+  const flapsDrag = state.flapsDown ? 4 : 0;
+  const speedBrakeDrag = state.speedBrake ? Math.max(9, Math.floor(state.airspeed / 4)) : 0;
+  const inducedTurnDrag = state.onGround ? 0 : Math.floor(Math.abs(Math.sin(state.roll)) * 10);
+
+  const totalDrag = bayDrag + fuelDrag + gearDrag + flapsDrag + speedBrakeDrag + inducedTurnDrag;
+
+  let targetSpeed = Math.max(0, thrustSpeed + altBonus + glideBaseline + gravityDelta - totalDrag);
+  if (state.onGround && (!state.engineRunning || state.engineState <= 6)) {
+    targetSpeed = 0;
+  }
+
+  // Carrier catapult boost on ANY carrier runway (`rw.is_carrier`)
+  const currentRw = state.onGround ? findRunwayUnderPoint(state, state.x, state.y) : null;
+  if (state.onGround && currentRw?.is_carrier && state.engineRunning && state.engineState >= 28) {
+    state.catapultActive = true;
+    targetSpeed = Math.max(targetSpeed, 26);
+  } else if (state.catapultActive && (!state.onGround || !state.engineRunning || state.engineState < 20)) {
+    state.catapultActive = false;
+  }
+
+  // Airspeed slew (2x deceleration when speedbrake extended above speed 24, or arresting wire)
+  const accelRate = state.catapultActive ? 22 : 5.5;
+  const decelRate = state.arrestedOnCarrier
+    ? 30
+    : state.speedBrake && state.airspeed >= 24
+      ? 12
+      : 6.2;
+
+  if (state.airspeed < targetSpeed) {
+    state.airspeed = Math.min(targetSpeed, state.airspeed + accelRate * dt);
+  } else {
+    state.airspeed = Math.max(targetSpeed, state.airspeed - decelRate * dt);
+  }
+
+  // Wheel brakes apply at any throttle while on ground (m.asm:$3074-$308A)
+  if (state.onGround && state.speedBrake) {
+    state.airspeed = Math.max(0, state.airspeed - 9 * dt);
+  }
+
+  // 3. Coordinated turn & bank-angle stall load factor (m.asm:$2F7B-$2FDA)
+  if (!state.onGround) {
+    // Bank-angle stall rises from 10 (level/inverted) to 28 (90 deg knife-edge), minus 4 with flaps
+    const bankFactor = Math.abs(Math.sin(state.roll));
+    const stallSpeed = Math.max(6, 10 + bankFactor * 18 - (state.flapsDown ? 4 : 0));
+    state.stallWarning = state.airspeed <= stallSpeed;
+
+    if (state.stallWarning) {
+      // C64 stall: nose drops toward -67.5 deg and wings roll toward nearest level (0 or PI)
+      state.pitch = Math.max(-1.18, state.pitch - 0.55 * dt);
+      const nearestLevel = Math.abs(state.roll) > Math.PI * 0.5 ? (state.roll > 0 ? Math.PI : -Math.PI) : 0;
+      state.roll += (nearestLevel - state.roll) * (1 - Math.exp(-2.2 * dt));
+    }
+
+    const turnRate = Math.sin(state.roll) * 0.55 * Math.min(1.25, state.airspeed / 32);
+    state.heading = wrapAngle(state.heading + turnRate * dt);
+  } else {
+    state.stallWarning = false;
+  }
+
+  // 4. Integrate 3D position + C64 lift/sink vertical balance (m.asm:$32C9-$3325)
+  const worldSpeed = state.airspeed * SPEED_TO_WORLD_UNITS;
+  const horizSpeed = worldSpeed * Math.cos(state.pitch);
+  const vx = Math.sin(state.heading) * horizSpeed;
+  const vy = Math.cos(state.heading) * horizSpeed;
+
+  let vz = 0;
+  if (!state.onGround) {
+    // Base climb/dive from flight-path pitch (scaled to C64 Z units: ~1/4 of horizontal)
+    const pitchClimb = worldSpeed * Math.sin(state.pitch) * 0.25;
+    // C64 lift/sink balance: low throttle (<30) + slow speed gently sinks even while flared!
+    const pitchUnits = (state.pitch / (Math.PI * 2)) * 256;
+    const thrustLift = ((state.engineRunning ? state.engineState : 0) - 24) * 0.55;
+    const flapsLift = state.flapsDown ? 5.5 : 0;
+    const speedDeficitSink = Math.max(0, 23 - pitchUnits - state.airspeed) * 1.1;
+    const stallSink = state.stallWarning ? 14 : 0;
+    vz = pitchClimb + (thrustLift + flapsLift - speedDeficitSink - stallSink) * 0.48;
+  }
+
+  state.vz = vz;
+  state.x = wrapWorldCoord(state.x + vx * dt);
+  state.y = wrapWorldCoord(state.y + vy * dt);
+  state.z = Math.min(CEILING_Z, state.z + vz * dt);
+
+  // Update friendly airspace indicator ($03FF)
+  state.inFriendlyAirspace = isPointInFriendlyBox(
+    assets,
+    state.mission.config.region,
+    state.x,
+    state.y
+  );
+
+  state.lowAltWarning = !state.onGround && state.z < 36 && state.vz < -8 && !state.gearDown;
+
+  // 5. Touchdown & Continuous On-Ground Surface Checks (no driving off carrier onto ocean!)
+  if (!state.onGround && state.z <= GROUND_Z) {
+    handleTouchdown(assets, state, cb);
+  } else if (state.onGround) {
+    validateOnGroundState(assets, state, cb);
+  }
+}
+
+function validateOnGroundState(
+  assets: GameAssets,
+  state: FlightSimState,
+  cb?: PhysicsCallbacks
+): void {
+  const rw = findRunwayUnderPoint(state, state.x, state.y);
+  const { col, row } = worldToTileCell(state.x, state.y);
+  const tileId = state.theater.tilemap[row]?.[col] ?? 4;
+  const isWaterOrRough = state.theater.tiles[tileId]?.is_water_or_crash ?? true;
+
+  // Taxiing off carrier deck or runway onto water/rough terrain crashes (except Mode 0)
+  if (!rw && isWaterOrRough) {
+    if (state.mission.config.landingMode === 0) {
+      // No Crashes mode bounces safely back into flight
+      state.onGround = false;
+      state.z = GROUND_Z + 18;
+      state.pitch = 0.14;
+      state.airspeed = Math.max(state.airspeed, 20);
+      state.hudMessage = 'WATER BOUNDARY — AIRBORNE (NO CRASHES)';
+      state.hudMessageTimer = 2.5;
+      cb?.onAlert?.();
+    } else {
+      triggerCrash(assets, state, 'DROVE OFF DECK / RUNWAY INTO WATER', cb);
+    }
+    return;
+  }
+
+  // Mission completion after taking off and rolling to a stop (requires hasTakenOff!)
+  if (state.hasTakenOff && state.airspeed < 1.5 && (!state.engineRunning || state.engineState <= 8 || state.speedBrake || state.arrestedOnCarrier)) {
+    state.ended = true;
+    state.endPilotStatus = 0;
+    if (rw && state.inFriendlyAirspace) {
+      state.endOutcomeCode = 0;
+      state.endReason = rw.is_carrier
+        ? 'SAFE CARRIER ARRESTED LANDING'
+        : 'SAFE LANDING AT FRIENDLY AIRBASE';
+    } else if (state.inFriendlyAirspace) {
+      state.endOutcomeCode = 1;
+      state.endReason = 'EMERGENCY ROUGH-FIELD LANDING IN FRIENDLY TERRITORY';
+    } else {
+      state.endOutcomeCode = 3;
+      state.endReason = rw
+        ? 'LANDED AT HOSTILE AIRBASE — CAPTURED'
+        : 'FORCED DOWN IN HOSTILE TERRITORY — CAPTURED';
+    }
+  }
+}
+
+function handleTouchdown(
+  assets: GameAssets,
+  state: FlightSimState,
+  cb?: PhysicsCallbacks
+): void {
+  const landingMode = state.mission.config.landingMode; // 0=No Crashes, 1=Easy, 2=Realistic
+  const rw = findRunwayUnderPoint(state, state.x, state.y);
+  const { col, row } = worldToTileCell(state.x, state.y);
+  const tileId = state.theater.tilemap[row]?.[col] ?? 4;
+  const isWaterOrRough = state.theater.tiles[tileId]?.is_water_or_crash ?? true;
+
+  // Mode 0: No Crashes — always level safely (with carrier arresting wire!)
+  if (landingMode === 0) {
+    if (rw || !isWaterOrRough) {
+      state.z = GROUND_Z;
+      state.onGround = true;
+      state.pitch = 0;
+      state.roll = 0;
+      state.vz = 0;
+      state.gearDown = true;
+      if (rw?.is_carrier) {
+        state.arrestedOnCarrier = true;
+        state.airspeed = Math.min(state.airspeed, 6);
+      }
+      state.hudMessage = rw
+        ? 'TOUCHDOWN! CUT THROTTLE / BRAKE (B) TO COMPLETE MISSION'
+        : 'OFF-FIELD LANDING — CUT THROTTLE TO END SORTIE';
+      state.hudMessageTimer = 5;
+      cb?.onTouchdown?.();
+    } else {
+      state.z = GROUND_Z + 18;
+      state.pitch = Math.max(0.14, state.pitch);
+      state.roll = 0;
+      state.hudMessage = 'ALTITUDE FLOOR — PULL UP!';
+      state.hudMessageTimer = 2.5;
+      cb?.onAlert?.();
+    }
+    return;
+  }
+
+  // Exact verified C64 Easy (`Y=1`) & Realistic (`Y=2`) thresholds (`m.asm:$3458-$35B1`)
+  // NOTE: C64 `$83F1` is LANDING GEAR (required in BOTH Easy & Realistic); Flaps (`$E9`) are optional!
+  const maxSpeed = landingMode === 1 ? 25 : 19;
+  const maxDescent = landingMode === 1 ? -46 : -22; // Z/sec equivalent of $E9 / $F9 in C64 PLAYER_Z scale
+  const minPitch = landingMode === 1 ? -0.172 : -0.025; // -9.8 deg / -1.41 deg
+  const maxPitch = landingMode === 1 ? 0.76 : 0.393; // +43.6 deg / +22.5 deg
+  const maxRoll = landingMode === 1 ? 0.785 : 0.295; // +/-45 deg / +/-16.9 deg
+
+  if (rw) {
+    const okGear = state.gearDown;
+    const okSpeed = state.airspeed < maxSpeed;
+    const okDescent = state.vz >= maxDescent;
+    const okPitch = state.pitch >= minPitch && state.pitch <= maxPitch;
+    const okRoll = Math.abs(state.roll) <= maxRoll;
+
+    if (okGear && okSpeed && okDescent && okPitch && okRoll) {
+      state.z = GROUND_Z;
+      state.onGround = true;
+      state.pitch = 0;
+      state.roll = 0;
+      state.vz = 0;
+      if (rw.is_carrier) {
+        state.arrestedOnCarrier = true;
+        state.airspeed = Math.min(state.airspeed, 5);
+      }
+      state.hudMessage = rw.is_carrier
+        ? 'WIRE CAUGHT! CUT THROTTLE TO COMPLETE SORTIE'
+        : 'SAFE TOUCHDOWN! BRAKE (B) & CUT THROTTLE TO COMPLETE';
+      state.hudMessageTimer = 6;
+      cb?.onTouchdown?.();
+      return;
+    }
+
+    const reasons: string[] = [];
+    if (!okGear) reasons.push('GEAR UP');
+    if (!okSpeed) reasons.push('TOO FAST');
+    if (!okDescent) reasons.push('HARD SINK');
+    if (!okPitch) reasons.push('BAD PITCH');
+    if (!okRoll) reasons.push('EXCESS BANK');
+
+    triggerCrash(assets, state, `CRASHED ON LANDING (${reasons.join(', ')})`, cb);
+    return;
+  }
+
+  // Off-runway touchdown: water/rough crashes immediately; flat ground requires very low speed (`m.asm:$342A`)
+  if (isWaterOrRough) {
+    triggerCrash(assets, state, 'CRASHED INTO WATER / ROUGH TERRAIN', cb);
+    return;
+  }
+
+  const maxOffFieldSpeed = landingMode === 1 ? 14 : 9;
+  if (state.airspeed < maxOffFieldSpeed && Math.abs(state.roll) <= maxRoll && state.vz >= maxDescent) {
+    state.z = GROUND_Z;
+    state.onGround = true;
+    state.pitch = 0;
+    state.roll = 0;
+    state.vz = 0;
+    state.hudMessage = 'EMERGENCY ROUGH-FIELD LANDING — BRAKE (B) TO STOP & END';
+    state.hudMessageTimer = 6;
+    cb?.onTouchdown?.();
+  } else {
+    triggerCrash(assets, state, 'CRASHED INTO TERRAIN', cb);
+  }
+}
+
+export function triggerCrash(
+  _assets: GameAssets,
+  state: FlightSimState,
+  reason: string,
+  cb?: PhysicsCallbacks
+): void {
+  state.z = GROUND_Z;
+  state.airspeed = 0;
+  state.ended = true;
+  state.endPilotStatus = 1; // KIA (Training resets status to 0 in applyDebriefToPilot)
+  state.endOutcomeCode = state.inFriendlyAirspace ? 1 : 3;
+  state.endReason = reason;
+  cb?.onExplosion?.();
+}
+
+/**
+ * Ejection survival evaluation modeled on `ng.asm:$A01B-$A142` across all landing modes:
+ * evaluates low-altitude envelope (<$00A0 = 160 Z), high-altitude exposure (>=$0461 = 1121 Z),
+ * and inverted/steep pitch attitude penalties.
+ */
+export function triggerEjection(state: FlightSimState): void {
+  if (state.ended) return;
+  const { col, row } = worldToTileCell(state.x, state.y);
+  const tileId = state.theater.tilemap[row]?.[col] ?? 4;
+  const isWater = tileId === 4 || (state.theater.tiles[tileId]?.is_water_or_crash ?? false);
+
+  let survivalProb = 0.96;
+  const absRoll = Math.abs(state.roll);
+  const absPitch = Math.abs(state.pitch);
+
+  if (state.z < 160) {
+    // Low-altitude ejection envelope ($00A0): inverted or steep dive is extremely dangerous
+    survivalProb = Math.min(0.92, (state.z / 160) * 0.95);
+    if (absRoll > Math.PI * 0.55) survivalProb *= 0.25;
+    if (state.pitch < -0.35) survivalProb *= 0.4;
+  } else if (state.z >= 1121) {
+    // High-altitude exposure penalty ($0461+)
+    survivalProb = Math.max(0.55, 0.95 - ((state.z - 1121) / 3000) * 0.35);
+  }
+  if (absRoll > Math.PI * 0.65 || absPitch > 0.9) {
+    survivalProb *= 0.7;
+  }
+  if (state.mission.config.landingMode === 0) {
+    survivalProb = 1.0;
+  }
+
+  state.ended = true;
+  if (Math.random() > survivalProb) {
+    state.endPilotStatus = 5; // C64 ejection fatality code ($A13B)
+    state.endOutcomeCode = state.inFriendlyAirspace ? (isWater ? 2 : 1) : 3;
+    state.endReason =
+      state.z < 160
+        ? 'EJECTION FAILED — TOO LOW / BAD ATTITUDE'
+        : 'EJECTION FAILED — HIGH-ALTITUDE EXPOSURE';
+  } else {
+    state.endPilotStatus = 0;
+    if (state.inFriendlyAirspace) {
+      state.endOutcomeCode = isWater ? 2 : 1;
+      state.endReason = isWater
+        ? 'EJECTED OVER FRIENDLY WATERS — SAR RESCUE'
+        : 'EJECTED OVER FRIENDLY TERRITORY — RESCUED';
+    } else {
+      state.endOutcomeCode = 3;
+      state.endReason = 'EJECTED OVER HOSTILE TERRITORY — CAPTURED';
+    }
+  }
+}

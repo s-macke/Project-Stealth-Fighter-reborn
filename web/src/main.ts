@@ -1,0 +1,299 @@
+/**
+ * Main entry point for the 60 FPS C64 Project: Stealth Fighter Web Port.
+ *
+ * Orchestrates asset loading, screen transitions (Title -> Pre-Flight -> Flight -> Debrief),
+ * 60 FPS `requestAnimationFrame` rendering, Hi-Res (640x400) vs Native C64 (320x200) toggle,
+ * SID Web Audio unlock/mute, isolated Quick Flight sandbox, stuck-key blur reset, and Help modal.
+ */
+
+import { loadAllAssets, type GameAssets } from './assets';
+import { SidAudioEngine } from './audio/sidAudio';
+import { DebriefScreen } from './screens/DebriefScreen';
+import { FlightScreen } from './screens/FlightScreen';
+import { PreFlightScreens } from './screens/PreFlightScreens';
+import { TitleScreen } from './screens/TitleScreen';
+import { generateMission } from './state/missionGen';
+import { applyDebriefToPilot, evaluateDebriefing } from './state/scoring';
+import {
+  createDefaultPilot,
+  loadPilotFromStorage,
+  type FlightOutcomeReport,
+  type GeneratedMission,
+  type PilotRecord,
+} from './state/types';
+
+type ActiveMode = 'loading' | 'title' | 'preflight' | 'flight' | 'debrief';
+
+class StealthFighterApp {
+  private canvas: HTMLCanvasElement;
+  private ctx: CanvasRenderingContext2D;
+  private overlay: HTMLElement;
+  private statusLeft: HTMLElement;
+  private statusRight: HTMLElement;
+
+  private audio = new SidAudioEngine();
+  private assets: GameAssets | null = null;
+  private hiRes = true;
+
+  private mode: ActiveMode = 'loading';
+  private pilot: PilotRecord = loadPilotFromStorage() ?? createDefaultPilot('MAVERICK');
+  private mission: GeneratedMission | null = null;
+  private isQuickFlightRun = false;
+
+  private titleScreen: TitleScreen | null = null;
+  private preFlight: PreFlightScreens | null = null;
+  private flightScreen: FlightScreen | null = null;
+  private debriefScreen: DebriefScreen | null = null;
+
+  private lastTime = performance.now();
+  private fpsFrames = 0;
+  private fpsAccum = 0;
+  private currentFps = 60;
+
+  constructor() {
+    this.canvas = document.getElementById('screen') as HTMLCanvasElement;
+    this.ctx = this.canvas.getContext('2d')!;
+    this.overlay = document.getElementById('ui-overlay') as HTMLElement;
+    this.statusLeft = document.getElementById('status-left') as HTMLElement;
+    this.statusRight = document.getElementById('status-right') as HTMLElement;
+
+    this.bindChromeButtons();
+    this.bindGlobalEvents();
+    void this.boot();
+  }
+
+  private bindChromeButtons(): void {
+    const btnAudio = document.getElementById('btn-audio')!;
+    btnAudio.addEventListener('click', () => {
+      this.audio.unlock();
+      const muted = this.audio.toggleMute();
+      btnAudio.textContent = muted ? 'SFX: OFF' : 'SFX: ON';
+      btnAudio.classList.toggle('active', !muted);
+    });
+    btnAudio.classList.add('active');
+
+    const btnRes = document.getElementById('btn-res')!;
+    btnRes.addEventListener('click', () => {
+      this.hiRes = !this.hiRes;
+      this.canvas.width = this.hiRes ? 640 : 320;
+      this.canvas.height = this.hiRes ? 400 : 200;
+      btnRes.textContent = this.hiRes ? '3D: HI-RES' : '3D: C64 320×200';
+      this.audio.playBeep(760, 0.05);
+    });
+
+    const btnQuick = document.getElementById('btn-quickflight')!;
+    btnQuick.addEventListener('click', () => {
+      this.audio.unlock();
+      this.startQuickFlight();
+    });
+
+    const helpModal = document.getElementById('help-modal')!;
+    const toggleHelp = () => {
+      const opening = helpModal.classList.contains('hidden');
+      helpModal.classList.toggle('hidden');
+      if (opening) this.flightScreen?.resetInput();
+    };
+    document.getElementById('btn-help')!.addEventListener('click', toggleHelp);
+    document.getElementById('btn-close-help')!.addEventListener('click', toggleHelp);
+  }
+
+  private bindGlobalEvents(): void {
+    // Global pointer unlock for browser Web Audio autoplay policy
+    window.addEventListener('pointerdown', () => this.audio.unlock(), { passive: true });
+
+    // Prevent stuck flight keys on Alt-Tab / window focus loss / tab hide
+    window.addEventListener('blur', () => this.flightScreen?.resetInput());
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) this.flightScreen?.resetInput();
+    });
+
+    window.addEventListener('keydown', (e) => {
+      this.audio.unlock();
+      if (e.key.toLowerCase() === 'h' && !(document.activeElement instanceof HTMLInputElement)) {
+        const helpModal = document.getElementById('help-modal')!;
+        const opening = helpModal.classList.contains('hidden');
+        helpModal.classList.toggle('hidden');
+        if (opening) this.flightScreen?.resetInput();
+        return;
+      }
+      if (e.key.toLowerCase() === 'm' && !(document.activeElement instanceof HTMLInputElement)) {
+        const muted = this.audio.toggleMute();
+        const btnAudio = document.getElementById('btn-audio')!;
+        btnAudio.textContent = muted ? 'SFX: OFF' : 'SFX: ON';
+        btnAudio.classList.toggle('active', !muted);
+        return;
+      }
+
+      if (this.mode === 'title') this.titleScreen?.onKeyDown(e);
+      else if (this.mode === 'preflight') this.preFlight?.onKeyDown(e);
+      else if (this.mode === 'flight') this.flightScreen?.onKeyDown(e);
+      else if (this.mode === 'debrief') this.debriefScreen?.onKeyDown(e);
+    });
+
+    window.addEventListener('keyup', (e) => {
+      if (this.mode === 'flight') this.flightScreen?.onKeyUp(e);
+    });
+  }
+
+  private async boot(): Promise<void> {
+    try {
+      this.assets = await loadAllAssets((msg) => {
+        this.statusLeft.textContent = msg;
+      });
+      this.enterTitle();
+      this.lastTime = performance.now();
+      requestAnimationFrame((t) => this.loop(t));
+    } catch (err) {
+      this.statusLeft.textContent = `Asset load error: ${String(err)}`;
+      this.ctx.fillStyle = '#000';
+      this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+      this.ctx.fillStyle = '#c46c71';
+      this.ctx.font = '14px monospace';
+      this.ctx.fillText('Failed to load C64 assets. Run `npm run extract-assets`.', 20, 40);
+    }
+  }
+
+  private unmountAll(): void {
+    this.titleScreen?.unmount();
+    this.preFlight?.unmount();
+    this.flightScreen?.unmount();
+    this.debriefScreen?.unmount();
+    this.titleScreen = null;
+    this.preFlight = null;
+    this.flightScreen = null;
+    this.debriefScreen = null;
+  }
+
+  private enterTitle(): void {
+    if (!this.assets) return;
+    this.unmountAll();
+    this.mode = 'title';
+    this.titleScreen = new TitleScreen(
+      this.assets,
+      this.audio,
+      this.overlay,
+      () => this.enterPreFlight(),
+      () => this.startQuickFlight()
+    );
+    this.titleScreen.mount();
+    this.statusLeft.textContent = 'Title Sequence (Press Space/Enter to start career, F for Quick Flight)';
+  }
+
+  private enterPreFlight(): void {
+    if (!this.assets) return;
+    this.unmountAll();
+    this.mode = 'preflight';
+    this.preFlight = new PreFlightScreens(
+      this.assets,
+      this.audio,
+      this.overlay,
+      () => this.pilot,
+      (p) => {
+        this.pilot = p;
+      },
+      () => this.mission,
+      (m) => {
+        this.mission = m;
+      },
+      (m) => {
+        this.isQuickFlightRun = false;
+        this.enterFlight(m);
+      }
+    );
+    this.preFlight.mount('pilot_clipboard');
+    this.statusLeft.textContent = `Pilot Clipboard — ${this.pilot.callsign}`;
+  }
+
+  private startQuickFlight(): void {
+    if (!this.assets) return;
+    const mission = generateMission(this.assets, {
+      region: 1, // Libya combat theater with USS Carrier + Tripoli SAM net
+      tension: 1,
+      category: 1,
+      enemyQuality: 1,
+      landingMode: 1,
+    });
+    mission.isNight = false;
+    this.mission = mission;
+    this.isQuickFlightRun = true;
+    this.enterFlight(mission);
+  }
+
+  private enterFlight(mission: GeneratedMission): void {
+    if (!this.assets) return;
+    this.unmountAll();
+    this.mode = 'flight';
+    this.flightScreen = new FlightScreen(
+      this.assets,
+      this.audio,
+      this.overlay,
+      mission,
+      (report) => this.enterDebrief(mission, report)
+    );
+    this.flightScreen.mount();
+  }
+
+  private enterDebrief(mission: GeneratedMission, report: FlightOutcomeReport): void {
+    if (!this.assets) return;
+    this.unmountAll();
+    this.mode = 'debrief';
+
+    // Isolate Quick Flight from the career pilot (never kills or mutates career record!)
+    const debriefPilot = this.isQuickFlightRun
+      ? createDefaultPilot('TEST PILOT')
+      : this.pilot;
+
+    const evalResult = evaluateDebriefing(debriefPilot, mission, report);
+    if (!this.isQuickFlightRun) {
+      applyDebriefToPilot(this.pilot, mission, evalResult);
+      // Do NOT auto-overwrite the explicit Save Pilot slot (Option 2/3 Recall works like C64!)
+    } else {
+      applyDebriefToPilot(debriefPilot, mission, evalResult);
+    }
+
+    this.debriefScreen = new DebriefScreen(
+      this.assets,
+      this.audio,
+      this.overlay,
+      debriefPilot,
+      mission,
+      evalResult,
+      this.isQuickFlightRun,
+      () => this.enterPreFlight()
+    );
+    this.debriefScreen.mount();
+    this.statusLeft.textContent = `Debriefing — Score: ${evalResult.missionScore} (${evalResult.missionScore * 10} pts)`;
+  }
+
+  private loop(now: number): void {
+    const dt = Math.min(0.05, Math.max(0.001, (now - this.lastTime) / 1000));
+    this.lastTime = now;
+
+    this.fpsFrames += 1;
+    this.fpsAccum += dt;
+    if (this.fpsAccum >= 0.5) {
+      this.currentFps = Math.round(this.fpsFrames / this.fpsAccum);
+      this.fpsFrames = 0;
+      this.fpsAccum = 0;
+      this.statusRight.textContent = `${this.currentFps} FPS • ${this.canvas.width}×${this.canvas.height} • Colodore C64`;
+    }
+
+    const w = this.canvas.width;
+    const h = this.canvas.height;
+
+    if (this.mode === 'title' && this.titleScreen) {
+      this.titleScreen.updateAndRender(this.ctx, w, h, dt);
+    } else if (this.mode === 'preflight' && this.preFlight) {
+      this.preFlight.renderCanvas(this.ctx, w, h);
+    } else if (this.mode === 'flight' && this.flightScreen) {
+      this.flightScreen.updateAndRender(this.ctx, w, h, dt);
+      this.statusLeft.textContent = this.flightScreen.getTelemetrySummary();
+    } else if (this.mode === 'debrief' && this.debriefScreen) {
+      this.debriefScreen.renderCanvas(this.ctx, w, h);
+    }
+
+    requestAnimationFrame((t) => this.loop(t));
+  }
+}
+
+new StealthFighterApp();

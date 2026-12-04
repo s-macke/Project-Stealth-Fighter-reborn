@@ -283,10 +283,10 @@ def render_mm(
                 _set_px(rgb, w, cx * 8 + p * 2, py, c)
                 _set_px(rgb, w, cx * 8 + p * 2 + 1, py, c)
 
-    # Rows 0-5: "PROJECT" sky header
+    # Rows 0-5: "PROJECT" sky header (tt.asm $2D86/$2D9F sets VIC_BG2 = 7 Yellow when revealed)
     for cy in range(6):
         for cx in range(40):
-            draw_cell(cx, cy, 0x6800, mem[0x7000 + cy * 40 + cx], (6, 11, 14, 0))
+            draw_cell(cx, cy, 0x6800, mem[0x7000 + cy * 40 + cx], (6, 11, 7, 0))
 
     # Rows 6-14: F-19 Stealth Fighter (30 visible cols from 31x9 column-major map at $6000)
     for cy in range(9):
@@ -307,10 +307,10 @@ def render_mm(
         for idx, ptr in enumerate((0x3C, 0x3D, 0x3E, 0x3F, 0x58, 0x59)):
             sdata = bytes(mem[0x4000 + ptr * 64 : 0x4000 + (ptr + 1) * 64])
             _blit_sprite(rgb, w, h, sdata, 16 + idx * 48, 124, 2, expand_x=True, expand_y=True)
-        # "FIGHTER(TM)" 6x 2x-expanded red sprites at Y=$D8 -> screen Y=166 (screen bottom clips last 8px)
+        # "FIGHTER(TM)" 6x 2x-expanded red sprites at Y=$D8 -> screen Y=166, X=$33 -> 27 (tt.asm $2979)
         for idx, ptr in enumerate((0x5A, 0x5B, 0x5C, 0x5D, 0x5E, 0x5F)):
             sdata = bytes(mem[0x4000 + ptr * 64 : 0x4000 + (ptr + 1) * 64])
-            _blit_sprite(rgb, w, h, sdata, 16 + idx * 48, 166, 2, expand_x=True, expand_y=True)
+            _blit_sprite(rgb, w, h, sdata, 27 + idx * 48, 166, 2, expand_x=True, expand_y=True)
 
     return w, h, bytes(rgb)
 
@@ -470,7 +470,9 @@ def render_single(extract_dir: Path, name: str, out_path: Path, bg: int = 0) -> 
             data = data + bytes(0x2800 - len(data))
         w, h, rgb = render_multicolor_bitmap(data, bg=bg)
     elif name in HIRES_BITMAPS:
-        w, h, rgb = render_hires_bitmap(data, fg=1, bg=bg)
+        # Per tt.asm $201C, `lg` splash uses Red (2) on Black (0); `cr` uses White (1) on Black (0)
+        fg_col = 2 if name == "lg" else 1
+        w, h, rgb = render_hires_bitmap(data, fg=fg_col, bg=bg)
     elif name in CHARSETS:
         w, h, rgb = render_charset_sheet(data, fg=1, bg=bg)
     elif name == "is":

@@ -44,7 +44,7 @@ THEATERS: tuple[tuple[int, str, str, tuple[int, int, int, int]], ...] = (
     (0, "libya_training", "Libya (Training)", (0, 6, 8, 9)),
     (1, "libya",          "Libya",            (0, 6, 8, 9)),
     (2, "persian_gulf",   "Persian Gulf",     (0, 6, 8, 9)),
-    (3, "north_cape",     "North Cape",       (0, 6, 5, 11)),
+    (3, "north_cape",     "North Cape",       (0, 6, 15, 9)),
     (4, "central_europe", "Central Europe",   (0, 6, 5, 9)),
 )
 
@@ -207,9 +207,9 @@ def decode_theater(extract_dir: Path, region_idx: int) -> dict[str, Any]:
         })
 
     player_spawn = {
-        "x": j[0x28 + 3] | (j[0x54 + 3] << 8),
-        "y": j[0x80 + 3] | (j[0xAC + 3] << 8),
-        "z": j[0xD8 + 3] | (j[0x104 + 3] << 8),
+        "x": j[0x28] | (j[0x54] << 8),
+        "y": j[0x80] | (j[0xAC] << 8),
+        "z": j[0xD8] | (j[0x104] << 8),
     }
 
     return {
@@ -272,9 +272,9 @@ def decode_math_tables(extract_dir: Path) -> dict[str, Any]:
     # 3. ld (1536 bytes: loaded at $6000, copied by SIM_INIT $4B72 to $0200-$07FF)
     ld = (extract_dir / "ld").read_bytes()[2:]
     ld_constants = {
-        "cockpit_lamp_cell_counts_02CF": list(ld[0x0CF:0x0EE]),
+        "cockpit_lamp_cell_counts_02CF": list(ld[0x0CF:0x0F0]),
         "multicolor_pixel_masks_02F0":   list(ld[0x0F0:0x100]),
-        "cockpit_lamp_lit_colors_03CF":  list(ld[0x1CF:0x1EE]),
+        "cockpit_lamp_lit_colors_03CF":  list(ld[0x1CF:0x1F0]),
         "multicolor_clear_masks_03F4":   list(ld[0x1F4:0x1FC]),
         "hires_clear_masks_04F7":        list(ld[0x2F7:0x2FF]),
         "render_pass_masks_06EF":        list(ld[0x4EF:0x4F2]),
@@ -282,10 +282,10 @@ def decode_math_tables(extract_dir: Path) -> dict[str, Any]:
         "render_pass_tile_counts_06F5":  list(ld[0x4F5:0x4F8]),
     }
 
-    # 4. Cockpit warning lamps ($C525/$C546 in sb + $02CF/$03CF in ld)
+    # 4. Cockpit warning lamps ($C525/$C546 in sb + $02CF/$03CF in ld: all 33 lamps 0..32)
     sb = (extract_dir / "sb").read_bytes()[2:]
     cockpit_lamps = []
-    for x in range(31):
+    for x in range(33):
         cnt = ld[0x0CF + x]
         col = ld[0x1CF + x]
         off = sb[0xC525 - 0x8503 + x]

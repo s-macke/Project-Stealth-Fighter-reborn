@@ -231,7 +231,7 @@ KEY_EJECT:
   $284D: A9 F2     LDA #$F2              
   $284F: 85 D5     STA HUD_STR_PTR_HI    
   $2851: 20 C4 C2  JSR HUD_PRINT_STR     
-  $2854: 20 22 7C  JSR SFX_SILENCE_VOICE2
+  $2854: 20 22 7C  JSR SFX_PLAY_EXPLOSION_RUMBLE
   $2857: A9 78     LDA #$78               ; 'x'
   $2859: 8D 5D 28  STA D_285D            
 L_285C:
@@ -251,7 +251,7 @@ L_2874:
   $2874: 20 0F CD  JSR UPDATE_MFD_DISPLAY
   $2877: 60        RTS                   
 KEY_TOGGLE_GEAR:
-  $2878: AD 51 81  LDA LANDING_GEAR_STATE
+  $2878: AD 51 81  LDA SPEED_BRAKE_STATE 
   $287B: F0 14     BEQ L_2891            
   $287D: AD 35 82  LDA PLAYER_Z_HI       
   $2880: D0 0C     BNE L_288E            
@@ -265,7 +265,7 @@ L_288E:
   $2890: 2C        .byte $2C              ; BIT-skip next instruction
 L_2891:
   $2891: A9 01     LDA #$01              
-  $2893: 8D 51 81  STA LANDING_GEAR_STATE
+  $2893: 8D 51 81  STA SPEED_BRAKE_STATE 
 L_2896:
   $2896: 60        RTS                   
 KEY_MFD_MAP_ZOOM:
@@ -293,7 +293,7 @@ KEY_TOGGLE_FLAPS:
   $28BD: C9 06     CMP #$06              
   $28BF: F0 15     BEQ L_28D6            
 L_28C1:
-  $28C1: AD F1 83  LDA FLAPS_STATE       
+  $28C1: AD F1 83  LDA LANDING_GEAR_STATE
   $28C4: F0 04     BEQ L_28CA            
   $28C6: A9 00     LDA #$00              
   $28C8: F0 09     BEQ L_28D3            
@@ -303,7 +303,7 @@ L_28CA:
   $28CF: B0 05     BCS L_28D6            
   $28D1: A9 04     LDA #$04              
 L_28D3:
-  $28D3: 8D F1 83  STA FLAPS_STATE       
+  $28D3: 8D F1 83  STA LANDING_GEAR_STATE
 L_28D6:
   $28D6: 60        RTS                   
 KEY_TOGGLE_BAY_DOORS:
@@ -315,14 +315,14 @@ KEY_TOGGLE_BAY_DOORS:
   $28E2: D0 01     BNE L_28E5            
   $28E4: 60        RTS                   
 L_28E5:
-  $28E5: A5 88     LDA BAY_DOOR_STATE    
+  $28E5: A5 88     LDA TARGET_MODE_STATE 
   $28E7: C9 05     CMP #$05              
   $28E9: B0 03     BCS L_28EE            
   $28EB: A9 05     LDA #$05              
   $28ED: 2C        .byte $2C              ; BIT-skip next instruction
 L_28EE:
   $28EE: A9 00     LDA #$00              
-  $28F0: 85 88     STA BAY_DOOR_STATE    
+  $28F0: 85 88     STA TARGET_MODE_STATE 
   $28F2: 60        RTS                   
 KEY_TOGGLE_SOUND:
   $28F3: A0 01     LDY #$01              
@@ -394,7 +394,7 @@ L_296B:
   $2971: 4A        LSR A                 
   $2972: AA        TAX                   
   $2973: BD 62 2B  LDA D_2B62,X          
-  $2976: 85 88     STA BAY_DOOR_STATE    
+  $2976: 85 88     STA TARGET_MODE_STATE 
   $2978: A5 4E     LDA $4E               
   $297A: 8D EC 83  STA ACTIVE_WEAPON     
 L_297D:
@@ -408,10 +408,10 @@ KEY_JETTISON_BAY:
   $2986: 29 0C     AND #$0C              
   $2988: D0 05     BNE L_298F            
   $298A: A9 00     LDA #$00              
-  $298C: 8D F0 83  STA SPEED_BRAKE_STATE 
+  $298C: 8D F0 83  STA BAY_DOOR_STATE    
 L_298F:
   $298F: A9 05     LDA #$05              
-  $2991: 85 88     STA BAY_DOOR_STATE    
+  $2991: 85 88     STA TARGET_MODE_STATE 
   $2993: AC 04 98  LDY $9804             
 L_2996:
   $2996: A9 FF     LDA #$FF              
@@ -552,7 +552,7 @@ SIM_END_AND_LOAD_END:
   $2A89: 85 01     STA CPU_PORT          
   $2A8B: AD 45 5B  LDA $5B45             
   $2A8E: 8D 83 87  STA $8783             
-  $2A91: 20 22 7C  JSR SFX_SILENCE_VOICE2
+  $2A91: 20 22 7C  JSR SFX_PLAY_EXPLOSION_RUMBLE
 L_2A94:
   $2A94: AD 83 87  LDA $8783             
   $2A97: D0 FB     BNE L_2A94            
@@ -1310,7 +1310,7 @@ L_3025:
 UPDATE_DRAG_AND_AIRSPEED:
   $3037: AD 84 F1  LDA $F184             
   $303A: F0 20     BEQ L_305C            
-  $303C: AD 51 81  LDA LANDING_GEAR_STATE
+  $303C: AD 51 81  LDA SPEED_BRAKE_STATE 
   $303F: C9 06     CMP #$06              
   $3041: F0 47     BEQ L_308A            
   $3043: A5 DA     LDA FRAME_COUNTER     
@@ -1460,9 +1460,9 @@ L_3131:
   $3143: 18        CLC                   
   $3144: 65 E9     ADC $E9               
   $3146: 18        CLC                   
-  $3147: 6D F1 83  ADC FLAPS_STATE       
+  $3147: 6D F1 83  ADC LANDING_GEAR_STATE
   $314A: 18        CLC                   
-  $314B: 6D F0 83  ADC SPEED_BRAKE_STATE 
+  $314B: 6D F0 83  ADC BAY_DOOR_STATE    
   $314E: 85 50     STA $50               
   $3150: 38        SEC                   
   $3151: A5 4E     LDA $4E               
@@ -1669,7 +1669,7 @@ L_32D6:
 L_32DD:
   $32DD: A9 FF     LDA #$FF              
   $32DF: 85 50     STA $50               
-  $32E1: AD F0 83  LDA SPEED_BRAKE_STATE 
+  $32E1: AD F0 83  LDA BAY_DOOR_STATE    
   $32E4: F0 0B     BEQ L_32F1            
   $32E6: 38        SEC                   
   $32E7: A5 4E     LDA $4E               
@@ -1863,7 +1863,7 @@ L_3444:
   $3452: 20 86 35  JSR TOUCHDOWN_LEVEL_AIRCRAFT
   $3455: 4C A0 34  JMP L_34A0            
 L_3458:
-  $3458: AD F1 83  LDA FLAPS_STATE       
+  $3458: AD F1 83  LDA LANDING_GEAR_STATE
   $345B: F0 DA     BEQ L_3437            
   $345D: AD 55 81  LDA AIRSPEED          
   $3460: D9 B1 35  CMP D_35B1,Y          
@@ -1901,7 +1901,7 @@ L_34A0:
   $34A0: A9 00     LDA #$00              
   $34A2: 10 05     BPL L_34A9            
   $34A4: A9 06     LDA #$06              
-  $34A6: 8D 51 81  STA LANDING_GEAR_STATE
+  $34A6: 8D 51 81  STA SPEED_BRAKE_STATE 
 L_34A9:
   $34A9: AD 55 81  LDA AIRSPEED          
   $34AC: D0 16     BNE L_34C4            
@@ -2021,7 +2021,7 @@ L_357E:
 TOUCHDOWN_LEVEL_AIRCRAFT:
   $3586: A5 DC     LDA AIRBORNE_FLAG     
   $3588: F0 0A     BEQ L_3594            
-  $358A: AD F1 83  LDA FLAPS_STATE       
+  $358A: AD F1 83  LDA LANDING_GEAR_STATE
   $358D: F0 05     BEQ L_3594            
   $358F: A9 01     LDA #$01              
   $3591: 8D 2D 8C  STA $8C2D             

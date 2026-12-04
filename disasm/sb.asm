@@ -847,7 +847,7 @@ L_8BA4:
   $8BE1: AD 45 5B  LDA $5B45             
   $8BE4: F0 0B     BEQ L_8BF1            
   $8BE6: 8D 83 87  STA D_8783            
-  $8BE9: 20 22 7C  JSR SFX_SILENCE_VOICE2
+  $8BE9: 20 22 7C  JSR SFX_PLAY_EXPLOSION_RUMBLE
   $8BEC: A9 00     LDA #$00              
   $8BEE: 8D 45 5B  STA $5B45             
 L_8BF1:
@@ -861,7 +861,7 @@ L_8BFD:
   $8BFD: A5 A2     LDA $A2               
   $8BFF: C9 F0     CMP #$F0              
   $8C01: D0 07     BNE L_8C0A            
-  $8C03: 20 22 7C  JSR SFX_SILENCE_VOICE2
+  $8C03: 20 22 7C  JSR SFX_PLAY_EXPLOSION_RUMBLE
   $8C06: A9 3F     LDA #$3F               ; '?'
   $8C08: 85 A2     STA $A2               
 L_8C0A:
@@ -870,8 +870,8 @@ L_8C0A:
   $8C0F: D0 1B     BNE L_8C2C            
   $8C11: A9 27     LDA #$27               ; '''
   $8C13: 8D 42 5B  STA $5B42             
-  $8C16: 20 16 7C  JSR SFX_PLAY_VOICE2_SWEEP
-  $8C19: A5 88     LDA BAY_DOOR_STATE    
+  $8C16: 20 16 7C  JSR SFX_PLAY_MISSILE_SWEEP
+  $8C19: A5 88     LDA TARGET_MODE_STATE 
   $8C1B: C9 02     CMP #$02              
   $8C1D: D0 05     BNE L_8C24            
   $8C1F: A9 01     LDA #$01              
@@ -881,11 +881,11 @@ L_8C24:
   $8C26: D0 04     BNE L_8C2C            
   $8C28: A9 05     LDA #$05              
 L_8C2A:
-  $8C2A: 85 88     STA BAY_DOOR_STATE    
+  $8C2A: 85 88     STA TARGET_MODE_STATE 
 L_8C2C:
   $8C2C: A9 00     LDA #$00              
   $8C2E: F0 08     BEQ L_8C38            
-  $8C30: 20 32 C7  JSR SFX_PLAY_CANNON_OR_HIT
+  $8C30: 20 32 C7  JSR SFX_PLAY_TOUCHDOWN_SCREECH
   $8C33: A9 00     LDA #$00              
   $8C35: 8D 2D 8C  STA D_8C2D            
 L_8C38:
@@ -960,7 +960,7 @@ L_8CB6:
   $8CC0: BC 1A 8D  LDY D_8D1A,X          
   $8CC3: 8C 96 85  STY D_8596            
 L_8CC6:
-  $8CC6: A4 88     LDY BAY_DOOR_STATE    
+  $8CC6: A4 88     LDY TARGET_MODE_STATE 
   $8CC8: 30 10     BMI L_8CDA            
   $8CCA: CC 7C 5B  CPY $5B7C             
   $8CCD: F0 0B     BEQ L_8CDA            
@@ -1198,7 +1198,7 @@ L_8E81:
   $8E83: 8D F9 83  STA $83F9             
   $8E86: 20 AB 8F  JSR TRIGGER_DAMAGE_CHECK
 L_8E89:
-  $8E89: 20 22 7C  JSR SFX_SILENCE_VOICE2
+  $8E89: 20 22 7C  JSR SFX_PLAY_EXPLOSION_RUMBLE
 L_8E8C:
   $8E8C: A9 00     LDA #$00              
   $8E8E: 8D E0 A7  STA D_A7E0            
@@ -2825,7 +2825,7 @@ L_9BA8:
 L_9BAA:
   $9BAA: 8D 7B EB  STA $EB7B             
 L_9BAD:
-  $9BAD: A5 88     LDA BAY_DOOR_STATE    
+  $9BAD: A5 88     LDA TARGET_MODE_STATE 
   $9BAF: C9 05     CMP #$05              
   $9BB1: B0 06     BCS L_9BB9            
   $9BB3: 20 69 A0  JSR CLEAR_HUD_TARGET_MARKERS
@@ -2918,7 +2918,7 @@ L_9C3F:
   $9C5D: BD 6C 0E  LDA $0E6C,X           
   $9C60: 85 20     STA $20               
   $9C62: 20 20 C4  JSR HUD_PRINT_TARGET_RANGE
-  $9C65: A4 88     LDY BAY_DOOR_STATE    
+  $9C65: A4 88     LDY TARGET_MODE_STATE 
   $9C67: 20 74 97  JSR CLAMP_HUD_TARGET_BOX_X
   $9C6A: AD EC 83  LDA ACTIVE_WEAPON     
   $9C6D: C9 FF     CMP #$FF              
@@ -3023,10 +3023,10 @@ L_9D1C:
 L_9D31:
   $9D31: A5 17     LDA $17               
   $9D33: F0 24     BEQ L_9D59            
-  $9D35: AD F0 83  LDA SPEED_BRAKE_STATE 
+  $9D35: AD F0 83  LDA BAY_DOOR_STATE    
   $9D38: D0 0A     BNE L_9D44            
   $9D3A: A9 06     LDA #$06              
-  $9D3C: 8D F0 83  STA SPEED_BRAKE_STATE 
+  $9D3C: 8D F0 83  STA BAY_DOOR_STATE    
   $9D3F: A9 07     LDA #$07              
   $9D41: 8D 0D F2  STA $F20D             
 L_9D44:
@@ -3039,7 +3039,7 @@ L_9D50:
   $9D50: 4C F7 9F  JMP L_9FF7            
 L_9D53:
   $9D53: A9 01     LDA #$01              
-  $9D55: 85 88     STA BAY_DOOR_STATE    
+  $9D55: 85 88     STA TARGET_MODE_STATE 
   $9D57: D0 03     BNE L_9D5C            
 L_9D59:
   $9D59: 20 5F FD  JSR MR_GET_BAY_DRAG   
@@ -3083,7 +3083,7 @@ L_9D9E:
   $9D9E: A6 87     LDX $87               
   $9DA0: E0 FF     CPX #$FF              
   $9DA2: F0 3D     BEQ L_9DE1            
-  $9DA4: A5 88     LDA BAY_DOOR_STATE    
+  $9DA4: A5 88     LDA TARGET_MODE_STATE 
   $9DA6: F0 39     BEQ L_9DE1            
   $9DA8: AC 04 98  LDY D_9804            
   $9DAB: BD 1C C5  LDA D_C51C,X          
@@ -3093,13 +3093,13 @@ L_9D9E:
   $9DB7: 90 0A     BCC L_9DC3            
   $9DB9: 20 70 9E  JSR RESET_WEAPON_LOCK 
   $9DBC: A9 01     LDA #$01              
-  $9DBE: 85 88     STA BAY_DOOR_STATE    
+  $9DBE: 85 88     STA TARGET_MODE_STATE 
   $9DC0: 4C E1 9D  JMP L_9DE1            
 L_9DC3:
   $9DC3: A5 C7     LDA $C7               
   $9DC5: 10 1A     BPL L_9DE1            
   $9DC7: A9 02     LDA #$02              
-  $9DC9: 85 88     STA BAY_DOOR_STATE    
+  $9DC9: 85 88     STA TARGET_MODE_STATE 
   $9DCB: BD 1C C5  LDA D_C51C,X          
   $9DCE: D9 93 F1  CMP $F193,Y           
   $9DD1: BD 1F C5  LDA D_C51F,X          
@@ -3109,7 +3109,7 @@ L_9DC3:
   $9DDC: 8D FF 07  STA $07FF             
   $9DDF: E6 7F     INC $7F               
 L_9DE1:
-  $9DE1: A5 88     LDA BAY_DOOR_STATE    
+  $9DE1: A5 88     LDA TARGET_MODE_STATE 
   $9DE3: C9 05     CMP #$05              
   $9DE5: 90 07     BCC L_9DEE            
   $9DE7: A5 A4     LDA $A4               
@@ -3118,10 +3118,10 @@ L_9DE1:
 L_9DEE:
   $9DEE: A5 87     LDA $87               
   $9DF0: 10 14     BPL L_9E06            
-  $9DF2: A5 88     LDA BAY_DOOR_STATE    
+  $9DF2: A5 88     LDA TARGET_MODE_STATE 
   $9DF4: F0 04     BEQ L_9DFA            
   $9DF6: A9 01     LDA #$01              
-  $9DF8: 85 88     STA BAY_DOOR_STATE    
+  $9DF8: 85 88     STA TARGET_MODE_STATE 
 L_9DFA:
   $9DFA: A5 99     LDA $99               
   $9DFC: 29 FD     AND #$FD              
@@ -3129,7 +3129,7 @@ L_9DFA:
   $9E00: 20 70 9E  JSR RESET_WEAPON_LOCK 
   $9E03: 4C D8 9E  JMP L_9ED8            
 L_9E06:
-  $9E06: A5 88     LDA BAY_DOOR_STATE    
+  $9E06: A5 88     LDA TARGET_MODE_STATE 
   $9E08: 30 F0     BMI L_9DFA            
   $9E0A: A4 89     LDY FIRE_TRIGGER      
   $9E0C: F0 06     BEQ L_9E14            
@@ -3168,7 +3168,7 @@ L_9E44:
   $9E49: BD 74 EB  LDA $EB74,X           
   $9E4C: 85 20     STA $20               
 L_9E4E:
-  $9E4E: A4 88     LDY BAY_DOOR_STATE    
+  $9E4E: A4 88     LDY TARGET_MODE_STATE 
   $9E50: 20 74 97  JSR CLAMP_HUD_TARGET_BOX_X
   $9E53: A6 87     LDX $87               
   $9E55: BD 1C C5  LDA D_C51C,X          
@@ -3178,10 +3178,10 @@ L_9E4E:
   $9E5F: 20 20 C4  JSR HUD_PRINT_TARGET_RANGE
   $9E62: 4C D8 9E  JMP L_9ED8            
 CLOSE_BAY_AND_RESET_LOCK:
-  $9E65: A5 88     LDA BAY_DOOR_STATE    
+  $9E65: A5 88     LDA TARGET_MODE_STATE 
   $9E67: F0 07     BEQ RESET_WEAPON_LOCK 
   $9E69: A9 01     LDA #$01              
-  $9E6B: 85 88     STA BAY_DOOR_STATE    
+  $9E6B: 85 88     STA TARGET_MODE_STATE 
   $9E6D: 8D FF 07  STA $07FF             
 RESET_WEAPON_LOCK:
   $9E70: A9 06     LDA #$06              
@@ -3422,11 +3422,11 @@ L_A02A:
   $A03F: 20 70 9E  JSR RESET_WEAPON_LOCK 
 L_A042:
   $A042: A9 05     LDA #$05              
-  $A044: 85 88     STA BAY_DOOR_STATE    
+  $A044: 85 88     STA TARGET_MODE_STATE 
   $A046: 4C D8 9E  JMP L_9ED8            
 L_A049:
   $A049: A9 06     LDA #$06              
-  $A04B: 85 88     STA BAY_DOOR_STATE    
+  $A04B: 85 88     STA TARGET_MODE_STATE 
   $A04D: BD 94 0E  LDA $0E94,X           
   $A050: D9 93 F1  CMP $F193,Y           
   $A053: BD A8 0E  LDA $0EA8,X           
@@ -4449,7 +4449,7 @@ L_A822:
 L_A82A:
   $A82A: A9 00     LDA #$00              
   $A82C: 9D 34 7A  STA $7A34,X           
-  $A82F: 20 08 C7  JSR SFX_PLAY_PULSE_BEEP
+  $A82F: 20 08 C7  JSR SFX_PLAY_VULCAN_CANNON
   $A832: 38        SEC                   
   $A833: AD EE 83  LDA CANNON_AMMO_LO    
   $A836: E9 19     SBC #$19              
@@ -4526,7 +4526,7 @@ L_A8B5:
   $A8C7: A9 00     LDA #$00              
   $A8C9: 0A        ASL A                 
   $A8CA: 8D 0F F2  STA $F20F             
-  $A8CD: 20 2A C7  JSR SFX_PLAY_EXPLOSION
+  $A8CD: 20 2A C7  JSR SFX_PLAY_BOMB_DROP
   $A8D0: A9 03     LDA #$03              
   $A8D2: 8D 30 BA  STA D_BA30            
   $A8D5: AD 13 F2  LDA $F213             
@@ -6441,13 +6441,13 @@ L_B818:
 UPDATE_COCKPIT_INSTRUMENTS:
   $B832: 20 5C C3  JSR HUD_SET_TEXT_NORMAL_MODE
   $B835: 20 57 C3  JSR HUD_DISABLE_SIGN_AND_NORMAL
-  $B838: AD 51 81  LDA LANDING_GEAR_STATE
+  $B838: AD 51 81  LDA SPEED_BRAKE_STATE 
   $B83B: 8D F2 83  STA $83F2             
   $B83E: A5 E9     LDA $E9               
   $B840: 8D F3 83  STA $83F3             
   $B843: A0 03     LDY #$03              
 L_B845:
-  $B845: B9 F0 83  LDA SPEED_BRAKE_STATE,Y
+  $B845: B9 F0 83  LDA BAY_DOOR_STATE,Y  
   $B848: D9 D3 B7  CMP D_B7D3,Y          
   $B84B: F0 18     BEQ L_B865            
   $B84D: 99 D3 B7  STA D_B7D3,Y          
@@ -6575,7 +6575,7 @@ L_B935:
   $B93A: D0 03     BNE L_B93F            
   $B93C: 20 3C 7A  JSR SWAP_VIEWPORT_BUFFER
 L_B93F:
-  $B93F: A5 88     LDA BAY_DOOR_STATE    
+  $B93F: A5 88     LDA TARGET_MODE_STATE 
   $B941: C9 05     CMP #$05              
   $B943: B0 03     BCS L_B948            
   $B945: A9 01     LDA #$01              
@@ -6585,7 +6585,7 @@ L_B948:
   $B94A: 8D AA C4  STA D_C4AA            
   $B94D: A2 11     LDX #$11              
   $B94F: 20 8A C4  JSR DRAW_COCKPIT_LAMP 
-  $B952: A5 88     LDA BAY_DOOR_STATE    
+  $B952: A5 88     LDA TARGET_MODE_STATE 
   $B954: C9 05     CMP #$05              
   $B956: B0 03     BCS L_B95B            
   $B958: A2 04     LDX #$04              
@@ -6595,15 +6595,15 @@ L_B95B:
   $B95D: 20 82 C4  JSR SET_COCKPIT_LAMP_ON
   $B960: 18        CLC                   
   $B961: A9 00     LDA #$00              
-  $B963: AC F0 83  LDY SPEED_BRAKE_STATE 
+  $B963: AC F0 83  LDY BAY_DOOR_STATE    
   $B966: F0 02     BEQ L_B96A            
   $B968: 69 03     ADC #$03              
 L_B96A:
-  $B96A: AC F1 83  LDY FLAPS_STATE       
+  $B96A: AC F1 83  LDY LANDING_GEAR_STATE
   $B96D: F0 02     BEQ L_B971            
   $B96F: 69 03     ADC #$03              
 L_B971:
-  $B971: A4 88     LDY BAY_DOOR_STATE    
+  $B971: A4 88     LDY TARGET_MODE_STATE 
   $B973: C0 05     CPY #$05              
   $B975: B0 02     BCS L_B979            
   $B977: 69 06     ADC #$06              
@@ -6663,7 +6663,7 @@ L_B9C3:
   $B9CA: AD 7D 5B  LDA $5B7D             
   $B9CD: 29 07     AND #$07              
   $B9CF: D0 0C     BNE L_B9DD            
-  $B9D1: AD F1 83  LDA FLAPS_STATE       
+  $B9D1: AD F1 83  LDA LANDING_GEAR_STATE
   $B9D4: D0 07     BNE L_B9DD            
   $B9D6: AD EC 83  LDA ACTIVE_WEAPON     
   $B9D9: C9 FF     CMP #$FF              
@@ -7113,14 +7113,14 @@ L_BDA7:
   $BDA9: 85 22     STA $22               
   $BDAB: A9 19     LDA #$19              
   $BDAD: 85 15     STA $15               
-  $BDAF: A6 88     LDX BAY_DOOR_STATE    
+  $BDAF: A6 88     LDX TARGET_MODE_STATE 
   $BDB1: BD 43 F2  LDA $F243,X           
   $BDB4: 85 D4     STA HUD_STR_PTR_LO    
   $BDB6: BD 4A F2  LDA $F24A,X           
   $BDB9: 85 D5     STA HUD_STR_PTR_HI    
   $BDBB: 20 C4 C2  JSR HUD_PRINT_STR     
   $BDBE: E6 22     INC $22               
-  $BDC0: A5 88     LDA BAY_DOOR_STATE    
+  $BDC0: A5 88     LDA TARGET_MODE_STATE 
   $BDC2: C9 05     CMP #$05              
   $BDC4: 90 19     BCC L_BDDF            
   $BDC6: A4 A4     LDY $A4               
@@ -8332,7 +8332,7 @@ SFX_SET_ENGINE_FREQLO:
   $C702: A5 5A     LDA $5A               
   $C704: 8D 00 D4  STA SID_V1_FREQLO     
   $C707: 60        RTS                   
-SFX_PLAY_PULSE_BEEP:
+SFX_PLAY_VULCAN_CANNON:
   $C708: A9 1E     LDA #$1E              
   $C70A: 8D CF C5  STA D_C5CF            
   $C70D: A2 00     LDX #$00              
@@ -8348,12 +8348,12 @@ SFX_PLAY_PULSE_BEEP:
 L_C726:
   $C726: 8D 0D D4  STA SID_V2_SR         
   $C729: 60        RTS                   
-SFX_PLAY_EXPLOSION:
+SFX_PLAY_BOMB_DROP:
   $C72A: A9 28     LDA #$28               ; '('
   $C72C: A0 13     LDY #$13              
   $C72E: A2 11     LDX #$11              
   $C730: D0 06     BNE L_C738            
-SFX_PLAY_CANNON_OR_HIT:
+SFX_PLAY_TOUCHDOWN_SCREECH:
   $C732: A9 11     LDA #$11              
   $C734: A0 AF     LDY #$AF              
   $C736: A2 15     LDX #$15              

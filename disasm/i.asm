@@ -530,7 +530,7 @@ L_4C54:
   $4CCB: A9 01     LDA #$01              
   $4CCD: 85 99     STA $99               
   $4CCF: A9 05     LDA #$05              
-  $4CD1: 85 88     STA BAY_DOOR_STATE    
+  $4CD1: 85 88     STA TARGET_MODE_STATE 
   $4CD3: AD 00 F0  LDA $F000             
   $4CD6: 85 67     STA $67               
   $4CD8: AA        TAX                   

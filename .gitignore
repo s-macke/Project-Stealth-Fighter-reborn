@@ -5,3 +5,7 @@ __pycache__/
 *.swo
 .vscode/
 .idea/
+build/
+web/node_modules/
+web/dist/
+web/public/assets/

@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Project: Stealth Fighter (C64 Web Port)</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <header id="topbar">
+        <div class="brand">
+          <span class="dot"></span>
+          <strong>PROJECT: STEALTH FIGHTER</strong>
+          <span class="sub">C64 (1987) &bull; 60 FPS Web Port</span>
+        </div>
+        <div class="controls">
+          <button id="btn-audio" title="Toggle SID Web Audio (M)">SFX: ON</button>
+          <button id="btn-res" title="Toggle Native C64 320x200 vs Smooth 640x400 3D">3D: HI-RES</button>
+          <button id="btn-quickflight" title="Jump straight into a 60 FPS test sortie">QUICK FLIGHT</button>
+          <button id="btn-help" title="Controls & Reference (H)">KEYS</button>
+        </div>
+      </header>
+      <main id="stage-wrap">
+        <div id="crt-bezel">
+          <canvas id="screen" width="640" height="400"></canvas>
+          <div id="ui-overlay"></div>
+          <div id="help-modal" class="hidden">
+            <div class="help-card">
+              <div class="help-header">
+                <h2>F-19 STEALTH FIGHTER &mdash; FLIGHT CONTROLS</h2>
+                <button id="btn-close-help">&times;</button>
+              </div>
+              <div class="help-grid">
+                <div>
+                  <h3>Flight &amp; Throttle</h3>
+                  <ul>
+                    <li><kbd>&uarr;</kbd> / <kbd>&darr;</kbd> or <kbd>W</kbd> / <kbd>S</kbd> &mdash; Pitch Down / Up</li>
+                    <li><kbd>&larr;</kbd> / <kbd>&rarr;</kbd> or <kbd>A</kbd> / <kbd>D</kbd> &mdash; Roll Left / Right</li>
+                    <li><kbd>+</kbd> / <kbd>-</kbd> or <kbd>Q</kbd> / <kbd>Z</kbd> &mdash; Throttle Up / Down (33&ndash;35 = Afterburner)</li>
+                    <li><kbd>1</kbd>.. <kbd>0</kbd> &mdash; Quick Throttle 10%&ndash;100%</li>
+                    <li><kbd>G</kbd> &mdash; Landing Gear &nbsp;|&nbsp; <kbd>F</kbd> &mdash; Flaps &nbsp;|&nbsp; <kbd>B</kbd> &mdash; Speed Brake</li>
+                    <li><kbd>U</kbd> &mdash; Autopilot (Steer to Waypoint / Level)</li>
+                  </ul>
+                </div>
+                <div>
+                  <h3>Weapons &amp; Countermeasures</h3>
+                  <ul>
+                    <li><kbd>Space</kbd> / <kbd>Enter</kbd> &mdash; Drop/Fire Selected Bay Weapon</li>
+                    <li><kbd>Tab</kbd> / <kbd>N</kbd> &mdash; Cycle Internal Weapons Bay (1&ndash;4)</li>
+                    <li><kbd>O</kbd> &mdash; Toggle Weapons Bay Doors</li>
+                    <li><kbd>X</kbd> &mdash; Fire 20mm Vulcan Cannon</li>
+                    <li><kbd>E</kbd> &mdash; ECM Jammer &nbsp;|&nbsp; <kbd>I</kbd> &mdash; IR Jammer</li>
+                    <li><kbd>C</kbd> &mdash; Chaff &nbsp;|&nbsp; <kbd>V</kbd> &mdash; Flares &nbsp;|&nbsp; <kbd>Y</kbd> &mdash; Decoy</li>
+                  </ul>
+                </div>
+                <div>
+                  <h3>Views, MFD &amp; Mission</h3>
+                  <ul>
+                    <li><kbd>F1</kbd> Front &nbsp;|&nbsp; <kbd>F2</kbd> Left &nbsp;|&nbsp; <kbd>F3</kbd> Right &nbsp;|&nbsp; <kbd>F4</kbd> Rear</li>
+                    <li><kbd>R</kbd> &mdash; Left MFD (Map 1&times; / 2&times; / Theater Minimap)</li>
+                    <li><kbd>J</kbd> &mdash; Right MFD (<kbd>W</kbd>/<kbd>E</kbd>/<kbd>S</kbd>/<kbd>R</kbd>/<kbd>I</kbd>) &nbsp;|&nbsp; <kbd>L</kbd> &mdash; Scope Range</li>
+                    <li><kbd>T</kbd> &mdash; Lock Target &nbsp;|&nbsp; <kbd>;</kbd> &mdash; A/A vs A/G &nbsp;|&nbsp; <kbd>[</kbd> &mdash; INS WP 1/2</li>
+                    <li><kbd>Backspace</kbd> &mdash; Engine Ignition/Cutoff &nbsp;|&nbsp; <kbd>K</kbd> &mdash; Time 1&times;/4&times;</li>
+                    <li><kbd>P</kbd> &mdash; Pause &nbsp;|&nbsp; <kbd>Shift+E</kbd> &mdash; Eject &nbsp;|&nbsp; <kbd>Esc</kbd> &mdash; End Mission</li>
+                  </ul>
+                </div>
+              </div>
+              <p class="help-foot">Tip: To take off from carrier/runway, advance throttle to 100% (<kbd>0</kbd> or <kbd>+</kbd>), retract flaps after liftoff (<kbd>F</kbd>), and raise gear (<kbd>G</kbd>). To land safely, extend gear &amp; flaps, align with a runway/carrier, keep speed &lt; 200 kts, and descend gently.</p>
+            </div>
+          </div>
+        </div>
+      </main>
+      <footer id="statusbar">
+        <span id="status-left">Loading C64 assets...</span>
+        <span id="status-right">60 FPS &bull; Colodore C64 Palette</span>
+      </footer>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -38,15 +38,15 @@ Every 4-byte tile placement record `{pass_mask, subtile_index, model_ptr}` uses 
 ```text
 thrust_speed  = ENGINE_STATE + (ENGINE_STATE >> 1)        # 1.5 * throttle
 gravity_delta = -MATH_SIN_MUL16(sin(PLAYER_PITCH))        # climb slows, dive accelerates
-ab_bonus      = +28 ($1C) if afterburner active else 0
+glide_or_alt  = +28 ($1C) if ENGINE_STATE == 0 (unpowered glide) else min(PLAYER_Z_HI, 8)
 bay_drag      = 2 * count(non-empty bays in $F002..$F005) # 0..8
 fuel_drag     = FUEL_HI >> 5                              # 0..7
-total_drag    = bay_drag + fuel_drag + gear_drag($E9) + FLAPS_STATE($83F1) + SPEED_BRAKE_STATE($83F0)
+total_drag    = bay_drag + fuel_drag + FLAPS($E9: 0/4) + LANDING_GEAR($83F1: 4/8) + BAY_DOORS($83F0: 0/6) + SPEED_BRAKE($8151: max(9, AIRSPEED>>2)) + induced_turn_drag
 
-target_speed  = thrust_speed + gravity_delta + ab_bonus - total_drag
+target_speed  = thrust_speed + gravity_delta + glide_or_alt - total_drag
 AIRSPEED     += clamp(target_speed - AIRSPEED, -1, +1)    # slews +/-1 per C64 tick
 ```
-*(Note: `SPEED_BRAKE_STATE` is `$06` when extended, `$00` when retracted.)*
+*(Note: Internal altitude `$813D/$8141` (`$0018..$3F20`) is shifted right by 2 (`$338F–$339B`) into `PLAYER_Z` (`$0006..$0FC8` = `6..4040`, ~10 ft/unit).)*
 
 ### 2.3 Exact Safe Touchdown Envelope (`CHECK_RUNWAY_LANDING` `$33B5–$34C4`)
 Indexed by landing difficulty `Y = $F15A` (`0` = No Crashes, `1` = Easy Landings, `2` = Realistic Landings):
@@ -55,8 +55,8 @@ Indexed by landing difficulty `Y = $F15A` (`0` = No Crashes, `1` = Easy Landings
 
 | Parameter | Table | Easy (`Y = 1`) | Realistic (`Y = 2`) |
 |---|---|---|---|
-| Flaps deployed | `FLAPS_STATE` | Required (`!= 0`) | Required (`!= 0`) |
-| Max Airspeed | `D_35B1[Y]` | `< 25` (`$19`) | `< 19` (`$13`, ~200 kts) |
+| Landing Gear deployed | `LANDING_GEAR_STATE` (`$83F1`) | Required (`!= 0`) | Required (`!= 0`) |
+| Max Airspeed | `D_35B1[Y]` | `< 25` (`$19`) | `< 19` (`$13`, ~190 kts) |
 | Max Descent Rate (`$E2 == $FF`) | `D_35AF[Y]` | `$E1 >= -23` (`$E9`) | `$E1 >= -7` (`$F9`) |
 | Pitch Range (`PLAYER_PITCH`, 256=360°) | `D_35A9[Y]..D_35A7[Y]` | `-7..+31` (`-9.8°..+43.6°`) | `-1..+16` (`-1.4°..+22.5°`) |
 | Roll Range (`PLAYER_ROLL`, 256=360°) | `D_35AD[Y]..D_35AB[Y]` | `-32..+32` (`±45°`) | `-12..+12` (`±16.9°`) |
@@ -116,7 +116,9 @@ Then `base` is multiplied sequentially by 7 fixed-point factors (each stored as 
 | Enemy Quality (`$CEA8`) | `D_A944` | Green `8`, Regular `10`, Veteran `12` |
 | Landing Mode (`$CF5A`) | `D_A947` | No Crashes `8`, Easy `10`, Realistic `12` |
 | Outcome (`$CF8C`) | `D_A94A` | Safe Base `8`, Land Rescue `6`, Sea Rescue `4`, Captured `2` |
-| Stealth Rating (`$CFBD`) | `$A240–$A25F` | `<70`: `8`, `70–89`: `9`, `90–114`: `10`, `>=115`: `11` |
+| Mission Min-Fuel / Distance (`$CFBD`) | `$A240–$A25F` | `<70`: `8`, `70–89`: `9`, `90–114`: `10`, `>=115`: `11` |
+
+After the 7th multiply (`$A25F`), `ng.asm:$A262` executes a **final `>> 3` (`/ 8`) shift** (`JSR L_A85F`) into the internal career/medal score scale (displayed with a trailing `'0'` = `×10`). Note that in Training (`$CF57 == 0`), `D_A941[category]` replaces **both** Region and Category multipliers (`$A1FF–$A21C`).
 
 ### 5.2 Career Rank Promotion Rules (`ng.asm` `$A322–$A363`)
 A pilot at rank `Y` (`0..5`) is promoted to rank `Y + 1` iff **all four** conditions hold (`mission_score > 0`):
@@ -139,19 +141,22 @@ Checked highest-to-lowest against single-mission score (`$CF53/$CF54`); holding 
 | `3` | Distinguished Flying Cross | `l3` | 165 | Up to 9× (oak-leaf) |
 | `2` | Silver Star | `l2` | 115 | Up to 9× |
 | `1` | Bronze Star | `l1` | 70 | Up to 9× |
-| `0` | Air Force Commendation | `l0` | 30 | Up to 9× |
+| `0` | Airman's Medal | `l0` | 30 | Up to 9× |
 
 ---
 
 ## 6. 3-Voice SID Audio Specification (`sb.asm` `$C5D3–$C76E`, `n.asm` `$7BCF–$7C46`)
 
 For Web Audio synthesis in the browser port:
-- **Voice 1 — Jet Engine (`$D400–$D406`)**: Sawtooth (`$21`) / noise (`$80`) continuous rumble initialized by `SFX_ENGINE_START` (`$C5D3`, `FREQHI=$80`, `AD=$FF`, `SR=$3D`), modulated each frame by `AIRSPEED` / `ENGINE_STATE` via `SFX_ENGINE_UPDATE_PITCH` (`$C6D0`).
-- **Voice 2 — Weapons & Explosions (`$D407–$D40D`)**:
-  - Pulse alert beep (`$C708`): pulse wave (`$41`), `PWHI=$01`, `FREQLO=$F2`, `AD=$41`, duration 30 frames (`$1E`).
-  - Explosion sweep (`$C72A`): noise/triangle via `SFX_START_VOICE2` (`$7C30`), 40-frame downward sweep (`$28`).
-  - Cannon / impact burst (`$C732`): short 17-frame (`$11`) high-frequency sweep (`$AF`).
-- **Voice 3 — RWR / SAM Lock Tones (`$D40E–$D414`)**:
-  - `SFX_PLAY_SAM_ALERT` (`$7BCF`): sawtooth (`$21`), `FREQHI=$86`, `SR=$F2` pulsing tone.
-  - Low/High cockpit beeps (`$7BF9`/`$7BFD`): `FREQHI=$20` / `$60`.
+- **Voice 1 — Jet Engine (`$D400–$D406`)**: Sawtooth (`$21`/`$20`) turbine spool-up/down sweep, transitioning to **pure SID noise (`$81`)** (`$C67B`) with global volume scaled via `SID_MODVOL = $74 + (ENGINE_STATE >> 2)` and noise clock stepping with `AIRSPEED` (no SID filter routing; `SID_RESFILT=$F0`).
+- **Voice 2 — Weapons, Explosions & Touchdown (`$D407–$D40D`)**:
+  - 20mm Vulcan cannon (`$C708`): 14.7 Hz narrow pulse wave (`$41`, `PWHI=$01`, `FREQ=$00F2`, `AD=$41`, `SR=$F2`, 30 frames).
+  - Explosion rumble (`$7C22`): deep low-clocked SID noise (`$81`, `FREQ=$0202`, `AD=$32`, `SR=$FA`, 24 frames).
+  - Bomb / weapon drop (`$C72A`): triangle wave (`$11`, `AD=$32`, `SR=$32`), 40-frame oscillating downward sweep.
+  - Missile launch (`$7C16`): SID noise (`$81`), 24-frame alternating high/low pitch sweep.
+  - Touchdown tire screech (`$C732`): triangle + ringmod (`$15`), 17-frame alternating high chirp (`$AF`).
+- **Voice 3 — RWR / SAM Lock Tones & Cockpit Pings (`$D40E–$D414`)**:
+  - `SFX_PLAY_SAM_ALERT` (`$7BCF`): 4 single-pitch sawtooth pulses (`$21`, `FREQHI=$86` ~2050 Hz, 14-frame duty).
+  - Radar lock (`$7BEC`): sustained 96-frame sawtooth (`$21`, `FREQHI=$37` ~858 Hz).
+  - Low/High cockpit pings (`$7BF9`/`$7BFD`): soft triangle wave (`$11`, `FREQHI=$20`/`$60`).
 - **Title Music (`ms` `$0800–$080C`)**: Standard 50/60 Hz IRQ-driven SID player (`SID_INIT` `$0800`, `SID_PLAY` `$0803`, `SID_SILENCE` `$080C`).

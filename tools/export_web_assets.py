@@ -1,0 +1,312 @@
+#!/usr/bin/env python3
+"""Deterministic Web Asset Exporter for C64 Project: Stealth Fighter.
+
+Reads strictly read-only from `data/extract/` using the existing reverse-engineering
+modules (`rle`, `render_vic`, `extract_3d`, `extract_world`, `extract_missions`)
+and writes all JSON data, PNG screens, RGBA cockpit overlay, tactical maps,
+parallax title layers, C64 theater palettes (`in.asm` $3FB4-$4004), and `lh` HUD/effect
+sprite masks into `web/public/assets/`.
+
+Usage:
+  python3 tools/export_web_assets.py
+  python3 tools/export_web_assets.py --out web/public/assets
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import shutil
+import struct
+import sys
+import zlib
+from pathlib import Path
+
+TOOLS_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(TOOLS_DIR))
+
+import extract_3d  # noqa: E402
+import extract_missions  # noqa: E402
+import extract_world  # noqa: E402
+import render_vic  # noqa: E402
+
+
+def write_rgba_png(path: Path, width: int, height: int, rgba: bytes) -> None:
+    """Write an 8-bit RGBA PNG file using only Python stdlib."""
+    if len(rgba) != width * height * 4:
+        raise ValueError(f"Expected {width * height * 4} RGBA bytes, got {len(rgba)}")
+
+    def chunk(tag: bytes, data: bytes) -> bytes:
+        crc = zlib.crc32(tag + data) & 0xFFFFFFFF
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", crc)
+
+    stride = width * 4
+    raw_rows = b"".join(b"\x00" + rgba[y * stride : (y + 1) * stride] for y in range(height))
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
+    png = (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", ihdr)
+        + chunk(b"IDAT", zlib.compress(raw_rows, level=6))
+        + chunk(b"IEND", b"")
+    )
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(png)
+
+
+def export_cockpit_rgba(extract_dir: Path, out_path: Path) -> None:
+    """Export `cp` cockpit as 320x200 RGBA PNG with rows 0..103 transparent for the 3D viewport."""
+    cp_data = render_vic.load_asset_bytes(extract_dir, "cp")[0]
+    if len(cp_data) < 0x2800:
+        cp_data = cp_data + bytes(0x2800 - len(cp_data))
+    w, h, rgb = render_vic.render_multicolor_bitmap(cp_data, bg=0)
+    rgba = bytearray(w * h * 4)
+    for y in range(h):
+        alpha = 0 if y < 104 else 255
+        for x in range(w):
+            si = (y * w + x) * 3
+            di = (y * w + x) * 4
+            rgba[di] = rgb[si]
+            rgba[di + 1] = rgb[si + 1]
+            rgba[di + 2] = rgb[si + 2]
+            rgba[di + 3] = alpha
+    write_rgba_png(out_path, w, h, bytes(rgba))
+
+
+def export_title_parallax_layers(extract_dir: Path, out_dir: Path) -> None:
+    """Export scrolling mountain strip (640x80), sky/jet shimmer frames, and sky/logo sprites from `mm` + `tn`.
+
+    Verified against `disasm/tt.asm`:
+      - Sky header "PROJECT" uses VIC_BG2 = 7 (Yellow) when revealed ($2D86/$2D9F)
+      - Terrain column 76 redirects to $669E per TITLE_TERRAIN_COL_PTR ($267F/$26CF)
+      - "STEALTH" rests at X = 16 ($28 - 24), Y = 124; "FIGHTER(TM)" rests at X = 27 ($33 - 24), Y = 166
+      - Crescent moon ($3B, light grey) and 5 X-expanded black cloud sprites ($39,$3A,$1E,$1F,$38)
+        are exported as separate RGBA layers for smooth 60 FPS parallax scrolling.
+    """
+    mm_data = render_vic.load_asset_bytes(extract_dir, "mm")[0]
+    tn_data = render_vic.load_asset_bytes(extract_dir, "tn")[0]
+
+    mem = bytearray(65536)
+    mem[0x4000 : 0x4000 + len(mm_data)] = mm_data
+    mem[0x7800 : 0x7800 + len(tn_data)] = tn_data
+
+    def draw_cell_rgb(
+        buf: bytearray, w: int, cx: int, cy: int, charset_base: int, ch: int, pal4: tuple[int, int, int, int]
+    ) -> None:
+        glyph = mem[charset_base + ch * 8 : charset_base + ch * 8 + 8]
+        for row in range(8):
+            bits = glyph[row]
+            py = cy * 8 + row
+            for p in range(4):
+                pair = (bits >> (6 - p * 2)) & 0x03
+                r, g, b = render_vic.C64_PALETTE[pal4[pair]]
+                for dx in (0, 1):
+                    off = (py * w + cx * 8 + p * 2 + dx) * 3
+                    buf[off] = r
+                    buf[off + 1] = g
+                    buf[off + 2] = b
+
+    # 1. Sky + F-19 jet top 15 rows (320x120) — 4 shimmer frames from charsets $4000/$4800/$5000/$5800
+    for frame in range(4):
+        w, h = 320, 120
+        rgb = bytearray(w * h * 3)
+        for cy in range(6):
+            for cx in range(40):
+                draw_cell_rgb(rgb, w, cx, cy, 0x6800, mem[0x7000 + cy * 40 + cx], (6, 11, 7, 0))
+        jet_charset = 0x4000 + frame * 0x0800
+        for cy in range(9):
+            for cx in range(40):
+                ch = mem[0x6000 + (cx - 5) * 9 + cy] if 5 <= cx < 35 else 0xB7
+                draw_cell_rgb(rgb, w, cx, 6 + cy, jet_charset, ch, (6, 11, 12, 0))
+        render_vic.write_png(out_dir / f"title_top_{frame}.png", w, h, bytes(rgb))
+
+    # 2. Full 80-column scrolling mountains strip (640x80), honoring tt.asm col 76 -> $669E redirect
+    mw, mh = 640, 80
+    mrgb = bytearray(mw * mh * 3)
+    for cy in range(10):
+        for cx in range(80):
+            col_addr = 0x669E if cx == 76 else (0x6400 + cx * 10)
+            ch = mem[col_addr + cy]
+            draw_cell_rgb(mrgb, mw, cx, cy, 0x7800, ch, (6, 11, 9, 0))
+    render_vic.write_png(out_dir / "title_terrain.png", mw, mh, bytes(mrgb))
+
+    def render_sprite_rgba(
+        sdata: bytes, color_idx: int, expand_x: bool = False, expand_y: bool = False
+    ) -> tuple[int, int, bytes]:
+        sx = 2 if expand_x else 1
+        sy = 2 if expand_y else 1
+        sw, sh = 24 * sx, 21 * sy
+        rgba = bytearray(sw * sh * 4)
+        r, g, b = render_vic.C64_PALETTE[color_idx]
+        for y in range(21):
+            row_bytes = sdata[y * 3 : y * 3 + 3]
+            for bx in range(3):
+                bits = row_bytes[bx]
+                for bit in range(8):
+                    if bits & (0x80 >> bit):
+                        px0 = (bx * 8 + bit) * sx
+                        py0 = y * sy
+                        for dy in range(sy):
+                            for dx in range(sx):
+                                off = ((py0 + dy) * sw + (px0 + dx)) * 4
+                                rgba[off] = r
+                                rgba[off + 1] = g
+                                rgba[off + 2] = b
+                                rgba[off + 3] = 255
+        return sw, sh, bytes(rgba)
+
+    # 3. Crescent moon sprite ($3B, light grey 15) & 5 cloud sprites ($39,$3A,$1E,$1F,$38, black 0, 2x wide)
+    mw2, mh2, mrgba = render_sprite_rgba(bytes(mem[0x4000 + 0x3B * 64 : 0x4000 + 0x3C * 64]), 15)
+    write_rgba_png(out_dir / "title_moon.png", mw2, mh2, mrgba)
+    for idx, ptr in enumerate((0x39, 0x3A, 0x1E, 0x1F, 0x38)):
+        cw, ch, crgba = render_sprite_rgba(
+            bytes(mem[0x4000 + ptr * 64 : 0x4000 + (ptr + 1) * 64]), 0, expand_x=True, expand_y=False
+        )
+        write_rgba_png(out_dir / f"title_cloud_{idx}.png", cw, ch, crgba)
+
+    # 4. Transparent RGBA overlay for "STEALTH" (X=16) / "FIGHTER(TM)" (X=27) red 2x sprites (320x80 for rows 15..24)
+    sw, sh = 320, 80
+    srgba = bytearray(sw * sh * 4)
+
+    def blit_sprite_rgba(sdata: bytes, ox: int, oy: int, color_idx: int) -> None:
+        r, g, b = render_vic.C64_PALETTE[color_idx]
+        for y in range(21):
+            row_bytes = sdata[y * 3 : y * 3 + 3]
+            for bx in range(3):
+                bits = row_bytes[bx]
+                for bit in range(8):
+                    if bits & (0x80 >> bit):
+                        px0 = ox + (bx * 8 + bit) * 2
+                        py0 = oy + y * 2
+                        for dy in (0, 1):
+                            for dx in (0, 1):
+                                px, py = px0 + dx, py0 + dy
+                                if 0 <= px < sw and 0 <= py < sh:
+                                    off = (py * sw + px) * 4
+                                    srgba[off] = r
+                                    srgba[off + 1] = g
+                                    srgba[off + 2] = b
+                                    srgba[off + 3] = 255
+
+    for idx, ptr in enumerate((0x3C, 0x3D, 0x3E, 0x3F, 0x58, 0x59)):
+        sdata = bytes(mem[0x4000 + ptr * 64 : 0x4000 + (ptr + 1) * 64])
+        blit_sprite_rgba(sdata, 16 + idx * 48, 124 - 120, 2)
+    for idx, ptr in enumerate((0x5A, 0x5B, 0x5C, 0x5D, 0x5E, 0x5F)):
+        sdata = bytes(mem[0x4000 + ptr * 64 : 0x4000 + (ptr + 1) * 64])
+        blit_sprite_rgba(sdata, 27 + idx * 48, 166 - 120, 2)
+    write_rgba_png(out_dir / "title_logo_overlay.png", sw, sh, bytes(srgba))
+
+
+def export_theater_palettes_json(extract_dir: Path, out_path: Path) -> None:
+    """Extract verified C64 Day/Night 3D palettes from `in` ($3FB4-$4004, 5 theaters x 2 x 8 B)."""
+    in_bin = (extract_dir / "in").read_bytes()[2:]
+    in_base = 0x3900
+    tbl_start = 0x3FB5  # 1-byte stride header at $3FB4; entries start at $3FB5
+    theaters = []
+    for region in range(5):
+        modes = {}
+        for mode_idx, mode_name in ((0, "day"), (1, "night")):
+            off = (tbl_start - in_base) + (region * 2 + mode_idx) * 8
+            b = list(in_bin[off : off + 8])
+            # b[0]=$F12C (VIC_BG0 = draw_color 0), b[1]=$F12D (ground ScreenRAM hi=mc01, lo=mc10=draw_color 2),
+            # b[2]=$F12E (water ScreenRAM hi=mc01, lo=mc10), b[3]=$F12F (sky ScreenRAM hi=mc01, lo=mc10),
+            # b[4]=$F130 (ColorRAM = draw_color 3), b[5]=$F131 (HUD sprite color), b[6]=$F1BA, b[7]=$F0D4 (Left MFD)
+            modes[mode_name] = {
+                "raw_8bytes": b,
+                "sky": (b[3] >> 4) & 0x0F,
+                "ground": (b[1] >> 4) & 0x0F,
+                "water": (b[2] >> 4) & 0x0F,
+                "draw_colors": [
+                    b[0] & 0x0F,          # draw_color 0 (VIC_BG0)
+                    (b[1] >> 4) & 0x0F,   # draw_color 1 (background terrain)
+                    b[1] & 0x0F,          # draw_color 2 (screen RAM low nibble)
+                    b[4] & 0x0F,          # draw_color 3 (Color RAM)
+                ],
+                "hud_color": b[5] & 0x0F,
+                "mfd_screen_ram": b[7],
+            }
+        theaters.append({"region_id": region, **modes})
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps({"theaters": theaters}, indent=2), encoding="utf-8")
+
+
+def export_lh_sprites_json(extract_dir: Path, out_path: Path) -> None:
+    """Decode all 62 compressed 24x21 HUD/effect sprites from `lh` ($E000) into JSON bitmasks."""
+    data = render_vic.load_asset_bytes(extract_dir, "lh")[0]
+    sprites: list[list[int]] = []
+    for i in range(62):
+        ptr = data[i * 2] | (data[i * 2 + 1] << 8)
+        off = ptr - 0xE000
+        lead = data[off]
+        copy_n = data[off + 1]
+        raw = bytearray(63)
+        if lead + copy_n <= 63:
+            raw[lead : lead + copy_n] = data[off + 3 : off + 3 + copy_n]
+        rows: list[int] = []
+        for y in range(21):
+            b0, b1, b2 = raw[y * 3], raw[y * 3 + 1], raw[y * 3 + 2]
+            rows.append((b0 << 16) | (b1 << 8) | b2)
+        sprites.append(rows)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps({"width": 24, "height": 21, "sprites": sprites}), encoding="utf-8")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Export all C64 assets for the Web port.")
+    parser.add_argument("--extract-dir", default="data/extract", help="Path to read-only data/extract/")
+    parser.add_argument("--out", default="web/public/assets", help="Output assets directory")
+    args = parser.parse_args(argv)
+
+    extract_dir = Path(args.extract_dir)
+    out_dir = Path(args.out)
+    data_dir = out_dir / "data"
+    img_dir = out_dir / "images"
+    data_dir.mkdir(parents=True, exist_ok=True)
+    img_dir.mkdir(parents=True, exist_ok=True)
+
+    print("[1/5] Exporting 3D aircraft & theater models (incl. destroyed craters)...")
+    extract_3d.main(["--extract-dir", str(extract_dir), "--all", "--out", str(data_dir)])
+    for obj_sub in ("obj", "world_obj"):
+        p = data_dir / obj_sub
+        if p.exists():
+            shutil.rmtree(p)
+
+    print("[2/5] Exporting theater tilemaps, targets, runways, 33 lamps, math tables & tactical maps...")
+    maps_dir = img_dir / "maps"
+    extract_world.main([
+        "--extract-dir", str(extract_dir),
+        "--all",
+        "--out", str(data_dir),
+        "--render", str(maps_dir),
+    ])
+    for ann in maps_dir.glob("*_annotated.png"):
+        ann.unlink()
+
+    print("[3/5] Exporting weapons, enemies, mission configs & C64 theater palettes...")
+    extract_missions.main(["--extract-dir", str(extract_dir), "--all", "--out", str(data_dir)])
+    export_theater_palettes_json(extract_dir, data_dir / "palettes.json")
+
+    print("[4/5] Exporting VIC-II screens, bitmaps, minimaps & RGBA cockpit...")
+    bitmaps_no_cp = tuple(b for b in render_vic.MULTICOLOR_BITMAPS if b != "cp")
+    groups = [
+        ("screens", render_vic.CHARSET_SCREENS),
+        ("bitmaps", (*bitmaps_no_cp, "bq", *render_vic.HIRES_BITMAPS, *render_vic.SPECIAL_SCREENS)),
+        ("minimaps", render_vic.MINIMAPS),
+    ]
+    for sub, names in groups:
+        for name in names:
+            render_vic.render_single(extract_dir, name, img_dir / sub / f"{name}.png", bg=0)
+    export_cockpit_rgba(extract_dir, img_dir / "bitmaps" / "cp_panel.png")
+    old_cp = img_dir / "bitmaps" / "cp.png"
+    if old_cp.exists():
+        old_cp.unlink()
+
+    print("[5/5] Exporting title parallax layers (incl. clouds & moon) & 62 lh HUD/effect sprites...")
+    export_title_parallax_layers(extract_dir, img_dir / "title")
+    export_lh_sprites_json(extract_dir, data_dir / "lh_sprites.json")
+
+    print(f"Done! Web assets written to {out_dir}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

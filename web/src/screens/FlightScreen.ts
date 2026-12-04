@@ -1,0 +1,426 @@
+/**
+ * 60 FPS Flight Simulator Screen Controller (`m`, `sb`, `n`, `mr`).
+ *
+ * Bridges physical-code keyboard input (stuck-key safe on blur/visibility/pause),
+ * continuous-time flight physics, stealth/radar/SAM combat, 3D viewport rendering,
+ * authentic C64 cockpit instrumentation, and 3-voice SID audio.
+ */
+
+import type { GameAssets } from '../assets';
+import type { SidAudioEngine } from '../audio/sidAudio';
+import { renderCockpit } from '../sim/cockpit';
+import {
+  cycleLockedTarget,
+  fireActiveBayWeapon,
+  stepCombatAndStealth,
+} from '../sim/combatAndStealth';
+import {
+  altitudeFeet,
+  stepFlightPhysics,
+  triggerEjection,
+} from '../sim/flightPhysics';
+import { render3DViewport } from '../sim/renderer3d';
+import {
+  createInitialFlightState,
+  type FlightSimState,
+  type RightMfdMode,
+  type SimInputState,
+} from '../sim/simState';
+import type { FlightOutcomeReport, GeneratedMission } from '../state/types';
+
+export class FlightScreen {
+  private state: FlightSimState;
+  private input: SimInputState = {
+    pitchUp: false,
+    pitchDown: false,
+    rollLeft: false,
+    rollRight: false,
+    throttleUp: false,
+    throttleDown: false,
+    fireCannon: false,
+  };
+  private endDelay = 0;
+
+  constructor(
+    private assets: GameAssets,
+    private audio: SidAudioEngine,
+    private overlay: HTMLElement,
+    mission: GeneratedMission,
+    private onFlightEnded: (report: FlightOutcomeReport) => void
+  ) {
+    this.state = createInitialFlightState(assets, mission);
+  }
+
+  public mount(): void {
+    this.overlay.innerHTML = '';
+    this.overlay.classList.remove('interactive');
+    this.endDelay = 0;
+    this.resetInput();
+    this.audio.startEngine();
+  }
+
+  public unmount(): void {
+    this.resetInput();
+    this.audio.setPaused(false);
+    this.audio.stopEngine();
+    this.overlay.innerHTML = '';
+  }
+
+  /** Clears all held flight control keys (called on window blur, visibilitychange, pause, help modal). */
+  public resetInput(): void {
+    this.input.pitchUp = false;
+    this.input.pitchDown = false;
+    this.input.rollLeft = false;
+    this.input.rollRight = false;
+    this.input.throttleUp = false;
+    this.input.throttleDown = false;
+    this.input.fireCannon = false;
+  }
+
+  public getTelemetrySummary(): string {
+    const s = this.state;
+    const kts = Math.round(s.airspeed * 10);
+    const alt = altitudeFeet(s.z);
+    // Fixed wrap so 359.7 rounds to 000/360 cleanly without printing "360°" as 360 alongside 000
+    const hdg = Math.round((s.heading * 180) / Math.PI) % 360;
+    const hdgDisp = hdg === 0 ? 360 : hdg;
+    return `OP ${s.mission.codeName} | HDG ${String(hdgDisp).padStart(3, '0')}° | ${kts} KTS | ${alt} FT | KILLS ${s.groundKills + s.airKills + (s.primaryDestroyed ? 1 : 0)}`;
+  }
+
+  private syncSelectedWeaponType(): void {
+    const s = this.state;
+    const b = s.bays[s.activeBay];
+    const w = b && b.weaponId >= 0 ? this.assets.weapons[b.weaponId] : null;
+    if (!w || b.ammo <= 0) {
+      s.selectedWeaponType = 'gun';
+    } else if (w.category === 'air_to_air' || w.category === 'guided_air_to_ground') {
+      s.selectedWeaponType = 'missile';
+    } else if (w.category === 'bomb_unguided') {
+      s.selectedWeaponType = 'bomb';
+    } else {
+      s.selectedWeaponType = 'special';
+    }
+  }
+
+  public onKeyDown(e: KeyboardEvent): void {
+    const s = this.state;
+    const code = e.code;
+    const key = e.key.toLowerCase();
+
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab', 'F1', 'F2', 'F3', 'F4'].includes(code)) {
+      e.preventDefault();
+    }
+
+    // Ignore all flight controls once mission has ended (prevents Shift+E during endDelay!)
+    if (s.ended) return;
+
+    // Pause toggle works while paused or unpaused
+    if (!e.repeat && code === 'KeyP') {
+      s.paused = !s.paused;
+      if (s.paused) this.resetInput();
+      this.audio.setPaused(s.paused);
+      if (!s.paused) this.audio.playBeep(500, 0.06);
+      return;
+    }
+
+    // Block all other flight controls while paused!
+    if (s.paused) return;
+
+    // Physical-code hold controls (stuck-key proof across modifiers & non-QWERTY layouts)
+    if (code === 'ArrowDown' || code === 'KeyS') this.input.pitchUp = true;
+    if (code === 'ArrowUp' || code === 'KeyW') this.input.pitchDown = true;
+    if (code === 'ArrowLeft' || code === 'KeyA') this.input.rollLeft = true;
+    if (code === 'ArrowRight' || code === 'KeyD') this.input.rollRight = true;
+    if (code === 'Equal' || code === 'NumpadAdd' || code === 'KeyQ') this.input.throttleUp = true;
+    if (code === 'Minus' || code === 'NumpadSubtract' || code === 'KeyZ') this.input.throttleDown = true;
+    if (code === 'KeyX') {
+      this.input.fireCannon = true;
+      s.selectedWeaponType = 'gun';
+    }
+
+    if (e.repeat) return;
+
+    // Numeric throttle presets 1..9 (10%..90%) & 0 (100% / Afterburner)
+    if (key >= '1' && key <= '9') {
+      if (!s.engineRunning) {
+        s.engineRunning = true;
+        this.audio.playEngineSpool(true);
+      }
+      s.engineState = Math.max(6, Math.round((Number(key) / 10) * 32));
+      this.audio.playBeep(640, 0.04);
+      return;
+    }
+    if (key === '0') {
+      if (!s.engineRunning) {
+        s.engineRunning = true;
+        this.audio.playEngineSpool(true);
+      }
+      s.engineState = s.engineState >= 32 ? 35 : 32;
+      s.hudMessage = s.engineState >= 33 ? 'FULL AFTERBURNER ENGAGED!' : 'MILITARY POWER 100%';
+      s.hudMessageTimer = 2.0;
+      this.audio.playBeep(880, 0.06);
+      return;
+    }
+
+    if (code === 'Space' || code === 'Enter') {
+      fireActiveBayWeapon(this.assets, s, {
+        onWeaponFire: (kind) => {
+          if (kind === 'cannon') this.audio.playCannonBurst();
+          else if (kind === 'bomb') this.audio.playBombDrop();
+          else if (kind === 'missile') this.audio.playMissileLaunch();
+          else this.audio.playBeep(920, 0.08);
+        },
+      });
+      this.syncSelectedWeaponType();
+    } else if (code === 'Tab' || code === 'KeyN') {
+      s.activeBay = (s.activeBay + 1) % 4;
+      this.syncSelectedWeaponType();
+      const b = s.bays[s.activeBay];
+      const wn = b.weaponId >= 0 ? this.assets.weapons[b.weaponId]?.full_name : 'EMPTY';
+      s.hudMessage = `BAY ${s.activeBay + 1} SELECTED: ${wn} (${b.ammo})`;
+      s.hudMessageTimer = 2.2;
+      this.audio.playBeep(760, 0.05);
+    } else if (code === 'KeyO') {
+      if (s.damageBayDoors) {
+        s.hudMessage = 'BAY DOORS JAMMED BY BATTLE DAMAGE!';
+      } else {
+        s.bayDoorsOpen = !s.bayDoorsOpen;
+        s.bayDoorTimer = s.bayDoorsOpen ? 999 : 0;
+        s.hudMessage = s.bayDoorsOpen ? 'WEAPONS BAY OPEN (+6 RCS!)' : 'WEAPONS BAY CLOSED';
+      }
+      s.hudMessageTimer = 2.0;
+      this.audio.playBeep(520, 0.06);
+    } else if (code === 'KeyG') {
+      if (!s.onGround) {
+        if (!s.gearDown && s.airspeed >= 28) {
+          s.hudMessage = 'TOO FAST TO EXTEND GEAR (< 280 KTS)';
+        } else {
+          s.gearDown = !s.gearDown;
+          s.hudMessage = s.gearDown ? 'LANDING GEAR EXTENDED' : 'LANDING GEAR RETRACTED';
+        }
+        s.hudMessageTimer = 2.0;
+        this.audio.playBeep(480, 0.07);
+      }
+    } else if (code === 'KeyF') {
+      s.flapsDown = !s.flapsDown;
+      s.hudMessage = s.flapsDown ? 'FLAPS DEPLOYED (+3 RCS)' : 'FLAPS RETRACTED';
+      s.hudMessageTimer = 2.0;
+      this.audio.playBeep(540, 0.06);
+    } else if (code === 'KeyB') {
+      s.speedBrake = !s.speedBrake;
+      s.hudMessage = s.speedBrake ? 'SPEED / WHEEL BRAKE ON (+3 RCS)' : 'SPEED / WHEEL BRAKE OFF';
+      s.hudMessageTimer = 2.0;
+      this.audio.playBeep(500, 0.06);
+    } else if (code === 'KeyU') {
+      if (!s.onGround) {
+        s.autopilot = !s.autopilot;
+        s.hudMessage = s.autopilot ? `AUTOPILOT ENGAGED -> ${s.waypointLabel}` : 'AUTOPILOT DISENGAGED';
+        s.hudMessageTimer = 2.5;
+        this.audio.playBeep(820, 0.06);
+      }
+    } else if (code === 'Backspace') {
+      // C64 KEY_TOGGLE_ENGINES ($29C6)
+      if (s.fuel > 0) {
+        s.engineRunning = !s.engineRunning;
+        s.engineState = s.engineRunning ? 8 : 0;
+        s.hudMessage = s.engineRunning ? 'ENGINES IGNITED — SPOOLING UP' : 'ENGINES SHUT DOWN';
+        s.hudMessageTimer = 2.5;
+        this.audio.playEngineSpool(s.engineRunning);
+      }
+    } else if (code === 'KeyE' && e.shiftKey) {
+      triggerEjection(s);
+      this.audio.playExplosion();
+    } else if (code === 'KeyE') {
+      if (s.damageJammers) {
+        s.hudMessage = 'ECM JAMMER DAMAGED / INOP!';
+      } else if (s.ecmCooling) {
+        s.hudMessage = 'ECM COOLING DOWN — STANDBY';
+      } else {
+        s.ecmActive = !s.ecmActive;
+        s.hudMessage = s.ecmActive ? 'ECM RADAR JAMMER ON (+2 RCS)' : 'ECM RADAR JAMMER OFF';
+      }
+      s.hudMessageTimer = 2.0;
+      this.audio.playBeep(700, 0.05);
+    } else if (code === 'KeyI') {
+      if (s.damageJammers) {
+        s.hudMessage = 'IR JAMMER DAMAGED / INOP!';
+      } else if (s.irjCooling) {
+        s.hudMessage = 'IR JAMMER COOLING DOWN — STANDBY';
+      } else {
+        s.irJammerActive = !s.irJammerActive;
+        s.hudMessage = s.irJammerActive ? 'IR JAMMER ON (+1 RCS)' : 'IR JAMMER OFF';
+      }
+      s.hudMessageTimer = 2.0;
+      this.audio.playBeep(700, 0.05);
+    } else if (code === 'KeyC') {
+      if (s.chaffCount > 0) {
+        s.chaffCount -= 1;
+        s.chaffTimer = 3.0;
+        s.effects.push({ x: s.x, y: s.y, z: s.z, age: 0, duration: 1.8, kind: 'chaff' });
+        s.hudMessage = `CHAFF DISPENSED (${s.chaffCount} LEFT)`;
+        s.hudMessageTimer = 2.0;
+        this.audio.playBeep(920, 0.05);
+      }
+    } else if (code === 'KeyV') {
+      if (s.flareCount > 0) {
+        s.flareCount -= 1;
+        s.flareTimer = 3.0;
+        s.effects.push({ x: s.x, y: s.y, z: s.z, age: 0, duration: 1.8, kind: 'flare' });
+        s.hudMessage = `FLARE DISPENSED (${s.flareCount} LEFT)`;
+        s.hudMessageTimer = 2.0;
+        this.audio.playBeep(980, 0.05);
+      }
+    } else if (code === 'KeyY') {
+      if (s.decoyCount > 0 && !s.decoyActive) {
+        s.decoyCount -= 1;
+        s.decoyActive = true;
+        s.decoyTimer = 3.0; // Expires after ~20 C64 ticks (mr.asm:$F4A8)
+        s.hudMessage = `TOWED DECOY DEPLOYED (${s.decoyCount} LEFT, 3s)`;
+        s.hudMessageTimer = 2.5;
+        this.audio.playBeep(860, 0.07);
+      }
+    } else if (code === 'KeyR') {
+      const order: FlightSimState['leftMfdMode'][] = ['map_near', 'map_far', 'minimap'];
+      s.leftMfdMode = order[(order.indexOf(s.leftMfdMode) + 1) % order.length];
+      this.audio.playBeep(660, 0.05);
+    } else if (code === 'KeyJ') {
+      // Cycle Right MFD 5 C64 modes (`E`, `W`, `S`, `R`, `I`)
+      const order: RightMfdMode[] = ['W', 'E', 'S', 'R', 'I'];
+      s.rightMfdMode = order[(order.indexOf(s.rightMfdMode) + 1) % order.length];
+      this.audio.playBeep(720, 0.04);
+    } else if (code === 'KeyL') {
+      // Cycle Center Radar/RWR Scope range (`100` / `25` / `12` nm, KEY_CYCLE_MFD $2868)
+      const ranges: (100 | 25 | 12)[] = [100, 25, 12];
+      s.rwrRangeNm = ranges[(ranges.indexOf(s.rwrRangeNm) + 1) % ranges.length];
+      s.hudMessage = `RADAR / RWR SCOPE RANGE: ${s.rwrRangeNm} NM`;
+      s.hudMessageTimer = 1.8;
+      this.audio.playBeep(680, 0.04);
+    } else if (code === 'Semicolon') {
+      // Toggle Air-to-Air vs Air-to-Ground targeting mode (`T` lamp blue/green, $28D7)
+      s.targetMode = s.targetMode === 'aa' ? 'ag' : 'aa';
+      s.hudMessage = s.targetMode === 'aa' ? 'TARGET MODE: AIR-TO-AIR' : 'TARGET MODE: AIR-TO-GROUND';
+      s.hudMessageTimer = 2.0;
+      this.audio.playBeep(760, 0.05);
+    } else if (code === 'BracketLeft') {
+      // Toggle INS Waypoint 1 (Primary Target) vs Waypoint 2 (Home Base) (`$2A26`)
+      s.waypointIdx = s.waypointIdx === 0 ? 1 : 0;
+      if (s.waypointIdx === 0) {
+        s.waypointX = s.mission.primaryX;
+        s.waypointY = s.mission.primaryY;
+        s.waypointLabel = s.mission.primaryTargetName;
+      } else {
+        s.waypointX = s.mission.takeoffX;
+        s.waypointY = s.mission.takeoffY;
+        s.waypointLabel = s.mission.takeoffBaseName;
+      }
+      s.hudMessage = `INS WP #${s.waypointIdx + 1}: ${s.waypointLabel}`;
+      s.hudMessageTimer = 2.2;
+      this.audio.playBeep(740, 0.05);
+    } else if (code === 'KeyT') {
+      cycleLockedTarget(s);
+      this.audio.playBeep(780, 0.05);
+    } else if (code === 'KeyK') {
+      if (s.onGround || s.gearDown || s.rwrAlertLevel >= 2) {
+        s.hudMessage = '4X TIME COMPRESSION UNAVAILABLE (GEAR/GROUND/THREAT)';
+        s.hudMessageTimer = 2.0;
+      } else {
+        s.timeCompression = s.timeCompression === 1 ? 4 : 1;
+        s.hudMessage = s.timeCompression === 4 ? 'TIME COMPRESSION 4X ON' : 'TIME COMPRESSION 1X (REALTIME)';
+        s.hudMessageTimer = 2.0;
+      }
+      this.audio.playBeep(740, 0.05);
+    } else if (code === 'F1') {
+      s.cameraView = 'front';
+    } else if (code === 'F2') {
+      s.cameraView = 'left';
+    } else if (code === 'F3') {
+      s.cameraView = 'right';
+    } else if (code === 'F4') {
+      s.cameraView = 'rear';
+    } else if (code === 'Escape') {
+      s.ended = true;
+      s.endPilotStatus = 0;
+      s.endOutcomeCode = s.inFriendlyAirspace ? 0 : 1;
+      s.endReason = s.onGround ? 'MISSION CONCLUDED AT BASE' : 'MISSION ABORTED — RETURNED TO BASE';
+    }
+  }
+
+  public onKeyUp(e: KeyboardEvent): void {
+    const code = e.code;
+    if (code === 'ArrowDown' || code === 'KeyS') this.input.pitchUp = false;
+    if (code === 'ArrowUp' || code === 'KeyW') this.input.pitchDown = false;
+    if (code === 'ArrowLeft' || code === 'KeyA') this.input.rollLeft = false;
+    if (code === 'ArrowRight' || code === 'KeyD') this.input.rollRight = false;
+    if (code === 'Equal' || code === 'NumpadAdd' || code === 'KeyQ') this.input.throttleUp = false;
+    if (code === 'Minus' || code === 'NumpadSubtract' || code === 'KeyZ') this.input.throttleDown = false;
+    if (code === 'KeyX') this.input.fireCannon = false;
+  }
+
+  public updateAndRender(
+    ctx: CanvasRenderingContext2D,
+    w: number,
+    h: number,
+    dt: number
+  ): void {
+    const s = this.state;
+
+    if (!s.ended) {
+      stepFlightPhysics(this.assets, s, this.input, dt, {
+        onExplosion: () => this.audio.playExplosion(),
+        onAlert: () => this.audio.playSamAlert(false),
+        onTouchdown: () => this.audio.playTouchdownScreech(),
+      });
+      stepCombatAndStealth(this.assets, s, dt, this.input.fireCannon, {
+        onWeaponFire: (kind) => {
+          if (kind === 'cannon') this.audio.playCannonBurst();
+          else if (kind === 'bomb') this.audio.playBombDrop();
+          else if (kind === 'missile') this.audio.playMissileLaunch();
+          else this.audio.playBeep(920, 0.08);
+        },
+        onExplosion: () => this.audio.playExplosion(),
+        onSamAlert: (urgent) => this.audio.playSamAlert(urgent),
+        onHitPlayer: () => this.audio.playExplosion(),
+      });
+      this.audio.updateEngine(s.engineRunning ? s.engineState : 0, s.airspeed, s.paused);
+    } else {
+      this.audio.updateEngine(0, 0, true);
+      this.endDelay += dt;
+      if (this.endDelay >= 1.6) {
+        const stealthPercent =
+          s.radarChecksInRange > 0.1
+            ? Math.max(0, Math.min(100, Math.round((1 - s.radarChecksDetected / s.radarChecksInRange) * 100)))
+            : 100;
+        this.onFlightEnded({
+          outcomeCode: s.endOutcomeCode,
+          pilotStatus: s.endPilotStatus,
+          endReason: s.endReason,
+          primaryDestroyed: s.primaryDestroyed,
+          groundKills: s.groundKills,
+          airKills: s.airKills,
+          friendlyHits: s.friendlyHits,
+          stealthPercent,
+          flightTimeSec: Math.round(s.elapsedSec),
+          finalX: Math.round(s.x),
+          finalY: Math.round(s.y),
+          finalAltFt: altitudeFeet(s.z),
+        });
+        return;
+      }
+    }
+
+    render3DViewport(ctx, this.assets, s, w, h);
+    renderCockpit(ctx, this.assets, s, w, h);
+
+    if (s.ended) {
+      ctx.fillStyle = 'rgba(0,0,0,0.68)';
+      ctx.fillRect(0, h * 0.18, w, h * 0.22);
+      ctx.fillStyle = s.endPilotStatus !== 0 ? '#c46c71' : '#edf171';
+      ctx.font = `bold ${Math.round(w * 0.028)}px monospace`;
+      ctx.textAlign = 'center';
+      ctx.fillText(s.endReason, w * 0.5, h * 0.28);
+      ctx.fillStyle = '#75cec8';
+      ctx.font = `${Math.round(w * 0.018)}px monospace`;
+      ctx.fillText('TRANSITIONING TO POST-MISSION DEBRIEFING...', w * 0.5, h * 0.35);
+    }
+  }
+}
