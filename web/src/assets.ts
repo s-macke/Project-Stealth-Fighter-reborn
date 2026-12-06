@@ -293,6 +293,7 @@ export interface BrAreaBox {
 export interface BrDefenseProfile {
   tension: number;
   enemy_quality: number;
+  radar_type?: 'doppler' | 'pulse';
   has_radar_net: boolean;
   fighter_id: number;
   fighter_name: string;
@@ -354,6 +355,7 @@ export interface DebriefDataFile {
   rank_unchanged: string;
   rank_promotions: string[];
   press_phrases: {
+    training_real_prefix?: string;
     training_would_be_dead: string;
     mission_success: string;
     mission_failed: string;
@@ -369,6 +371,9 @@ export interface DebriefDataFile {
     multi_air_kills: string;
     ace_prefix: string;
     ace_suffix: string;
+    ground_war_prefix?: string;
+    ground_war_multi_suffix?: string;
+    ground_war_one_suffix?: string;
     ground_cold_one: string;
     ground_cold_multi: string;
   };
@@ -378,6 +383,30 @@ export interface DebriefDataFile {
     celebration: string[];
     routine: string[];
     somber: string[];
+  };
+}
+
+export interface C64TextsFile {
+  boot_page1: string[];
+  boot_page2: string[];
+  cr_credits: string[];
+  setup_descriptions: {
+    regions: string[];
+    tensions: string[];
+    categories_cold_war: string[];
+    categories_war: string[];
+    categories_training: string[];
+    qualities: string[];
+    landings: string[];
+  };
+  weapon_descriptions: string[];
+  risk_labels: string[];
+  risk_weights: {
+    regions: number[];
+    tensions: number[];
+    categories: number[];
+    qualities: number[];
+    landings: number[];
   };
 }
 
@@ -402,6 +431,8 @@ export interface GameAssets {
   lhCentroids: [number, number][];
   /** Authentic C64 cockpit hardware sprite bitmasks (`is[7]`, `mr:$FFA0`, `ld:$06F8`) */
   cockpitSprites?: CockpitSpritesFile;
+  /** Authentic C64 boot pages, `cr` credits, 20 setup descriptions, 18 weapon descriptions & Risk table */
+  c64Texts?: C64TextsFile;
   d3Blueprint: D3BlueprintFile;
   palettes: TheaterPaletteEntry[];
   images: Record<string, HTMLImageElement>;
@@ -445,8 +476,16 @@ const IMAGE_MANIFEST: Record<string, string> = {
   title_top_1: 'assets/images/title/title_top_1.png',
   title_top_2: 'assets/images/title/title_top_2.png',
   title_top_3: 'assets/images/title/title_top_3.png',
+  title_jet_0: 'assets/images/title/title_jet_0.png',
+  title_jet_1: 'assets/images/title/title_jet_1.png',
+  title_jet_2: 'assets/images/title/title_jet_2.png',
+  title_jet_3: 'assets/images/title/title_jet_3.png',
+  title_sky_hidden: 'assets/images/title/title_sky_hidden.png',
+  title_sky_project: 'assets/images/title/title_sky_project.png',
   title_terrain: 'assets/images/title/title_terrain.png',
   title_logo_overlay: 'assets/images/title/title_logo_overlay.png',
+  title_logo_stealth: 'assets/images/title/title_logo_stealth.png',
+  title_logo_fighter: 'assets/images/title/title_logo_fighter.png',
   title_moon: 'assets/images/title/title_moon.png',
   title_cloud_0: 'assets/images/title/title_cloud_0.png',
   title_cloud_1: 'assets/images/title/title_cloud_1.png',
@@ -538,6 +577,7 @@ export async function loadAllAssets(
     c64Charset,
     lhSprites,
     cockpitSprites,
+    c64Texts,
     d3Blueprint,
     titleScore,
     palettesFile,
@@ -554,6 +594,7 @@ export async function loadAllAssets(
     fetchJson<C64CharsetFile>('assets/data/c64_charset.json'),
     fetchJson<LhSpritesFile>('assets/data/lh_sprites.json'),
     fetchJson<CockpitSpritesFile>('assets/data/cockpit_sprites.json'),
+    fetchJson<C64TextsFile>('assets/data/c64_texts.json'),
     fetchJson<D3BlueprintFile>('assets/data/d3_blueprint.json'),
     fetchJson<TitleScore>('assets/data/ms_sid_frames.json'),
     fetchJson<PalettesFile>('assets/data/palettes.json'),
@@ -603,6 +644,7 @@ export async function loadAllAssets(
     lhSprites,
     lhCentroids,
     cockpitSprites,
+    c64Texts,
     d3Blueprint,
     palettes: palettesFile.theaters,
     images,

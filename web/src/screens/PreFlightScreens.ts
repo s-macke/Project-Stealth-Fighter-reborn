@@ -41,6 +41,7 @@ import {
 export type PreFlightView =
   | 'pilot_clipboard'
   | 'roster'
+  | 'notebook_hub'
   | 'planner'
   | 'quiz'
   | 'mission_setup'
@@ -186,6 +187,21 @@ export class PreFlightScreens {
         this.audio.playBeep(760, 0.06);
         this.renderUi();
       }
+    } else if (this.view === 'notebook_hub') {
+      const nbMap: Record<string, string> = {
+        '1': 'mission_brief',
+        '2': 'intel_brief',
+        '3': 'planner',
+        '4': 'arming',
+        '5': 'new_mission',
+        '6': 'roster',
+      };
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        (this.overlay.querySelector('[data-nb="mission_brief"]') as HTMLElement | null)?.click();
+      } else if (nbMap[e.key]) {
+        (this.overlay.querySelector(`[data-nb="${nbMap[e.key]}"]`) as HTMLElement | null)?.click();
+      }
     } else if (this.view === 'mission_setup') {
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
@@ -225,9 +241,11 @@ export class PreFlightScreens {
     const bgKey =
       this.view === 'pilot_clipboard' || this.view === 'mission_setup'
         ? 'cl'
-        : this.view === 'arming'
-          ? 'am'
-          : 'cb';
+        : this.view === 'notebook_hub'
+          ? 'nb'
+          : this.view === 'arming'
+            ? 'am'
+            : 'cb';
     const img = this.assets.images[bgKey];
     if (img) {
       ctx.drawImage(img, 0, 0, w, h);
@@ -253,6 +271,7 @@ export class PreFlightScreens {
     this.stopQuizAnim();
     if (this.view === 'pilot_clipboard') this.renderPilotClipboard();
     else if (this.view === 'roster') this.renderHallOfFame();
+    else if (this.view === 'notebook_hub') this.renderNotebookHub();
     else if (this.view === 'mission_setup') this.renderMissionSetup();
     else if (this.view === 'quiz') this.renderQuiz();
     else if (this.view === 'planner') {
@@ -401,11 +420,43 @@ export class PreFlightScreens {
     });
   }
 
+  /** Exact C64 `st.asm:$1525-$158F` Risk rating from the 5 setup weights (`D_157F..$158E`). */
+  private computeMissionRisk(): { label: string; color: string } {
+    const t = this.assets.c64Texts;
+    const labels = t?.risk_labels ?? ['Risk: Low', 'Risk: Moderate', 'Risk: High', 'Risk: Extreme', 'Risk: Ultimate'];
+    const colors = ['#a9ff9f', '#75cec8', '#edf171', '#d68a3e', '#c46c71'];
+    if (this.setupConfig.region === 0) return { label: labels[0], color: colors[0] };
+    const w = t?.risk_weights ?? {
+      regions: [0, 0, 1, 3, 5],
+      tensions: [0, 2, 4],
+      categories: [0, 2],
+      qualities: [0, 3, 6],
+      landings: [0, 4, 6],
+    };
+    const sum =
+      (w.regions[this.setupConfig.region] ?? 0) +
+      (w.tensions[this.setupConfig.tension] ?? 0) +
+      (w.categories[Math.min(1, this.setupConfig.category)] ?? 0) +
+      (w.qualities[this.setupConfig.enemyQuality] ?? 0) +
+      (w.landings[this.setupConfig.landingMode] ?? 0);
+    const idx = sum < 5 ? 0 : sum < 10 ? 1 : sum < 15 ? 2 : sum < 20 ? 3 : 4;
+    return { label: labels[idx] ?? 'Risk: Moderate', color: colors[idx] };
+  }
+
   private renderMissionSetup(): void {
-    const steps: { title: string; options: string[]; cur: number; set: (i: number) => void }[] = [
+    const descDb = this.assets.c64Texts?.setup_descriptions;
+    const catDescs =
+      this.setupConfig.region === 0
+        ? descDb?.categories_training
+        : this.setupConfig.tension === 0
+          ? descDb?.categories_cold_war
+          : descDb?.categories_war;
+
+    const steps: { title: string; options: string[]; descs?: string[]; cur: number; set: (i: number) => void }[] = [
       {
         title: 'STEP 1/5 — SELECT THEATER OF OPERATIONS',
         options: [...REGION_NAMES],
+        descs: descDb?.regions,
         cur: this.setupConfig.region,
         set: (i) => {
           this.setupConfig.region = i;
@@ -415,6 +466,7 @@ export class PreFlightScreens {
       {
         title: 'STEP 2/5 — WORLD TENSION LEVEL',
         options: [...TENSION_NAMES],
+        descs: descDb?.tensions,
         cur: this.setupConfig.tension,
         set: (i) => (this.setupConfig.tension = i),
       },
@@ -424,29 +476,37 @@ export class PreFlightScreens {
           this.setupConfig.region === 0
             ? ['Bombing Practice', 'Air-to-Air Practice', 'Dress Rehearsal (Tripoli)']
             : ['Air-to-Air Missions', 'Strike Missions'],
+        descs: catDescs,
         cur: this.setupConfig.category,
         set: (i) => (this.setupConfig.category = i),
       },
       {
         title: 'STEP 4/5 — ENEMY PROFICIENCY',
         options: [...QUALITY_NAMES],
+        descs: descDb?.qualities,
         cur: this.setupConfig.enemyQuality,
         set: (i) => (this.setupConfig.enemyQuality = i),
       },
       {
         title: 'STEP 5/5 — LANDING & FLIGHT REALISM',
         options: [...LANDING_MODE_NAMES],
+        descs: descDb?.landings,
         cur: this.setupConfig.landingMode,
         set: (i) => (this.setupConfig.landingMode = i),
       },
     ];
 
     const s = steps[this.setupStep];
+    const risk = this.computeMissionRisk();
+    const activeDesc = s.descs?.[s.cur] ?? '';
 
     this.overlay.innerHTML = `
-      <div class="c64-panel" style="left: 11%; top: 10%; width: 78%;">
-        <h2>${s.title}</h2>
-        <div style="font-size:0.86em; color:#75cec8; margin-bottom:8px;">
+      <div class="c64-panel" style="left: 9%; top: 7%; width: 82%;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+          <h2 style="margin:0;">${s.title}</h2>
+          <span style="color:${risk.color}; font-weight:bold; font-size:0.86em; border:1px solid ${risk.color}; padding:2px 6px;">${escapeHtml(risk.label.toUpperCase())}</span>
+        </div>
+        <div style="font-size:0.84em; color:#75cec8; margin:6px 0 8px;">
           ${REGION_NAMES[this.setupConfig.region]} &bull;
           ${TENSION_NAMES[this.setupConfig.tension]} &bull;
           ${QUALITY_NAMES[this.setupConfig.enemyQuality]} &bull;
@@ -463,9 +523,12 @@ export class PreFlightScreens {
             )
             .join('')}
         </ul>
+        <div id="setup-option-desc" style="margin-top:8px; padding:6px 8px; background:rgba(0,0,0,0.45); border-left:2px solid #75cec8; color:#dce6ff; font-size:0.8em; line-height:1.35; min-height:3.2em;">
+          ${escapeHtml(activeDesc)}
+        </div>
         <div class="c64-btn-row">
           ${this.setupStep > 0 ? '<button class="c64-btn" id="btn-prev">&larr; BACK</button>' : '<button class="c64-btn" id="btn-cancel">&larr; CLIPBOARD</button>'}
-          <button class="c64-btn primary" id="btn-next">${this.setupStep < 4 ? 'NEXT &rarr;' : 'GENERATE MISSION BRIEF &rarr;'}</button>
+          <button class="c64-btn primary" id="btn-next">${this.setupStep < 4 ? 'NEXT &rarr;' : 'OPEN MISSION NOTEBOOK &rarr;'}</button>
         </div>
       </div>
     `;
@@ -489,12 +552,17 @@ export class PreFlightScreens {
           this.getMission()?.missionId
         );
         this.setMission(mission);
-        this.view = 'mission_brief';
+        this.view = 'notebook_hub';
         this.renderUi();
       }
     };
 
+    const descEl = this.overlay.querySelector('#setup-option-desc');
     this.overlay.querySelectorAll('[data-opt]').forEach((el) => {
+      el.addEventListener('mouseenter', () => {
+        const idx = Number((el as HTMLElement).dataset.opt);
+        if (descEl && s.descs?.[idx]) descEl.textContent = s.descs[idx];
+      });
       el.addEventListener('click', () => {
         const idx = Number((el as HTMLElement).dataset.opt);
         s.set(idx);
@@ -513,9 +581,56 @@ export class PreFlightScreens {
     this.overlay.querySelector('#btn-next')?.addEventListener('click', advance);
   }
 
+  /** Authentic C64 Mission Notebook Hub (`nb.png`, `st.asm:$0EEA-$0FE5`). */
+  private renderNotebookHub(): void {
+    const m = this.getMission();
+    if (!m) {
+      this.view = 'mission_setup';
+      this.renderUi();
+      return;
+    }
+    const risk = this.computeMissionRisk();
+    this.overlay.innerHTML = `
+      <div class="c64-panel" style="left: 9%; top: 10%; width: 82%;">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <h2 style="margin:0;">MISSION NOTEBOOK &mdash; OP ${escapeHtml(m.codeName)}</h2>
+          <span style="color:${risk.color}; font-size:0.84em; font-weight:bold;">${escapeHtml(risk.label.toUpperCase())}</span>
+        </div>
+        <div style="font-size:0.84em; color:#75cec8; margin:5px 0 8px;">
+          PRIMARY: ${escapeHtml(m.primaryTargetName)} &bull; BASE: ${escapeHtml(m.takeoffBaseName)}
+        </div>
+        <ul class="c64-menu-list">
+          <li class="c64-menu-item selected" data-nb="mission_brief"><span>1. MISSION BRIEFING</span><span class="c64-badge">ORDERS</span></li>
+          <li class="c64-menu-item" data-nb="intel_brief"><span>2. INTELLIGENCE BRIEFING</span><span class="c64-badge">SAM / RADAR</span></li>
+          <li class="c64-menu-item" data-nb="planner"><span>3. INS ROUTE PLANNER</span><span class="c64-badge">WAYPOINTS</span></li>
+          <li class="c64-menu-item" data-nb="arming"><span>4. ARM YOUR PLANE</span><span class="c64-badge">4 BAYS</span></li>
+          <li class="c64-menu-item" data-nb="new_mission"><span>5. SELECT NEW MISSION</span><span class="c64-badge">CATEGORY</span></li>
+          <li class="c64-menu-item" data-nb="roster"><span>6. GO ON LEAVE (PILOT ROSTER)</span><span class="c64-badge">CLIPBOARD</span></li>
+        </ul>
+      </div>
+    `;
+    this.overlay.querySelectorAll('[data-nb]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const dest = (el as HTMLElement).dataset.nb;
+        this.audio.playBeep(780, 0.05);
+        if (dest === 'mission_brief' || dest === 'intel_brief' || dest === 'planner' || dest === 'arming') {
+          this.view = dest;
+        } else if (dest === 'new_mission') {
+          // Authentic C64 st.asm:$0F85: Select New Mission jumps straight to Step 3 (Category), keeping region/tension!
+          this.setupStep = 2;
+          this.view = 'mission_setup';
+        } else {
+          this.view = 'pilot_clipboard';
+        }
+        this.renderUi();
+      });
+    });
+  }
+
   private renderMissionTabBar(active: 'mission_brief' | 'intel_brief' | 'arming'): string {
     return `
       <div class="c64-tabbar">
+        <button class="c64-tab subtle" data-tab="notebook_hub">NOTEBOOK</button>
         <button class="c64-tab ${active === 'mission_brief' ? 'active' : ''}" data-tab="mission_brief">1. MISSION BRIEF</button>
         <button class="c64-tab ${active === 'intel_brief' ? 'active' : ''}" data-tab="intel_brief">2. INTEL BRIEF</button>
         <button class="c64-tab ${active === 'arming' ? 'active' : ''}" data-tab="arming">3. ARM PLANE</button>
@@ -531,10 +646,10 @@ export class PreFlightScreens {
         const tab = (el as HTMLElement).dataset.tab;
         this.statusFlash = '';
         this.audio.playBeep(720, 0.05);
-        if (tab === 'mission_brief' || tab === 'intel_brief' || tab === 'arming') {
+        if (tab === 'notebook_hub' || tab === 'mission_brief' || tab === 'intel_brief' || tab === 'arming') {
           this.view = tab;
         } else if (tab === 'new_mission') {
-          this.setupStep = 0;
+          this.setupStep = 2;
           this.view = 'mission_setup';
         } else if (tab === 'roster') {
           this.view = 'pilot_clipboard';
@@ -898,13 +1013,18 @@ export class PreFlightScreens {
       .join('');
 
     const curWid = m.bayWeapons[this.selectedBay];
+    const wpnDescs = this.assets.c64Texts?.weapon_descriptions ?? [];
+    const curDesc = curWid >= 0 ? (wpnDescs[curWid] ?? '').replace(/\n/g, ' ') : 'Select a weapon to load into this internal bay.';
 
     this.overlay.innerHTML = `
-      <div class="c64-panel" style="left: 4%; top: 4%; width: 92%; max-height: 92%; display:flex; flex-direction:column;">
+      <div class="c64-panel" style="left: 4%; top: 3%; width: 92%; max-height: 94%; display:flex; flex-direction:column;">
         ${this.renderMissionTabBar('arming')}
         <h2>4-BAY WEAPONS LOADOUT (BAY ${this.selectedBay + 1}) &mdash; FUEL: ${totalFuelLbs.toLocaleString()} LBS</h2>
-        <div style="display:flex; gap:6px; margin-bottom:8px;">${bayCards}</div>
-        <div style="display:grid; grid-template-columns: 1fr 1fr; gap:2px 10px; overflow-y:auto; max-height:44vh; font-size:0.85em;">
+        <div style="display:flex; gap:6px; margin-bottom:6px;">${bayCards}</div>
+        <div id="armory-wpn-desc" style="margin-bottom:6px; padding:5px 8px; background:rgba(0,0,0,0.48); border-left:2px solid #edf171; color:#edf171; font-size:0.8em; line-height:1.3;">
+          ${escapeHtml(curDesc)}
+        </div>
+        <div style="display:grid; grid-template-columns: 1fr 1fr; gap:2px 10px; overflow-y:auto; max-height:38vh; font-size:0.84em;">
           ${this.assets.weapons
             .map((w) => {
               const spec = getWeaponRangeSpec(w);
@@ -946,7 +1066,12 @@ export class PreFlightScreens {
       });
     });
 
+    const wpnDescEl = this.overlay.querySelector('#armory-wpn-desc');
     this.overlay.querySelectorAll('[data-wpn]').forEach((el) => {
+      el.addEventListener('mouseenter', () => {
+        const wid = Number((el as HTMLElement).dataset.wpn);
+        if (wpnDescEl && wpnDescs[wid]) wpnDescEl.textContent = wpnDescs[wid].replace(/\n/g, ' ');
+      });
       el.addEventListener('click', () => {
         const wid = Number((el as HTMLElement).dataset.wpn);
         // Verified st.asm:$107A-$1087: enforce max 1 Recon Camera (id 16) per aircraft

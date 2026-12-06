@@ -247,9 +247,10 @@ export function generateMission(
   const fighterLabel = def?.fighter_name || assets.aircraftById.get(enemyFighterId)?.name || 'MiG-23 Flogger';
   const heavyLabel = assets.aircraftById.get(enemyHeavyId)?.name ?? 'An-72 Coaler';
 
+  const radarType = def?.radar_type ?? (def?.has_radar_net ? 'pulse' : 'doppler');
   const intelSummary = [
     `THEATER: ${REGION_NAMES[config.region].toUpperCase()} — MISSION #${rec.id} (TYPE ${rec.mission_type})`,
-    `RADAR NETWORK: Enemy ${def?.has_radar_net ? 'has' : 'does not have'} an integrated radar network.`,
+    `RADAR NETWORK: Enemy air defenses include ${radarType} radars controlling ${samList}.`,
     `SAM DEFENSES: Confirmed deployments of ${samList}.`,
     `INTERCEPTORS: Expect ${fighterLabel} fighters flown by ${QUALITY_NAMES[config.enemyQuality].toLowerCase()} pilots.`,
     `AIRBORNE SUPPORT: ${def?.has_aew ? 'Il-76 Mainstay AEW&C radar plane IS on station!' : `Patrol aircraft (${heavyLabel}) in sector; no AEW&C reported.`}`,

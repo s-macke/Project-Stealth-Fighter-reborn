@@ -24,6 +24,16 @@ export const RANK_NAMES = [
   'Brigadier General',
 ] as const;
 
+export const RANK_ABBR = [
+  '2nd Lt.',
+  '1st Lt.',
+  'Capt.',
+  'Maj.',
+  'Lt.Col.',
+  'Col.',
+  'Brig.G.',
+] as const;
+
 // Verified against ng.asm:$AE51 ("AIRMAN's MEDAL") & br.asm:$92F0 ("AM")
 export const MEDAL_NAMES = [
   "Airman's Medal",
@@ -255,6 +265,7 @@ function normalizePilot(parsed: Partial<PilotRecord>): PilotRecord | null {
     missionsCompleted: clampInt(parsed.missionsCompleted, 0, 9999, base.missionsCompleted),
     totalScore: clampInt(parsed.totalScore, 0, 10_000_000, base.totalScore),
     lastScore: clampInt(parsed.lastScore, 0, 1_000_000, base.lastScore),
+    bestScore: clampInt(parsed.bestScore, 0, 1_000_000, Math.max(base.bestScore, clampInt(parsed.lastScore, 0, 1_000_000, 0))),
     medals:
       Array.isArray(parsed.medals) && parsed.medals.length === 5
         ? (parsed.medals.map((m) => clampInt(m, 0, 9, 0)) as [number, number, number, number, number])

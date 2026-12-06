@@ -19,6 +19,7 @@ beforeAll(async () => {
   const c64Charset = await asset('c64_charset');
   const lhSprites = await asset('lh_sprites');
   const cockpitSprites = await asset('cockpit_sprites');
+  const c64Texts = await asset('c64_texts');
   const palettes = await asset('palettes');
   assets = {
     theaters: await asset('theaters'),
@@ -33,6 +34,7 @@ beforeAll(async () => {
     lhSprites,
     lhCentroids: lhSprites.sprites.map(() => [12, 10.5]),
     cockpitSprites,
+    c64Texts,
     palettes,
     worldLodThresholds: (await asset('math_tables')).world_lod_thresholds,
     worldObjectByAddr: models.theaters.map(t => new Map(t.objects.map(o => [o.addr, o]))),
@@ -1138,4 +1140,58 @@ test('Phase 1 C64 parity: crippled bailout plunge, SAM lock-break guidance loss,
     get(target, prop) { return prop in target ? target[prop] : () => {}; },
   });
   renderCockpit(ctx, { ...assets, images: {} }, { ...s2, rightMfdMode: 'S' }, 640, 400);
+});
+
+test('Phase 2 C64 parity: c64_texts, doppler/pulse intel, bestScore reload, Officers Club 5/10 split & press prose', async () => {
+  const { generateMission } = await import('../src/state/missionGen.ts');
+  const { savePilotToStorage, loadPilotFromStorage } = await import('../src/state/types.ts');
+  const { DebriefScreen } = await import('../src/screens/DebriefScreen.ts');
+
+  // 1. Authentic c64_texts.json extracted directly from stealth fighter + st
+  assert.ok(assets.c64Texts.boot_page1.some(l => l.includes('TECHNICAL ORDER NO. 135P08')));
+  assert.ok(assets.c64Texts.boot_page2.some(l => l.includes('Skunk Works')));
+  assert.ok(assets.c64Texts.cr_credits.some(l => l.includes('Jim Synoski')));
+  assert.equal(assets.c64Texts.weapon_descriptions.length, 18);
+  assert.ok(assets.c64Texts.weapon_descriptions[2].includes('radars'));
+  assert.equal(assets.c64Texts.risk_labels.length, 5);
+  assert.equal(assets.weapons[17].full_name, '1500 lbs Fuel Tank');
+
+  // 2. North Cape & Central Europe intelligence briefing reports "doppler radars", never "does not have an integrated radar network"
+  const nc = generateMission(assets, { region: 3, tension: 2, category: 1, enemyQuality: 2, landingMode: 2 });
+  assert.ok(nc.intelSummary.some(l => l.includes('doppler radars')), `Unexpected intel: ${nc.intelSummary.join(' | ')}`);
+  assert.ok(!nc.intelSummary.some(l => l.includes('does not have')));
+
+  // 3. Officers' Club exact 5 celebration / 10 routine entries & $CF93 missilesFiredAtPlayer split
+  assert.equal(assets.debriefData.officers_club.celebration.length, 5);
+  assert.equal(assets.debriefData.officers_club.routine.length, 10);
+
+  // 4. Press debrief includes Rank Abbr, Training REAL mission prefix, and Limited/Conventional War additional ground praise
+  const pilot = { ...createDefaultPilot('VIPER'), rank: 2, bestScore: 777 };
+  const warMission = generateMission(assets, { region: 1, tension: 2, category: 1, enemyQuality: 1, landingMode: 1 });
+  const warEval = evaluateDebriefing(pilot, warMission, {
+    outcomeCode: 0, pilotStatus: 0, endReason: '', primaryDestroyed: true, secondaryDestroyed: false,
+    returnedReconFilm: 0, groundKills: 2, airKills: 0, friendlyHits: 0, missilesFiredAtPlayer: 3,
+    stealthPercent: 95, flightTimeSec: 180, finalX: 0, finalY: 0, finalAltFt: 0,
+  });
+  const ds = new DebriefScreen(assets, { playBeep() {} }, {}, pilot, warMission, warEval, false, () => {});
+  const prose = ds.buildPressNarrative();
+  assert.ok(prose.includes('Capt. VIPER'), `Missing rank prefix: ${prose}`);
+  assert.ok(prose.includes('USAF command appreciated'), `Missing war additional ground praise: ${prose}`);
+
+  // 5. bestScore survives save/load round-trip in normalizePilot
+  const store = new Map();
+  const old = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+    getItem: k => store.get(k) ?? null,
+    setItem: (k, v) => store.set(k, String(v)),
+    removeItem: k => store.delete(k),
+  } });
+  try {
+    savePilotToStorage(pilot);
+    const reloaded = loadPilotFromStorage();
+    assert.equal(reloaded?.bestScore, 777);
+  } finally {
+    if (old) Object.defineProperty(globalThis, 'localStorage', old);
+    else delete globalThis.localStorage;
+  }
 });

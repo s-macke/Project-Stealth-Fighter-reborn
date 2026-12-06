@@ -139,13 +139,17 @@ def render_charset_screen(data: bytes) -> tuple[int, int, bytes]:
     return w, h, bytes(rgb)
 
 
-def render_multicolor_bitmap(data: bytes, bg: int = 0) -> tuple[int, int, bytes]:
+def render_multicolor_bitmap(
+    data: bytes, bg: int = 0, hires_split_row: int | None = None
+) -> tuple[int, int, bytes]:
     """Render a 10 KB VIC-II multicolor bitmap (320x200).
 
     Layout:
       $0000-$1F3F: 8,000-byte bitmap (40x25 cells x 8 rows)
       $2000-$23E7: 1,000-byte Screen RAM (hi nibble = %01, lo nibble = %10)
       $2400-$27E7: 1,000-byte Color RAM (lo nibble = %11)
+    Optional `hires_split_row` emulates a raster-split IRQ switching to hi-res monochrome
+    bitmap mode (`$C8`) at `cy >= hires_split_row` (e.g., `rc` rescue screen at row 20).
     """
     if len(data) < 0x27E8:
         raise ValueError(f"Expected >= 10216 bytes for multicolor bitmap, got {len(data)}")
@@ -158,23 +162,34 @@ def render_multicolor_bitmap(data: bytes, bg: int = 0) -> tuple[int, int, bytes]
     rgb = bytearray(w * h * 3)
 
     for cy in range(25):
+        use_hires = hires_split_row is not None and cy >= hires_split_row
         for cx in range(40):
             cell = cy * 40 + cx
             sc = screen[cell]
-            c01 = (sc >> 4) & 0x0F
-            c10 = sc & 0x0F
-            c11 = color[cell] & 0x0F
-            palette4 = (bg & 0x0F, c01, c10, c11)
             base = cell * 8
-            for row in range(8):
-                bits = bitmap[base + row]
-                py = cy * 8 + row
-                for p in range(4):
-                    pair = (bits >> (6 - p * 2)) & 0x03
-                    c = palette4[pair]
-                    px = cx * 8 + p * 2
-                    _set_px(rgb, w, px, py, c)
-                    _set_px(rgb, w, px + 1, py, c)
+            if use_hires:
+                fg_c = (sc >> 4) & 0x0F
+                bg_c = sc & 0x0F
+                for row in range(8):
+                    bits = bitmap[base + row]
+                    py = cy * 8 + row
+                    for bit in range(8):
+                        c = fg_c if (bits & (0x80 >> bit)) else bg_c
+                        _set_px(rgb, w, cx * 8 + bit, py, c)
+            else:
+                c01 = (sc >> 4) & 0x0F
+                c10 = sc & 0x0F
+                c11 = color[cell] & 0x0F
+                palette4 = (bg & 0x0F, c01, c10, c11)
+                for row in range(8):
+                    bits = bitmap[base + row]
+                    py = cy * 8 + row
+                    for p in range(4):
+                        pair = (bits >> (6 - p * 2)) & 0x03
+                        c = palette4[pair]
+                        px = cx * 8 + p * 2
+                        _set_px(rgb, w, px, py, c)
+                        _set_px(rgb, w, px + 1, py, c)
     return w, h, bytes(rgb)
 
 
@@ -468,7 +483,8 @@ def render_single(extract_dir: Path, name: str, out_path: Path, bg: int = 0) -> 
     elif name in MULTICOLOR_BITMAPS:
         if len(data) < 0x2800:
             data = data + bytes(0x2800 - len(data))
-        w, h, rgb = render_multicolor_bitmap(data, bg=bg)
+        # Per ng.asm:$C519-$C537, `rc` switches from multicolor ($D8) to hi-res ($C8) at row 20
+        w, h, rgb = render_multicolor_bitmap(data, bg=bg, hires_split_row=20 if name == "rc" else None)
     elif name in HIRES_BITMAPS:
         # Per tt.asm $201C, `lg` splash uses Red (2) on Black (0); `cr` uses White (1) on Black (0)
         fg_col = 2 if name == "lg" else 1

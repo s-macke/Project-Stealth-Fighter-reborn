@@ -58,7 +58,7 @@ WEAPON_FULL_NAMES = (
     "Mk 35 IN Cluster",
     "ISC B-1 Minelets",
     "135mm/IR Camera",
-    "500 lbs Fuel Tank",
+    "1500 lbs Fuel Tank",
 )
 
 AIRCRAFT_STAT_NAMES = (
@@ -337,7 +337,8 @@ def decode_br_missions(br_body: bytes) -> dict[str, Any]:
         reg_rows = []
         for tq in range(9):
             a = 0x8767 + 1 + reg * 54 + tq * 6
-            has_radar_net = rd(a) != 0
+            # Verified br.asm:$898A-$89C4: byte 0 selects "doppler" (0) vs "pulse" (!= 0) radar type!
+            radar_type = "pulse" if rd(a) != 0 else "doppler"
             fighter_id = rd(a + 1)
             fighter_skill = rd(a + 2)
             aew_id = rd(a + 3)
@@ -351,7 +352,8 @@ def decode_br_missions(br_body: bytes) -> dict[str, Any]:
             reg_rows.append({
                 "tension": tq // 3,
                 "enemy_quality": tq % 3,
-                "has_radar_net": has_radar_net,
+                "radar_type": radar_type,
+                "has_radar_net": rd(a) != 0,
                 "fighter_id": fighter_id,
                 "fighter_name": fighter_names[fighter_id] if fighter_id < len(fighter_names) else "",
                 "fighter_skill": fighter_skill,
@@ -479,8 +481,9 @@ def decode_ng_debrief(ng_body: bytes) -> dict[str, Any]:
     rank_unchanged = _read_ng_str(ng_body, 0xAFEF)
     rank_promotions = [_read_ng_str(ng_body, a) for a in (0xB00F, 0xB033, 0xB04E, 0xB067, 0xB08D, 0xB0AD)]
 
-    # 4. Press debriefing narrative templates ($A9A2..$ADB7)
+    # 4. Press debriefing narrative templates ($A97F..$ADB7)
     press_phrases = {
+        "training_real_prefix": _read_ng_str(ng_body, 0xA97F),
         "training_would_be_dead": _read_ng_str(ng_body, 0xA9A2),
         "mission_success": _read_ng_str(ng_body, 0xA9B7),
         "mission_failed": _read_ng_str(ng_body, 0xA9D4),
@@ -496,18 +499,21 @@ def decode_ng_debrief(ng_body: bytes) -> dict[str, Any]:
         "multi_air_kills": _read_ng_str(ng_body, 0xABDD),
         "ace_prefix": _read_ng_str(ng_body, 0xABFD),
         "ace_suffix": _read_ng_str(ng_body, 0xAC27),
+        "ground_war_prefix": _read_ng_str(ng_body, 0xACBA),
+        "ground_war_multi_suffix": _read_ng_str(ng_body, 0xACF5),
+        "ground_war_one_suffix": _read_ng_str(ng_body, 0xAD12),
         "ground_cold_one": _read_ng_str(ng_body, 0xAD2D),
         "ground_cold_multi": _read_ng_str(ng_body, 0xADB7),
     }
 
-    # 5. Officers' Club dialogue pools (Celebration $B121-$B4D5, Routine $B51B-$B83A, Somber $B89B table)
+    # 5. Officers' Club dialogue pools (verified ng.asm:$A6A8: Celebration 5 entries $B23B..$B43D, Routine 10 entries $B4D5..$B83A)
     club_general = _read_ng_str(ng_body, 0xB121)
     club_retire_99 = _read_ng_str(ng_body, 0xB1AD)
     club_celebration = [
-        _read_ng_str(ng_body, a) for a in (0xB23B, 0xB2B0, 0xB33F, 0xB3AE, 0xB43D, 0xB4D5)
+        _read_ng_str(ng_body, a) for a in (0xB23B, 0xB2B0, 0xB33F, 0xB3AE, 0xB43D)
     ]
     club_routine = [
-        _read_ng_str(ng_body, a) for a in (0xB51B, 0xB581, 0xB5E1, 0xB63E, 0xB6AF, 0xB709, 0xB76C, 0xB7CC, 0xB83A)
+        _read_ng_str(ng_body, a) for a in (0xB4D5, 0xB51B, 0xB581, 0xB5E1, 0xB63E, 0xB6AF, 0xB709, 0xB76C, 0xB7CC, 0xB83A)
     ]
     club_somber = [_read_ng_str(ng_body, rd16(0xB89B + i * 2)) for i in range(7)]
 

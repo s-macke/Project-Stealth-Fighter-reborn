@@ -106,7 +106,7 @@ def export_title_parallax_layers(extract_dir: Path, out_dir: Path) -> None:
                     buf[off + 1] = g
                     buf[off + 2] = b
 
-    # 1. Sky + F-19 jet top 15 rows (320x120) — 4 shimmer frames from charsets $4000/$4800/$5000/$5800
+    # 1. Sky + F-19 jet top 15 rows (320x120) + separate animated layers for tt.asm choreography!
     for frame in range(4):
         w, h = 320, 120
         rgb = bytearray(w * h * 3)
@@ -119,6 +119,36 @@ def export_title_parallax_layers(extract_dir: Path, out_dir: Path) -> None:
                 ch = mem[0x6000 + (cx - 5) * 9 + cy] if 5 <= cx < 35 else 0xB7
                 draw_cell_rgb(rgb, w, cx, 6 + cy, jet_charset, ch, (6, 11, 12, 0))
         render_vic.write_png(out_dir / f"title_top_{frame}.png", w, h, bytes(rgb))
+
+        # Separate 240x72 transparent F-19 jet band for tt.asm fly-in / fly-out choreography
+        jw, jh = 240, 72
+        jrgba = bytearray(jw * jh * 4)
+        for cy in range(9):
+            for cx in range(30):
+                ch = mem[0x6000 + cx * 9 + cy]
+                base = jet_charset + ch * 8
+                for row in range(8):
+                    bits = mem[base + row]
+                    py = cy * 8 + row
+                    for p in range(4):
+                        pair = (bits >> (6 - p * 2)) & 3
+                        if pair == 0:
+                            continue  # blue sky background -> transparent
+                        r, g, b = render_vic.C64_PALETTE[(6, 11, 12, 0)[pair]]
+                        px = cx * 8 + p * 2
+                        for dx in (0, 1):
+                            off = (py * jw + px + dx) * 4
+                            jrgba[off], jrgba[off + 1], jrgba[off + 2], jrgba[off + 3] = r, g, b, 255
+        write_rgba_png(out_dir / f"title_jet_{frame}.png", jw, jh, bytes(jrgba))
+
+    # Separate 320x48 sky banner: hidden "PROJECT" (VIC_BG2=6) vs revealed yellow "PROJECT" (VIC_BG2=7)
+    for fname, bg2 in (("title_sky_hidden.png", 6), ("title_sky_project.png", 7)):
+        sw0, sh0 = 320, 48
+        srgb0 = bytearray(sw0 * sh0 * 3)
+        for cy in range(6):
+            for cx in range(40):
+                draw_cell_rgb(srgb0, sw0, cx, cy, 0x6800, mem[0x7000 + cy * 40 + cx], (6, 11, bg2, 0))
+        render_vic.write_png(out_dir / fname, sw0, sh0, bytes(srgb0))
 
     # 2. Full 80-column scrolling mountains strip (640x80), honoring tt.asm col 76 -> $669E redirect
     mw, mh = 640, 80
@@ -195,6 +225,30 @@ def export_title_parallax_layers(extract_dir: Path, out_dir: Path) -> None:
         sdata = bytes(mem[0x4000 + ptr * 64 : 0x4000 + (ptr + 1) * 64])
         blit_sprite_rgba(sdata, 27 + idx * 48, 166 - 120, 2)
     write_rgba_png(out_dir / "title_logo_overlay.png", sw, sh, bytes(srgba))
+
+    # Separate "STEALTH" (288x42) & "FIGHTER(TM)" (288x42) RGBA banners for tt.asm fly-in choreography
+    for fname, ptrs in (
+        ("title_logo_stealth.png", (0x3C, 0x3D, 0x3E, 0x3F, 0x58, 0x59)),
+        ("title_logo_fighter.png", (0x5A, 0x5B, 0x5C, 0x5D, 0x5E, 0x5F)),
+    ):
+        lw, lh = 288, 42
+        lrgba = bytearray(lw * lh * 4)
+        r, g, b = render_vic.C64_PALETTE[2]
+        for idx, ptr in enumerate(ptrs):
+            sdata = bytes(mem[0x4000 + ptr * 64 : 0x4000 + (ptr + 1) * 64])
+            for y in range(21):
+                row_bytes = sdata[y * 3 : y * 3 + 3]
+                for bx in range(3):
+                    bits = row_bytes[bx]
+                    for bit in range(8):
+                        if bits & (0x80 >> bit):
+                            px0 = idx * 48 + (bx * 8 + bit) * 2
+                            py0 = y * 2
+                            for dy in (0, 1):
+                                for dx in (0, 1):
+                                    off = ((py0 + dy) * lw + (px0 + dx)) * 4
+                                    lrgba[off], lrgba[off + 1], lrgba[off + 2], lrgba[off + 3] = r, g, b, 255
+        write_rgba_png(out_dir / fname, lw, lh, bytes(lrgba))
 
 
 def export_theater_palettes_json(extract_dir: Path, out_path: Path) -> None:
@@ -487,6 +541,103 @@ def export_cockpit_sprites_json(extract_dir: Path, out_path: Path) -> None:
     )
 
 
+def export_c64_texts_json(extract_dir: Path, out_path: Path) -> None:
+    """Extract authentic C64 boot intro pages, `cr` credits (`stealth fighter` Stage 3),
+    and all 18 Armory weapon + 20 Mission Setup descriptions & Risk table from `st`."""
+    import rle
+
+    parts = rle.unpack_stealth_fighter((extract_dir / "stealth fighter").read_bytes())
+    boot_addr, boot_body = parts["boot_loader_c000"]
+
+    def read_boot_lines(a0: int, a1: int) -> list[str]:
+        raw = boot_body[a0 - boot_addr : a1 - boot_addr]
+        out = []
+        for b in raw:
+            if b == 0:
+                break
+            if b == 0x0D:
+                out.append("\n")
+            elif 32 <= b <= 126:
+                out.append(chr(b))
+        return "".join(out).split("\n")
+
+    boot_page1 = read_boot_lines(0xC3F7, 0xC492)
+    boot_page2 = read_boot_lines(0xC493, 0xC693)
+    cr_credits = read_boot_lines(0xC694, 0xC7AE)
+
+    st = render_vic.load_asset_bytes(extract_dir, "st")[0]
+
+    def read_st_ptr(idx: int) -> str:
+        o = 0x197D - 0x0900 + idx * 2
+        ptr = st[o] | (st[o + 1] << 8)
+        p = ptr - 0x0900
+        # Pointer entries for setup descriptions point 1 byte before text (`JSR $93C0` pre-increments)
+        if st[p] == 0 or st[p] < 0x20:
+            p += 1
+        out = []
+        while p < len(st) and st[p] != 0:
+            b = st[p]
+            if b == 0x0D:
+                out.append("\n")
+            elif b >= 0x20:
+                c = b & 0x7F
+                if c == ord("@"):
+                    out.append("°")
+                elif 32 <= c <= 126:
+                    out.append(chr(c))
+            p += 1
+        return "".join(out).strip()
+
+    def read_st_addr(addr: int) -> str:
+        p = addr - 0x0900
+        out = []
+        while p < len(st) and st[p] != 0:
+            b = st[p]
+            if 32 <= (b & 0x7F) <= 126:
+                out.append(chr(b & 0x7F))
+            p += 1
+        return "".join(out).strip()
+
+    # Exact `D_197D` pointer mapping verified against `st.asm`
+    weapon_indices = list(range(36, 45)) + list(range(46, 55))
+    weapon_descriptions = [read_st_ptr(i) for i in weapon_indices]
+
+    w_off = 0x157F - 0x0900
+    risk_weights = {
+        "regions": list(st[w_off : w_off + 5]),
+        "tensions": list(st[w_off + 5 : w_off + 8]),
+        "categories": list(st[w_off + 8 : w_off + 10]),
+        "qualities": list(st[w_off + 10 : w_off + 13]),
+        "landings": list(st[w_off + 13 : w_off + 16]),
+    }
+    risk_labels = [read_st_addr(a) for a in (0x3269, 0x3278, 0x3287, 0x3296, 0x32A5)]
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(
+        json.dumps(
+            {
+                "boot_page1": boot_page1,
+                "boot_page2": boot_page2,
+                "cr_credits": cr_credits,
+                "setup_descriptions": {
+                    "regions": [read_st_ptr(i) for i in range(18, 23)],
+                    "tensions": [read_st_ptr(i) for i in range(23, 26)],
+                    "categories_cold_war": [read_st_ptr(26), read_st_ptr(27)],
+                    "categories_war": [read_st_ptr(34), read_st_ptr(35)],
+                    "categories_training": [read_st_ptr(56), read_st_ptr(57), read_st_ptr(58)],
+                    "qualities": [read_st_ptr(i) for i in range(28, 31)],
+                    "landings": [read_st_ptr(i) for i in range(31, 34)],
+                },
+                "weapon_descriptions": weapon_descriptions,
+                "risk_labels": risk_labels,
+                "risk_weights": risk_weights,
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Export all C64 assets for the Web port.")
     parser.add_argument("--extract-dir", default="data/extract", help="Path to read-only data/extract/")
@@ -544,6 +695,7 @@ def main(argv: list[str] | None = None) -> int:
     export_c64_charset_json(extract_dir, data_dir / "c64_charset.json")
     export_lh_sprites_json(extract_dir, data_dir / "lh_sprites.json")
     export_cockpit_sprites_json(extract_dir, data_dir / "cockpit_sprites.json")
+    export_c64_texts_json(extract_dir, data_dir / "c64_texts.json")
 
     print(f"Done! Web assets written to {out_dir}")
     return 0
