@@ -1241,3 +1241,58 @@ test('Phase 3 SID audio parity: $080C boot chime, Song B exit stinger, and 2-pit
   });
   assert.ok(events.includes('clear'), `Expected onRadarClear callback, got ${JSON.stringify(events)}`);
 });
+
+test('starting airfields & CV America retain near-plane rails and Central Europe w4 runway decodes with exact n_shift=37', async () => {
+  const { render3DViewport } = await import('../src/sim/renderer3d.ts');
+
+  // 1. Central Europe (w4) $1FCE RUNWAY & tile 23 offset must match exact in ($4013) n_shift=37 counts
+  const t4 = assets.theaters[4];
+  const rw4 = assets.worldObjectByAddr[4].get('$1FCE');
+  assert.ok(rw4 && rw4.lods[0], 'Central Europe $1FCE RUNWAY missing');
+  assert.deepEqual(rw4.lods[0].vertices[1], [0, 256, 0]);
+  assert.deepEqual(rw4.lods[0].vertices[6], [0, -256, 0]);
+  assert.deepEqual(t4.tiles[23].pass1_objects[1].offset_xyz, [0, -256, 0]);
+
+  // Helper: capture 2D wireframe segments that extend into the lower windshield (y > 180 on 640x264)
+  // with non-horizontal slope (the longitudinal catapult / runway rails that cross the near plane).
+  const countNearClippedRails = (region, baseId) => {
+    const ab = assets.missions.airbases.find(b => b.id === baseId);
+    assert.ok(ab, `Airbase ${baseId} not found`);
+    const m = {
+      ...mission,
+      config: { ...mission.config, region },
+      takeoffX: ab.x,
+      takeoffY: ab.y,
+      takeoffHeading: (ab.heading_byte * 2 * Math.PI) / 256,
+      takeoffIsCarrier: ab.is_carrier,
+    };
+    const st = createInitialFlightState(assets, m);
+    let lastX = 0, lastY = 0;
+    let moved = false;
+    let nearRails = 0;
+    const ctx = new Proxy({ fillStyle: '', strokeStyle: '', lineWidth: 1, globalAlpha: 1, imageSmoothingEnabled: false }, {
+      get(target, prop) {
+        if (prop === 'beginPath') return () => { moved = false; };
+        if (prop === 'moveTo') return (x, y) => { lastX = x; lastY = y; moved = true; };
+        if (prop === 'lineTo') return (x, y) => {
+          // Near-plane clipped longitudinal deck/runway rails extend past the bottom of the 264px viewport (y > 240)
+          if (moved && Math.max(lastY, y) > 240 && Math.abs(y - lastY) > 40) {
+            nearRails++;
+          }
+          lastX = x;
+          lastY = y;
+        };
+        return prop in target ? target[prop] : () => {};
+      },
+    });
+    render3DViewport(ctx, assets, { ...st, cameraView: 'front' }, 640, 264, 'c64');
+    return nearRails;
+  };
+
+  // Before the near-plane fix, CV America dropped all 4 forward catapult/deck rails (leaving 0 near-clipped rails)
+  // and Gutersloh dropped all 3 longitudinal runway rails (and had 0 runway lines due to w4 n_shift=60 vs 37).
+  const cvRails = countNearClippedRails(1, 1);   // CV America (Libya)
+  const gutRails = countNearClippedRails(4, 20); // Gutersloh (Central Europe)
+  assert.ok(cvRails >= 4, `Expected >=4 near-clipped CV America catapult/deck rails, got ${cvRails}`);
+  assert.ok(gutRails >= 3, `Expected >=3 near-clipped Gutersloh runway rails, got ${gutRails}`);
+});

@@ -242,7 +242,7 @@ function worldToCam(cam: CameraBasis, wx: number, wy: number, wz: number): Vec3 
 }
 
 function projectCam(cam: CameraBasis, p: Vec3): { sx: number; sy: number } | null {
-  if (p.z <= 8) return null;
+  if (p.z < 3.5) return null;
   const inv = cam.focal / p.z;
   return {
     sx: cam.cx + p.x * inv,
@@ -255,7 +255,8 @@ function clipAndProjectSegment(
   a: Vec3,
   b: Vec3
 ): [{ sx: number; sy: number }, { sx: number; sy: number }] | null {
-  const near = 8;
+  // Strictly greater than projectCam's 3.5 guard so clipped runway/carrier rails NEVER drop!
+  const near = 4;
   if (a.z < near && b.z < near) return null;
   let pa = a;
   let pb = b;
@@ -754,7 +755,7 @@ export function render3DViewport(
     .sort((a, b) => b.c.z - a.c.z);
 
   if (activeSolid) {
-    const clipToNear = (a: Vec3, b: Vec3, nearZ = 8): [Vec3, Vec3] | null => {
+    const clipToNear = (a: Vec3, b: Vec3, nearZ = 8.2): [Vec3, Vec3] | null => {
       if (a.z <= nearZ && b.z <= nearZ) return null;
       let p0 = a;
       let p1 = b;

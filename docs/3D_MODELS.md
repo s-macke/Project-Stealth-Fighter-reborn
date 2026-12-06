@@ -105,19 +105,24 @@ Verified against [`disasm/sb.asm`](../disasm/sb.asm) (`$AE64–$B1DE` vertex poo
 
 ### 4.1 Shared Axis-Aligned Vertex Pool (`$1AF7–$1E71` in `w0`)
 
-To render dozens of ground objects at playable framerates on a 1 MHz 6502, MicroProse pre-rotates a **single shared vertex pool** (`141–149` vertices per theater) once per frame using three compact basis-scalar arrays:
+To render dozens of ground objects at playable framerates on a 1 MHz 6502, MicroProse pre-rotates a **single shared vertex pool** (`126–148` vertices per theater) once per frame using three compact basis-scalar arrays:
 
 1. **Basis Coordinate Arrays (`$1AF7–$1CEE`)** — signed 16-bit `(lo, hi)` basis scalars:
    - `X_basis`: `X_lo` at `$1AF7`, `X_hi` at `$1B50` (89-byte stride; slots `0..2` are world tile steps `-2048, 0, +2048`)
    - `Y_basis`: `Y_lo` at `$1BA9`, `Y_hi` at `$1C05` (92-byte stride; slots `0..2` are `0, +2048, -2048`)
    - `Z_basis`: `Z_lo` at `$1C61`, `Z_hi` at `$1CA8` (71-byte stride; vertical elevations, up to `576` for the Central Europe mountains)
-2. **Base Vertices (`$00 .. nv_base - 1`, where `nv_base = mem[$1E18] + 1`)**:
+2. **Base Vertices (`$00 .. nv_base - 1`)**:
    - `V[i] = (X_basis[mem[$1CEF + i]], Y_basis[mem[$1D52 + i]], Z_basis[mem[$1DB5 + i]])`
 3. **8 Negated Vertices (`$1E18..$1E1F`)**:
    - `V[nv_base + k] = -V[mem[$1E18 + k]]` for `k = 0..7`
-4. **Power-of-2 Scaled Vertices (`$1E20 .. first_obj - 1`, split evenly into `N_shift` sources + `N_shift` right-shift amounts)**:
-   - `V[nv_base + 8 + k] = V[mem[$1E20 + k]] >> mem[$1E20 + N_shift + k]`
-   - Vertex `nv_base + 8` (`$67` in `w0`/`w1`, `$6B` in `w3`) is always the local origin `(0, 0, 0)`.
+4. **Power-of-2 Scaled Vertices (`$1E20 .. $1E20 + 2 * n_shift - 1`)**:
+   - `V[nv_base + 8 + k] = V[mem[$1E20 + k]] >> mem[$1E20 + n_shift + k]`
+   - Vertex `nv_base + 8` (`$67` in `w0`/`w1`, `$5D` in `w2`, `$6B` in `w3`, `$59` in `w4`) is always the local origin `(0, 0, 0)`.
+   - **Important (`w4` unplaced block):** The exact per-theater counts `(nv_base - 1, n_neg - 1, n_shift - 1)` are **not** inferred from `min(obj_ptrs) - $1E20` (because `w4` places an unplaced 46-byte object block at `$1E6A–$1E97` immediately after its 74-byte shift table). Instead, `in` (`$4013`, 5 theaters × 8 bytes, bytes `+4/+5/+6`, patched into `sb` by `i.asm:$4A97–$4B3A`) supplies the authoritative counts:
+     - Libya Training (`w0`) & Libya (`w1`): `nv_base=95, n_neg=8, n_shift=41` (144 vertices)
+     - Persian Gulf (`w2`): `nv_base=85, n_neg=8, n_shift=48` (141 vertices)
+     - North Cape (`w3`): `nv_base=99, n_neg=8, n_shift=41` (148 vertices)
+     - Central Europe (`w4`): `nv_base=81, n_neg=8, n_shift=37` (126 vertices)
 
 ### 4.2 Ground Object Records & Primitive Stream
 

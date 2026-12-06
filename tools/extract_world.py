@@ -92,7 +92,7 @@ def decode_theater(extract_dir: Path, region_idx: int) -> dict[str, Any]:
     water_or_crash = list(j[0x3AE:0x3D2])  # $84DF (36 bytes)
 
     # 36 tile definitions: Pass 1 ($1A49/$1A6D/$1AB5) & Pass 2 ($1A01/$1A25/$1A91)
-    shared_v = extract_3d.decode_world_shared_vertices(w)
+    shared_v = extract_3d.decode_world_shared_vertices(w, extract_dir=extract_dir, theater_idx=region_idx)
     tiles: list[dict[str, Any]] = []
     for tid in range(TILE_COUNT):
         p2_addr = w[0x801 + tid] | (w[0x825 + tid] << 8)

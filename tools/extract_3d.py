@@ -178,7 +178,26 @@ def parse_j_target_names(raw_j: bytes) -> list[str]:
     return names
 
 
-def decode_world_shared_vertices(w: bytes) -> list[list[int]]:
+def read_theater_vertex_counts(extract_dir: Path | None, theater_idx: int | None) -> tuple[int, int, int] | None:
+    """Read exact C64 per-theater shared vertex counts `(nv_base, n_neg, n_shift)` from `in` ($4013, 5x8 B).
+
+    Verified against `disasm/i.asm:$4A97-$4B3A` (`$F1C2 = nv_base-1`, `$F1C3 = n_neg-1`, `$F1C4 = n_shift-1`).
+    """
+    if extract_dir is None or theater_idx is None or not (0 <= theater_idx < 5):
+        return None
+    in_path = extract_dir / "in"
+    if not in_path.exists():
+        return None
+    in_body = in_path.read_bytes()[2:]
+    off = 0x4013 - 0x3900 + theater_idx * 8
+    if off + 7 > len(in_body):
+        return None
+    return (in_body[off + 4] + 1, in_body[off + 5] + 1, in_body[off + 6] + 1)
+
+
+def decode_world_shared_vertices(
+    w: bytes, extract_dir: Path | None = None, theater_idx: int | None = None
+) -> list[list[int]]:
     """Decode the shared 3D vertex pool (indices 0..N-1) from unpacked w0-w4 bytes ($1200 base).
 
     Each entry is `[x, y, z]` in exact 16-bit world units (tile = 2048x2048, centered at 0).
@@ -193,15 +212,24 @@ def decode_world_shared_vertices(w: bytes) -> list[list[int]]:
         v = lo | (hi << 8)
         return v - 0x10000 if v >= 0x8000 else v
 
-    nv_base = rd(0x1E18) + 1
-    n_neg = 8
-
-    pos = len(w)
-    obj_ptrs: set[int] = set()
-    while pos >= 4 and 0x1D <= w[pos - 1] <= 0x25 and w[pos - 4] in (0, 2, 4, 6, 8, 10, 12, 14):
-        obj_ptrs.add(w[pos - 2] | (w[pos - 1] << 8))
-        pos -= 4
-    n_shift = (min(obj_ptrs) - 0x1E20) // 2
+    exact = read_theater_vertex_counts(extract_dir, theater_idx)
+    if exact is not None:
+        nv_base, n_neg, n_shift = exact
+    else:
+        nv_base = rd(0x1E18) + 1
+        n_neg = 8
+        pos = len(w)
+        obj_ptrs: set[int] = set()
+        while pos >= 4 and 0x1D <= w[pos - 1] <= 0x25 and w[pos - 4] in (0, 2, 4, 6, 8, 10, 12, 14):
+            obj_ptrs.add(w[pos - 2] | (w[pos - 1] << 8))
+            pos -= 4
+        # Fallback: find the largest valid shift count whose shift amounts are all in 1..6
+        max_n = (min(obj_ptrs) - 0x1E20) // 2
+        n_shift = max_n
+        for cand in range(1, max_n + 1):
+            if all(1 <= rd(0x1E20 + cand + k) <= 6 for k in range(cand)):
+                n_shift = cand
+                break
     shift_amt_addr = 0x1E20 + n_shift
 
     x_idxs = [rd(0x1CEF + i) for i in range(nv_base)]
@@ -410,29 +438,13 @@ def parse_world_models(
         dptr = rd(0x1AD9 + k) | (rd(0x1AE8 + k) << 8)
         if first_obj <= dptr < base + len(w) - 9:
             obj_ptrs.add(dptr)
-    shift_span = first_obj - 0x1E20
-    if shift_span % 2 != 0:
-        raise ValueError(f"{file_name}: unexpected odd shift table span {shift_span}")
-    n_shift = shift_span // 2
-    shift_amt_addr = 0x1E20 + n_shift
 
-    x_idxs = [rd(0x1CEF + i) for i in range(nv_base)]
-    y_idxs = [rd(0x1D52 + i) for i in range(nv_base)]
-    z_idxs = [rd(0x1DB5 + i) for i in range(nv_base)]
-    x_basis = [s16(rd(0x1AF7 + i), rd(0x1B50 + i)) for i in range(max(x_idxs) + 1)]
-    y_basis = [s16(rd(0x1BA9 + i), rd(0x1C05 + i)) for i in range(max(y_idxs) + 1)]
-    z_basis = [s16(rd(0x1C61 + i), rd(0x1CA8 + i)) for i in range(max(z_idxs) + 1)]
-
-    shared_v: list[list[int]] = [
-        [x_basis[x_idxs[i]], y_basis[y_idxs[i]], z_basis[z_idxs[i]]] for i in range(nv_base)
-    ]
-    for x in range(n_neg):
-        vx, vy, vz = shared_v[rd(0x1E18 + x)]
-        shared_v.append([-vx, -vy, -vz])
-    for x in range(n_shift):
-        vx, vy, vz = shared_v[rd(0x1E20 + x)]
-        sh = rd(shift_amt_addr + x)
-        shared_v.append([vx >> sh, vy >> sh, vz >> sh])
+    shared_v = decode_world_shared_vertices(w, extract_dir=extract_dir, theater_idx=theater_idx)
+    exact_counts = read_theater_vertex_counts(extract_dir, theater_idx)
+    if exact_counts is not None:
+        nv_base, n_neg, n_shift = exact_counts
+    else:
+        n_shift = len(shared_v) - nv_base - n_neg
 
     objects: list[dict[str, Any]] = []
     for obj_i, p in enumerate(sorted(obj_ptrs)):
