@@ -69,7 +69,40 @@ export class FlightScreen {
     this.overlay.classList.remove('interactive');
     this.endDelay = 0;
     this.resetInput();
+    // Authentic C64 cold-start runway/deck radio sequence (`i.asm:$4ED9`, `sb.asm:$BBDF`)
+    const s = this.state;
+    if (s.onGround && !s.hasTakenOff) {
+      s.engineRunning = false;
+      s.engineState = 0;
+      s.rightMfdMode = 'R';
+      s.radioLog = [
+        `OP ${s.mission.codeName}`,
+        'SQUAWK 0810',
+        'READY TO START',
+        'ENGINES (BKSP/+)',
+      ];
+      s.hudMessage = 'SQUAWK 0810 — START ENGINES (BACKSPACE OR THROTTLE +/0)';
+      s.hudMessageTimer = 6.5;
+    }
     this.audio.startEngine();
+  }
+
+  private igniteEnginesFromColdStart(): void {
+    const s = this.state;
+    if (s.engineRunning || s.fuel <= 0 || s.crippledPlunge) return;
+    s.engineRunning = true;
+    s.engineState = 8;
+    this.audio.playEngineSpool(true);
+    if (s.onGround && !s.hasTakenOff) {
+      s.rightMfdMode = 'R';
+      s.radioLog.push('CLEARED FOR');
+      s.radioLog.push('TAKEOFF! GOOD LUCK');
+      while (s.radioLog.length > 5) s.radioLog.shift();
+      s.hudMessage = s.mission.takeoffIsCarrier
+        ? 'ENGINES IGNITED — CLEARED FOR CATAPULT LAUNCH!'
+        : 'ENGINES IGNITED — CLEARED FOR TAKEOFF! GOOD LUCK!';
+      s.hudMessageTimer = 4.0;
+    }
   }
 
   public unmount(): void {
@@ -201,10 +234,16 @@ export class FlightScreen {
     if (code === 'ArrowUp' || code === 'KeyW') this.input.pitchDown = true;
     if (code === 'ArrowLeft' || code === 'KeyA') this.input.rollLeft = true;
     if (code === 'ArrowRight' || code === 'KeyD') this.input.rollRight = true;
-    if (code === 'Equal' || code === 'NumpadAdd' || code === 'KeyQ') this.input.throttleUp = true;
+    if (code === 'Equal' || code === 'NumpadAdd' || code === 'KeyQ') {
+      this.input.throttleUp = true;
+      if (!s.engineRunning && s.fuel > 0 && !s.crippledPlunge) {
+        this.igniteEnginesFromColdStart();
+      }
+    }
     if (code === 'Minus' || code === 'NumpadSubtract' || code === 'KeyZ') this.input.throttleDown = true;
     if (code === 'KeyX') {
       this.input.fireCannon = true;
+      s.weaponsSafe = false;
       s.selectedWeaponType = 'gun';
     }
 
@@ -212,22 +251,18 @@ export class FlightScreen {
 
     // Numeric throttle presets 1..9 (10%..90%) & 0 (100% / Afterburner)
     if (key >= '1' && key <= '9') {
-      if (!s.engineRunning) {
-        s.engineRunning = true;
-        this.audio.playEngineSpool(true);
-      }
-      s.engineState = Math.max(6, Math.round((Number(key) / 10) * 32));
+      if (!s.engineRunning) this.igniteEnginesFromColdStart();
+      if (s.engineRunning) s.engineState = Math.max(6, Math.round((Number(key) / 10) * 32));
       this.audio.playBeep(640, 0.04);
       return;
     }
     if (key === '0') {
-      if (!s.engineRunning) {
-        s.engineRunning = true;
-        this.audio.playEngineSpool(true);
+      if (!s.engineRunning) this.igniteEnginesFromColdStart();
+      if (s.engineRunning) {
+        s.engineState = s.engineState >= 32 ? 35 : 32;
+        s.hudMessage = s.engineState >= 33 ? 'FULL AFTERBURNER ENGAGED!' : 'MILITARY POWER 100%';
+        s.hudMessageTimer = 2.0;
       }
-      s.engineState = s.engineState >= 32 ? 35 : 32;
-      s.hudMessage = s.engineState >= 33 ? 'FULL AFTERBURNER ENGAGED!' : 'MILITARY POWER 100%';
-      s.hudMessageTimer = 2.0;
       this.audio.playBeep(880, 0.06);
       return;
     }
@@ -251,6 +286,7 @@ export class FlightScreen {
       this.syncSelectedWeaponType();
     } else if (code === 'Tab' || code === 'KeyN') {
       this.cameraTriggerHeld = false;
+      s.weaponsSafe = false;
       s.activeBay = (s.activeBay + 1) % 4;
       this.syncSelectedWeaponType();
       const b = s.bays[s.activeBay];
@@ -258,6 +294,17 @@ export class FlightScreen {
       s.hudMessage = `BAY ${s.activeBay + 1} SELECTED: ${wn} (${b.ammo})`;
       s.hudMessageTimer = 2.2;
       this.audio.playBeep(760, 0.05);
+    } else if (code === 'Backquote') {
+      // Authentic C64 Weapons-Safe / Deselect (`m.asm:$2983`: closes bay doors, clears weapon lamps, enables 4x warp)
+      this.cameraTriggerHeld = false;
+      s.weaponsSafe = !s.weaponsSafe;
+      if (s.weaponsSafe && !s.damageBayDoors) {
+        s.bayDoorsOpen = false;
+        s.bayDoorTimer = 0;
+      }
+      s.hudMessage = s.weaponsSafe ? 'WEAPONS SAFE (BAY DOORS CLOSED)' : 'WEAPONS ARMED';
+      s.hudMessageTimer = 2.0;
+      this.audio.playBeep(620, 0.05);
     } else if (code === 'KeyO') {
       if (s.damageBayDoors) {
         s.hudMessage = 'BAY DOORS JAMMED BY BATTLE DAMAGE!';
@@ -299,12 +346,16 @@ export class FlightScreen {
       }
     } else if (code === 'Backspace') {
       // C64 KEY_TOGGLE_ENGINES ($29C6)
-      if (s.fuel > 0) {
-        s.engineRunning = !s.engineRunning;
-        s.engineState = s.engineRunning ? 8 : 0;
-        s.hudMessage = s.engineRunning ? 'ENGINES IGNITED — SPOOLING UP' : 'ENGINES SHUT DOWN';
-        s.hudMessageTimer = 2.5;
-        this.audio.playEngineSpool(s.engineRunning);
+      if (s.fuel > 0 && !s.crippledPlunge) {
+        if (!s.engineRunning) {
+          this.igniteEnginesFromColdStart();
+        } else {
+          s.engineRunning = false;
+          s.engineState = 0;
+          s.hudMessage = 'ENGINES SHUT DOWN';
+          s.hudMessageTimer = 2.5;
+          this.audio.playEngineSpool(false);
+        }
       }
     } else if (code === 'KeyE' && shiftKey) {
       triggerEjection(this.assets, s);
@@ -316,7 +367,9 @@ export class FlightScreen {
         s.hudMessage = 'ECM COOLING DOWN — STANDBY';
       } else {
         s.ecmActive = !s.ecmActive;
-        s.hudMessage = s.ecmActive ? 'ECM RADAR JAMMER ON (+2 RCS)' : 'ECM RADAR JAMMER OFF';
+        // Authentic C64 m.asm:$2A43: turning ECM off early enters proportional cooling state
+        if (!s.ecmActive && s.ecmHeat > 4) s.ecmCooling = true;
+        s.hudMessage = s.ecmActive ? 'ECM RADAR JAMMER ON (+2 RCS)' : s.ecmCooling ? 'ECM OFF — COOLING DOWN' : 'ECM RADAR JAMMER OFF';
       }
       s.hudMessageTimer = 2.0;
       this.audio.playBeep(700, 0.05);
@@ -327,7 +380,8 @@ export class FlightScreen {
         s.hudMessage = 'IR JAMMER COOLING DOWN — STANDBY';
       } else {
         s.irJammerActive = !s.irJammerActive;
-        s.hudMessage = s.irJammerActive ? 'IR JAMMER ON (+1 RCS)' : 'IR JAMMER OFF';
+        if (!s.irJammerActive && s.irjHeat > 4) s.irjCooling = true;
+        s.hudMessage = s.irJammerActive ? 'IR JAMMER ON (+1 RCS)' : s.irjCooling ? 'IR JAMMER OFF — COOLING DOWN' : 'IR JAMMER OFF';
       }
       s.hudMessageTimer = 2.0;
       this.audio.playBeep(700, 0.05);
@@ -350,7 +404,10 @@ export class FlightScreen {
         this.audio.playCockpitCue('flare');
       }
     } else if (code === 'KeyY') {
-      if (s.decoyCount > 0 && !s.decoyActive) {
+      if (s.damageDecoys) {
+        s.hudMessage = 'TOWED DECOYS DAMAGED / INOP!';
+        s.hudMessageTimer = 2.2;
+      } else if (s.decoyCount > 0 && !s.decoyActive) {
         s.decoyCount -= 1;
         s.decoyActive = true;
         s.decoyTimer = 3.0; // Expires after ~20 C64 ticks (mr.asm:$F4A8)
@@ -566,11 +623,15 @@ export class FlightScreen {
         this.heardBayOpen = s.bayDoorsOpen;
         this.audio.playCockpitCue(s.bayDoorsOpen ? 'bayOpen' : 'bayClose');
       }
+      // Authentic C64 m.asm:$2722-$2738: steep bank >= 90 deg snaps Left/Right views back to Front cockpit
+      if ((s.cameraView === 'left' || s.cameraView === 'right') && Math.abs(s.roll) >= Math.PI * 0.5) {
+        s.cameraView = 'front';
+      }
       this.audio.updateEngine(s.engineRunning ? s.engineState : 0, s.airspeed, s.paused);
     } else {
       this.audio.updateEngine(0, 0, true);
       this.endDelay += dt;
-      if (this.endDelay >= 1.6) {
+      if (this.endDelay >= 2.0) {
         const stealthPercent =
           s.radarChecksInRange > 0.1
             ? Math.max(0, Math.min(100, Math.round((1 - s.radarChecksDetected / s.radarChecksInRange) * 100)))
@@ -586,6 +647,7 @@ export class FlightScreen {
           airKills: s.airKills,
           friendlyHits: s.friendlyHits,
           roeViolations: s.roeViolations,
+          missilesFiredAtPlayer: s.missilesFiredAtPlayer,
           stealthPercent,
           flightTimeSec: Math.round(s.elapsedSec),
           finalX: Math.round(s.x),

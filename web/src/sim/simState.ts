@@ -87,6 +87,10 @@ export interface ProjectileEntity {
   maxReleaseAlt: number;
   releaseAlt: number;
   homingType: 'radar' | 'ir' | 'none';
+  /** Launching ground SAM slot (so destroying/breaking radar lock cuts SAM guidance per mr.asm:$F784) */
+  sourceGroundSlot?: number;
+  /** True for C64 bit-$02 guided glide bombs (GBU-12 Paveway, Mk 20 Rockeye II) */
+  isGlideBomb?: boolean;
 }
 
 export interface ExplosionEffect {
@@ -220,24 +224,39 @@ export interface FlightSimState {
   radarChecksDetected: number; // $F138/$F139
   inFriendlyAirspace: boolean;
   rwrAlertLevel: number; // 0 = clear, 1 = search, 2 = lock, 3 = missile launch!
+  rwrSearchInRange: boolean; // $5B7D bit 3 ($08): low RWR ping
+  rwrDetected: boolean; // $5B7D bit 2 ($04): high RWR ping
+  rwrLocked: boolean; // $5B7D bit 0 ($01): solid orange RWR lock
   rwrThreatBearing: number | null; // radians relative to North
   rwrRangeNm: 100 | 25 | 12; // Center scope range ($CD0F)
   incomingMissileWarning: boolean;
+  incomingRadarMissile: boolean; // blinks RWR orange (sb.asm:$B8C2)
+  incomingIrMissile: boolean; // blinks INR orange ONLY (m.asm:$3E68)
   globalSamCooldown: number; // C64 $5609
 
-  // Damage flags ($83FA subsystem pairs)
+  // Two-tier C64 $83FA damage flags (4 x 2-bit pairs) & crippled-descent bailout state
   hullHp: number; // 0..100
-  damageFlightCtrl: boolean; // $03
-  damageBayDoors: boolean; // $0C
-  damageJammers: boolean; // $C0
+  hitsRemaining: number; // C64 $F1BB: 5 (No Crashes), 3 (Easy), 2 (Realistic)
+  damageFlightCtrl: boolean; // $03 != 0
+  damageFlightCtrlTier: 0 | 1 | 2; // 0=OK, 1=LGT (halved response), 2=HVY (+random pitch/roll jitter)
+  damageBayDoors: boolean; // $0C Tier 1: bay doors jammed in current open/closed state
+  damageFireCtrl: boolean; // $0C Tier 2: FIRE CNTL OUT (all bay weapons disabled)
+  damageFuelTank: boolean; // $30 != 0
+  damageJammers: boolean; // $C0 Tier 1: ECM & IRJ OUT
+  damageDecoys: boolean; // $C0 Tier 2: DECOYS OUT
+  crippledPlunge: boolean; // C64 $F13A: fatal damage -> flameout + uncontrollable plunge for live bailout
+  ejectSequenceTimer: number; // 2.0s "CANOPY BLOWN / HOLD ON!" pause before debrief
+  cmActiveTicks: number; // C64 countermeasure early-activation ticks (0..6) for damage scaling
 
   // Weapons & targeting
   bays: [BaySlotState, BaySlotState, BaySlotState, BaySlotState];
   activeBay: number; // 0..3
+  weaponsSafe: boolean; // C64 ACTIVE_WEAPON == $FF (required for 4x warp; clears all 5 bay lamps)
   selectedWeaponType: 'gun' | 'bomb' | 'missile' | 'special';
   targetMode: 'aa' | 'ag'; // $88 (<5 A/A blue, >=5 A/G green)
-  cannonAmmo: number; // 0..250
+  cannonAmmo: number; // C64 $028A = 650 rounds (25-round bursts)
   cannonCooldown: number;
+  targetTrackQuality: number; // C64 $7F (0..10 sustained seeker track quality)
   lockedTargetKind: 'ground' | 'air' | 'waypoint';
   lockedGroundSlot: number;
   lockedEnemyId: number | null;
@@ -270,6 +289,17 @@ export interface FlightSimState {
   hudMessageTimer: number;
   /** Brief "WEAPON RELEASED" HUD flash timer (sb.asm:$BA2F-$BA46, real seconds) */
   weaponReleasedTimer: number;
+  /** C64 under-nose 2-sprite missile launch plume animation timer (lh[7..26], sb.asm:$8A38) */
+  launchPlumeTimer: number;
+  /** C64 20mm Vulcan hit/miss spark sprite timer at lead pipper (lh[59..61], sb.asm:$8AE4) */
+  gunSparkTimer: number;
+  gunSparkHit: boolean;
+  /** Viewport shake + border strobe on hit/crash (sb.asm:$8782, m.asm:$2A8B) */
+  screenShakeTimer: number;
+  screenShakeMag: number;
+  borderFlashTimer: number;
+  /** Cold-start / landing shutdown radio state */
+  welcomeHomeShown: boolean;
   /** Tracks C64 IN_RECON_AREA ($05FF) transitions for "NOW OVER / LEAVING PHOTO AREA" */
   inReconArea: boolean;
   stallWarning: boolean;
@@ -279,7 +309,7 @@ export interface FlightSimState {
   rwrToneCooldown: number;
   bingoFuel: boolean;
 
-  // Combat / mission counters (exact C64 $CF32/$CF33/$CF34/$CF35)
+  // Combat / mission counters (exact C64 $CF32/$CF33/$CF34/$CF35 + $CF93)
   cameraFilm: number;
   reconTargetFilm: number;
   primaryDestroyed: boolean;
@@ -288,6 +318,7 @@ export interface FlightSimState {
   airKills: number; // hostile aircraft ($CF33)
   friendlyHits: number; // ($CF35)
   roeViolations: number; // Cold War (tension=0) unauthorized attack count
+  missilesFiredAtPlayer: number; // C64 $CF93 (drives Officers' Club routine banter pool!)
   aaaCooldown: number;
 
   // Termination state
@@ -542,7 +573,7 @@ export function createInitialFlightState(
     irjCooling: false,
     decoyActive: false,
     decoyTimer: 0,
-    decoyCount: 2,
+    decoyCount: 15, // Authentic C64 hd:$5B4C = $0F (15 Towed Decoys)
     chaffCount: 16,
     flareCount: 16,
     chaffTimer: 0,
@@ -552,22 +583,37 @@ export function createInitialFlightState(
     radarChecksDetected: 0,
     inFriendlyAirspace: true,
     rwrAlertLevel: 0,
+    rwrSearchInRange: false,
+    rwrDetected: false,
+    rwrLocked: false,
     rwrThreatBearing: null,
     rwrRangeNm: 25,
     incomingMissileWarning: false,
+    incomingRadarMissile: false,
+    incomingIrMissile: false,
     globalSamCooldown: 3,
 
     hullHp: 100,
+    hitsRemaining: [5, 3, 2][Math.max(0, Math.min(2, mission.config.landingMode))] ?? 3,
     damageFlightCtrl: false,
+    damageFlightCtrlTier: 0,
     damageBayDoors: false,
+    damageFireCtrl: false,
+    damageFuelTank: false,
     damageJammers: false,
+    damageDecoys: false,
+    crippledPlunge: false,
+    ejectSequenceTimer: 0,
+    cmActiveTicks: 0,
 
     bays,
     activeBay: 0,
+    weaponsSafe: false,
     selectedWeaponType: initWpnType,
     targetMode: mission.isAirToAir ? 'aa' : 'ag',
-    cannonAmmo: 250,
+    cannonAmmo: 650, // Authentic C64 j0..j4:$83EE = $028A (650 rounds, 25-round bursts)
     cannonCooldown: 0,
+    targetTrackQuality: 0,
     lockedTargetKind: mission.isAirToAir ? 'waypoint' : 'ground',
     lockedGroundSlot: mission.primaryTargetSlot,
     lockedEnemyId: null,
@@ -601,6 +647,13 @@ export function createInitialFlightState(
       : 'RUNWAY READY — ADVANCE THROTTLE (0/+) TO TAKE OFF',
     hudMessageTimer: 6.5,
     weaponReleasedTimer: 0,
+    launchPlumeTimer: 0,
+    gunSparkTimer: 0,
+    gunSparkHit: false,
+    screenShakeTimer: 0,
+    screenShakeMag: 0,
+    borderFlashTimer: 0,
+    welcomeHomeShown: false,
     inReconArea: false,
     stallWarning: false,
     stallWarningTimer: 0,
@@ -617,6 +670,7 @@ export function createInitialFlightState(
     airKills: 0,
     friendlyHits: 0,
     roeViolations: 0,
+    missilesFiredAtPlayer: 0,
     aaaCooldown: 2.0,
 
     ended: false,

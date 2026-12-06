@@ -215,8 +215,15 @@ export function stepFlightPhysics(
   }
 }
 
+export function computeDynamicStallSpeed(assets: GameAssets, state: FlightSimState): number {
+  const { weightFactor } = computeAircraftWeightFactor(assets, state);
+  const bankFactor = Math.abs(Math.sin(state.roll));
+  return Math.max(6, (10 + bankFactor * 18) * weightFactor - (state.flapsDown ? 4 : 0));
+}
+
 function applyControls(state: FlightSimState, input: SimInputState, realDt: number): void {
-  const controlAuth = state.damageFlightCtrl ? 0.58 : 1.0;
+  const ctrlTier = state.damageFlightCtrlTier > 0 ? state.damageFlightCtrlTier : state.damageFlightCtrl ? 1 : 0;
+  const controlAuth = ctrlTier === 2 ? 0.45 : ctrlTier === 1 ? 0.58 : 1.0;
   const sens = input.stickSensitivity ?? 1.0;
   const rollSpeed = 2.05 * controlAuth * sens;
   const pitchSpeed = 1.15 * controlAuth * sens;
@@ -226,6 +233,19 @@ function applyControls(state: FlightSimState, input: SimInputState, realDt: numb
     ? Number(Boolean(input.pitchUp)) - Number(Boolean(input.pitchDown)) : input.analogPitch ?? 0;
   const pitch = input.invertPitch ? -rawPitch : rawPitch;
   const manualStick = roll !== 0 || pitch !== 0;
+
+  // Authentic C64 m.asm:$2DF9-$2EA7: Heavy flight control damage ($03 Tier 2) injects random pitch/roll jitter
+  if (!state.onGround && ctrlTier >= 2) {
+    state.roll += (Math.random() - 0.5) * 0.65 * realDt;
+    state.pitch += (Math.random() - 0.5) * 0.32 * realDt;
+  }
+  // Authentic C64 m.asm:$2E63-$2EA7: Low-altitude high-speed buffeting (airspeed >= 24, 6 < Z < 52; 2x below Z=32)
+  if (!state.onGround && state.airspeed >= 24 && state.z > GROUND_Z && state.z < 52) {
+    const mult = state.z < 32 ? 2.0 : 1.0;
+    state.pitch += (Math.random() - 0.5) * 0.22 * mult * realDt;
+    state.screenShakeTimer = Math.max(state.screenShakeTimer, 0.12);
+    state.screenShakeMag = Math.max(state.screenShakeMag, 1.4 * mult);
+  }
 
   if (manualStick && state.autopilot) {
     state.autopilot = false;
@@ -405,8 +425,7 @@ function stepSimulationSlice(
   let aerodynamicStall = false;
   if (!state.onGround) {
     // Bank-angle stall rises from 10 (level/inverted) to 28 (90 deg knife-edge), scaled by aircraft weight, minus 4 with flaps
-    const bankFactor = Math.abs(Math.sin(state.roll));
-    const stallSpeed = Math.max(6, (10 + bankFactor * 18) * weightFactor - (state.flapsDown ? 4 : 0));
+    const stallSpeed = computeDynamicStallSpeed(assets, state);
     const wasStalling = state.stallWarning;
 
     // Hysteresis + 0.85s minimum warning hold prevents 1-frame 60 FPS flicker when wing-leveling
@@ -458,6 +477,11 @@ function stepSimulationSlice(
     const speedDeficitSink = Math.max(0, 23 - pitchUnits - state.airspeed) * 1.1;
     const stallSink = aerodynamicStall ? 14 : 0;
     vz = pitchClimb + (thrustLift + flapsLift - speedDeficitSink - stallSink) * 0.48;
+    // Authentic C64 m.asm:$32FC-$330C: fatal missile hit triggers uncontrollable -30/tick plunge for live bailout window!
+    if (state.crippledPlunge) {
+      state.pitch = Math.max(-0.95, state.pitch - 0.35 * dt);
+      vz = Math.min(vz, -180);
+    }
   }
 
   const dx = vx * dt;
@@ -481,7 +505,16 @@ function stepSimulationSlice(
       state.hudMessageTimer = 2.5;
       cb?.onPullUp?.();
     } else {
-      triggerCrash(assets, state, `CRASHED INTO ${hit.structure ?? 'MOUNTAIN'}`, cb, 1, state.z);
+      triggerCrash(
+        assets,
+        state,
+        state.crippledPlunge
+          ? 'AIRCRAFT DESTROYED BY ENEMY MISSILES — CRASHED BEFORE EJECTING'
+          : `CRASHED INTO ${hit.structure ?? 'MOUNTAIN'}`,
+        cb,
+        state.crippledPlunge ? 3 : 1,
+        state.z
+      );
     }
     return;
   }
@@ -542,12 +575,22 @@ function validateOnGroundState(
     return;
   }
 
+  // Authentic C64 sb.asm:$879F-$87B3: off-runway rough-ground rolling rumble
+  if (!rw && state.airspeed > 1) {
+    state.screenShakeTimer = Math.max(state.screenShakeTimer, 0.14);
+    state.screenShakeMag = Math.max(state.screenShakeMag, 2.4);
+  }
+
   // Mission completion after taking off and rolling to a stop (requires hasTakenOff!)
   if (state.hasTakenOff && state.airspeed < 1.5 && (!state.engineRunning || state.engineState <= 8 || state.speedBrake || state.arrestedOnCarrier)) {
     state.ended = true;
     state.endPilotStatus = 0;
     const zoneCode = classifyLandingZone(assets, state.mission.config.region, state.x, state.y);
     if (rw && (state.inFriendlyAirspace || zoneCode !== 3)) {
+      state.welcomeHomeShown = true;
+      state.rightMfdMode = 'R';
+      state.radioLog.push('WELCOME HOME!');
+      if (state.radioLog.length > 5) state.radioLog.shift();
       state.endOutcomeCode = 0;
       state.endReason = rw.is_carrier
         ? 'SAFE CARRIER ARRESTED LANDING'
@@ -569,6 +612,11 @@ function handleTouchdown(
   state: FlightSimState,
   cb?: PhysicsCallbacks
 ): void {
+  // C64 mr.asm:$FA9F / D_BC7E cause 3: hitting terrain during crippled-aircraft plunge without ejecting
+  if (state.crippledPlunge) {
+    triggerCrash(assets, state, 'AIRCRAFT DESTROYED BY ENEMY MISSILES — CRASHED BEFORE EJECTING', cb, 3);
+    return;
+  }
   const landingMode = state.mission.config.landingMode; // 0=No Crashes, 1=Easy, 2=Realistic
   const rw = findRunwayUnderPoint(state, state.x, state.y);
   const { col, row } = worldToTileCell(state.x, state.y);
@@ -725,6 +773,9 @@ export function triggerCrash(
   state.z = impactZ;
   state.airspeed = 0;
   state.ended = true;
+  state.screenShakeTimer = 0.85;
+  state.screenShakeMag = 9;
+  state.borderFlashTimer = 0.7;
   // Exact C64 D_BC7E death cause codes: 1=impact, 2=fuel out, 3=missile, 4=runway crash, 5=failed eject
   state.endPilotStatus = pilotStatus === 1 && state.fuel <= 0 ? 2 : pilotStatus;
   state.endOutcomeCode = classifyLandingZone(assets, state.mission.config.region, state.x, state.y);
@@ -761,6 +812,14 @@ export function triggerEjection(assets: GameAssets, state: FlightSimState): void
     survivalProb = 1.0;
   }
 
+  state.rightMfdMode = 'R';
+  state.radioLog.push('CANOPY BLOWN!');
+  state.radioLog.push('HOLD ON!');
+  while (state.radioLog.length > 5) state.radioLog.shift();
+  state.hudMessage = 'CANOPY BLOWN — HOLD ON!';
+  state.hudMessageTimer = 3.0;
+  state.screenShakeTimer = 0.65;
+  state.screenShakeMag = 6;
   state.ended = true;
   if (Math.random() > survivalProb) {
     state.endPilotStatus = 5; // C64 ejection fatality code ($A13B)

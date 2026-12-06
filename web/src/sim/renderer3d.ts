@@ -21,6 +21,7 @@ import {
   GROUND_Z,
   SPEED_TO_WORLD_UNITS,
   altitudeFeet,
+  computeDynamicStallSpeed,
   computeRunwayHeadingError,
   shortestAngleDiff,
   worldToTileCell,
@@ -471,6 +472,13 @@ export function render3DViewport(
   ctx.rect(0, 0, vw, vh);
   ctx.clip();
 
+  // Authentic C64 hit/crash/buffeting/rough-ground vertical viewport shake (`sb.asm:$8782-$87B3`)
+  if (state.screenShakeTimer > 0) {
+    const amp = state.screenShakeMag * scale * Math.min(1, state.screenShakeTimer * 2.5);
+    const dyShake = Math.sin(state.uiClockSec * 95) * amp;
+    ctx.translate(0, Math.round(dyShake));
+  }
+
   const region = state.mission.config.region;
   const isNight = state.mission.isNight;
   const pal = resolveTheaterPalette(assets.palettes[region], region, isNight);
@@ -826,16 +834,26 @@ export function render3DViewport(
 
     const sp = projectCam(cam, pc);
     if (!sp) continue;
-    // Compact exhaust dot (don't use lh[10..15] ground mushroom clouds!)
+    // Authentic C64 distance-bucketed missile plume sprites (`mr.asm:$F956`: lh[27..31] player, lh[54..58] enemy)
     const isEnemy = p.kind === 'enemy_sam' || p.kind === 'enemy_aam';
-    const r = Math.max(1.5, scale * Math.min(3.5, 500 / Math.max(120, pc.z)));
-    ctx.fillStyle = isEnemy ? C64_PALETTE[10] : C64_PALETTE[7];
-    ctx.beginPath();
-    ctx.arc(sp.sx, sp.sy, r, 0, Math.PI * 2);
-    ctx.fill();
+    if (p.kind === 'player_bomb') {
+      const r = Math.max(1.5, scale * Math.min(3.0, 420 / Math.max(120, pc.z)));
+      ctx.fillStyle = C64_PALETTE[7];
+      ctx.beginPath();
+      ctx.arc(sp.sx, sp.sy, r, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      const distBucket = Math.min(4, Math.floor(pc.z / 750));
+      const sprIdx = (isEnemy ? 54 : 27) + distBucket;
+      const flicker = Math.floor(state.uiClockSec * 24) % 2 === 0;
+      const col = isEnemy
+        ? flicker ? C64_PALETTE[10] : C64_PALETTE[8]
+        : flicker ? C64_PALETTE[7] : C64_PALETTE[1];
+      drawLhSprite(ctx, assets, sprIdx, sp.sx, sp.sy, col, Math.max(0.65, scale * 0.8));
+    }
   }
 
-  // 5. Render Explosions / Flak / Chaff / Flares using verified `lh` sprite banks!
+  // 5. Render Explosions / Flak / Chaff / Flares using exact C64 `lh` sprite banks!
   const sortedFx = state.effects
     .map((fx) => ({ fx, c: worldToCam(cam, fx.x, fx.y, fx.z) }))
     .filter((item) => item.c.z > 12 && item.c.z < 8500)
@@ -845,23 +863,40 @@ export function render3DViewport(
     const sp = projectCam(cam, fc);
     if (!sp) continue;
     const frac = Math.min(0.99, fx.age / fx.duration);
-    // Verified `lh` animation banks:
-    //  - Fireballs / ground explosions: lh[7..22]
-    //  - Flak / chaff / flare bursts:   lh[47..53]
-    const sprIdx =
-      fx.kind === 'explosion'
-        ? 7 + Math.floor(frac * 15)
-        : 47 + Math.floor(frac * 6);
+    const frame = Math.min(6, Math.floor(frac * 7));
+    const flicker = Math.floor(state.uiClockSec * 30) % 2 === 0;
     const col =
       fx.kind === 'chaff'
         ? C64_PALETTE[15]
         : fx.kind === 'flare'
           ? C64_PALETTE[7]
-          : frac < 0.4
-            ? C64_PALETTE[7]
-            : C64_PALETTE[10];
-    const sz = Math.max(0.65, scale * Math.min(1.8, 900 / Math.max(200, fc.z)));
-    drawLhSprite(ctx, assets, sprIdx, sp.sx, sp.sy, col, sz);
+          : frac < 0.35
+            ? flicker ? C64_PALETTE[1] : C64_PALETTE[7]
+            : flicker ? C64_PALETTE[8] : C64_PALETTE[10];
+    const sz = Math.max(0.65, scale * Math.min(1.6, 950 / Math.max(220, fc.z)));
+    if (fx.kind === 'explosion' && fc.z < 2400) {
+      // Authentic C64 48x21 two-sprite stitched explosion: lh[33..39] left + lh[40..46] right (`sb.asm:$8964`)
+      const leftIdx = 33 + frame;
+      const rightIdx = 40 + frame;
+      const halfSpan = 12 * sz;
+      drawLhSprite(ctx, assets, leftIdx, sp.sx - halfSpan * 0.5, sp.sy, col, sz);
+      drawLhSprite(ctx, assets, rightIdx, sp.sx + halfSpan * 0.5, sp.sy, col, sz);
+    } else {
+      // Distant air explosions & flak/chaff/flare bursts: lh[47..53] (`sb.asm:$98CA`)
+      drawLhSprite(ctx, assets, 47 + frame, sp.sx, sp.sy, col, sz);
+    }
+  }
+
+  // 5b. Authentic C64 2-sprite under-nose missile launch plume (`sb.asm:$8A38`: lh[7..16] top + lh[17..26] bottom)
+  if (state.cameraView === 'front' && state.launchPlumeTimer > 0) {
+    const pFrac = 1 - Math.min(1, state.launchPlumeTimer / 0.52);
+    const pFrame = Math.min(9, Math.floor(pFrac * 10));
+    const pCol = pFrame < 4 ? C64_PALETTE[7] : C64_PALETTE[8];
+    const px = vw * 0.5;
+    const pyTop = vh - 26 * scale;
+    const pyBot = vh - 9 * scale;
+    drawLhSprite(ctx, assets, 7 + pFrame, px, pyTop, pCol, scale * 0.95);
+    drawLhSprite(ctx, assets, 17 + pFrame, px, pyBot, pCol, scale * 0.95);
   }
 
   // 6. Front-View F-19 HUD Overlay
@@ -881,6 +916,15 @@ export function render3DViewport(
       scale * 0.85,
       'center'
     );
+  }
+
+  // Authentic C64 hit/crash border flash strobe (`sb.asm:$8782`, `D_8510`: red/orange/yellow)
+  if (state.borderFlashTimer > 0) {
+    const strobeCols = [C64_PALETTE[2], C64_PALETTE[8], C64_PALETTE[7], C64_PALETTE[10]];
+    const bCol = strobeCols[Math.floor(state.uiClockSec * 28) % strobeCols.length];
+    ctx.strokeStyle = bCol;
+    ctx.lineWidth = Math.max(2, 3 * scale);
+    ctx.strokeRect(1.5 * scale, 1.5 * scale, vw - 3 * scale, vh - 3 * scale);
   }
 
   // Pause menu overlay works in all camera views (F1-F4)
@@ -1439,6 +1483,17 @@ function drawAirspeedTape(
   ctx.lineTo(axisX, top + height);
   ctx.stroke();
 
+  // Authentic C64 HUD dynamic Stall-Margin Bar along the left airspeed rail (`sb.asm:$BE0C-$BE2C`)
+  if (!state.onGround) {
+    const stallKts = computeDynamicStallSpeed(assets, state) * 10;
+    const stallY = midY - (stallKts - knots) * pxPerKt;
+    if (stallY < top + height) {
+      const barTop = Math.max(top, stallY);
+      ctx.fillStyle = state.stallWarning ? C64_PALETTE[2] : C64_PALETTE[10];
+      ctx.fillRect(axisX + 0.5 * scale, barTop, 2.2 * scale, top + height - barTop);
+    }
+  }
+
   // Scrolling ticks every 50 kts, labels every 100 kts
   const minStep = Math.max(0, Math.floor((knots - 200) / 50));
   const maxStep = Math.ceil((knots + 200) / 50);
@@ -1598,10 +1653,12 @@ function drawHudOverlay(
     const proj = projectHudTargetClamped(cam, lockedEnemy.x, lockedEnemy.y, lockedEnemy.z, scale);
     lockedRangeNm = proj.rangeNm;
     const aamReady = activeWdef?.category === 'air_to_air' && airReleaseCue(state, activeWdef).ready;
-    const sprIdx = proj.clamped ? 0 : aamReady ? 1 : 0;
-    drawLhSprite(ctx, assets, sprIdx, proj.sx, proj.sy, proj.clamped ? C64_PALETTE[7] : C64_PALETTE[10], scale * 0.8);
+    // Authentic C64 target lock box morph (`sb.asm:$8CC6`, `$EB85`): lh[0] off-axis -> lh[2] in-FOV -> lh[3] locked!
+    const sprIdx = proj.clamped ? 0 : aamReady ? 3 : 2;
+    const boxCol = proj.clamped ? C64_PALETTE[7] : aamReady ? C64_PALETTE[7] : C64_PALETTE[10];
+    drawLhSprite(ctx, assets, sprIdx, proj.sx, proj.sy, boxCol, scale * 0.8);
 
-    // Cannon / close-in A/A lead-computing pipper (`mr.asm:$F9D8` `COMPUTE_MISSILE_LEAD_ANGLES`)
+    // Cannon / close-in A/A lead-computing pipper (`mr.asm:$F9D8` + `sb.asm:$8AE4` lh[3] pipper & lh[59..61] sparks)
     if (!proj.clamped && (state.selectedWeaponType === 'gun' || proj.rangeNm < 1.8)) {
       const dist3d = proj.rangeNm * 650;
       const eSpd = lockedEnemy.speed * SPEED_TO_WORLD_UNITS;
@@ -1621,10 +1678,12 @@ function drawHudOverlay(
           ctx.lineTo(lp.sx, lp.sy);
           ctx.stroke();
           ctx.setLineDash([]);
-          ctx.beginPath();
-          ctx.arc(lp.sx, lp.sy, 3.2 * scale, 0, Math.PI * 2);
-          ctx.stroke();
-          drawLhSprite(ctx, assets, 7, lp.sx, lp.sy, C64_PALETTE[7], scale * 0.7);
+          drawLhSprite(ctx, assets, 3, lp.sx, lp.sy, C64_PALETTE[7], scale * 0.65);
+          if (state.gunSparkTimer > 0) {
+            const sparkIdx = 59 + (Math.floor(state.uiClockSec * 36) % 3);
+            const sparkCol = state.gunSparkHit ? C64_PALETTE[7] : C64_PALETTE[0];
+            drawLhSprite(ctx, assets, sparkIdx, lp.sx, lp.sy, sparkCol, scale * 0.85);
+          }
         }
       }
     }
@@ -1633,9 +1692,15 @@ function drawHudOverlay(
     if (gt && gt.alive) {
       const proj = projectHudTargetClamped(cam, gt.x, gt.y, 12, scale);
       lockedRangeNm = proj.rangeNm;
-      const sprIdx = proj.clamped ? 0 : 1;
-      drawLhSprite(ctx, assets, sprIdx, proj.sx, proj.sy, C64_PALETTE[7], scale * 0.78);
+      const agReady = activeWdef?.category === 'guided_air_to_ground' && groundReleaseCue(state, activeWdef).ready;
+      const sprIdx = proj.clamped ? 0 : agReady ? 6 : 5;
+      drawLhSprite(ctx, assets, sprIdx, proj.sx, proj.sy, agReady ? C64_PALETTE[13] : C64_PALETTE[7], scale * 0.78);
     }
+  }
+  // Center gun spark when firing without an air lock
+  if (state.gunSparkTimer > 0 && state.lockedTargetKind !== 'air') {
+    const sparkIdx = 59 + (Math.floor(state.uiClockSec * 36) % 3);
+    drawLhSprite(ctx, assets, sparkIdx, cx, cy, state.gunSparkHit ? C64_PALETTE[7] : C64_PALETTE[15], scale * 0.8);
   }
 
   // 2. Center F-19 Boresight Watermark + Authentic C64 `lh[0..6]` Weapon Mode Reticle (`sb.asm:$8CC6`)

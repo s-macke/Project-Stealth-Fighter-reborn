@@ -30,7 +30,9 @@ const RANGE_ATTEN_TBL = [17, 27, 17, 13, 10, 8, 6, 4, 3, 2, 1, 1, 1, 1, 1] as co
 export interface CombatCallbacks {
   onWeaponFire?: (kind: 'cannon' | 'missile' | 'bomb' | 'camera' | 'fuel') => void;
   onExplosion?: () => void;
+  onRadarInRange?: () => void;
   onRadarSearch?: () => void;
+  onRadarClear?: () => void;
   onSamAlert?: (urgent: boolean) => void;
   onHitPlayer?: () => void;
 }
@@ -74,6 +76,22 @@ export function stepCombatAndStealth(
   const dt = realDt * state.timeCompression;
   if (state.weaponReleasedTimer > 0) {
     state.weaponReleasedTimer = Math.max(0, state.weaponReleasedTimer - realDt);
+  }
+  if (state.launchPlumeTimer > 0) {
+    state.launchPlumeTimer = Math.max(0, state.launchPlumeTimer - realDt);
+  }
+  if (state.gunSparkTimer > 0) {
+    state.gunSparkTimer = Math.max(0, state.gunSparkTimer - realDt);
+  }
+  if (state.screenShakeTimer > 0) {
+    state.screenShakeTimer = Math.max(0, state.screenShakeTimer - realDt);
+  }
+  if (state.borderFlashTimer > 0) {
+    state.borderFlashTimer = Math.max(0, state.borderFlashTimer - realDt);
+  }
+  if (state.ejectSequenceTimer > 0) {
+    state.ejectSequenceTimer = Math.max(0, state.ejectSequenceTimer - realDt);
+    return;
   }
 
   // Track C64 IN_RECON_AREA ($05FF, mr.asm:$F9DB) transitions for authentic hd photo-area alerts
@@ -135,7 +153,15 @@ export function stepCombatAndStealth(
   if (state.bayDoorsOpen) y += 3;
   if (state.gearDown) y += 3;
   if (state.targetMode === 'aa') y += 6;
-  if (state.damageFlightCtrl || state.damageBayDoors || state.damageJammers || state.fuelLeak > 0) {
+  if (
+    state.damageFlightCtrl ||
+    state.damageFlightCtrlTier > 0 ||
+    state.damageBayDoors ||
+    state.damageFireCtrl ||
+    state.damageJammers ||
+    state.damageDecoys ||
+    state.fuelLeak > 0
+  ) {
     y += 1;
   }
   // Verified sb.asm:$B980-$B990: active ECM/Decoy (+2) & IRJ (+1) INCREASE radar/IR visibility!
@@ -154,6 +180,9 @@ export function stepCombatAndStealth(
   }
 
   let highestAlert = 0;
+  let anyRadarInRange = false;
+  let anyRadarDetected = false;
+  let anyRadarLocked = false;
   let closestThreatBearing: number | null = null;
   let closestThreatDist = Infinity;
   let activeEnemyMissiles = 0;
@@ -206,6 +235,7 @@ export function stepCombatAndStealth(
       }
 
       site.emitting = !site.samIsIr;
+      if (site.emitting) anyRadarInRange = true;
       state.radarChecksInRange += dt;
 
       // Exact C64 log-domain return score: (gain * rcsScale / 32) * rangeAtten vs threshold
@@ -223,8 +253,14 @@ export function stepCombatAndStealth(
           closestThreatDist = dist;
           closestThreatBearing = bearing;
         }
-        if (site.lockLevel >= 28) highestAlert = Math.max(highestAlert, 1);
-        if (site.lockLevel >= 65) highestAlert = Math.max(highestAlert, 2);
+        if (site.lockLevel >= 28) {
+          highestAlert = Math.max(highestAlert, 1);
+          anyRadarDetected = true;
+        }
+        if (site.lockLevel >= 65) {
+          highestAlert = Math.max(highestAlert, 2);
+          anyRadarLocked = true;
+        }
 
         // SAM Launch check with shared global cooldown ($5609), missile cap ($F0A9),
         // and linked launcher count (sb.asm:$8EF5-$8F02: silenced if all linked launchers destroyed)
@@ -309,6 +345,7 @@ export function stepCombatAndStealth(
         continue;
       }
 
+      anyRadarInRange = true;
       state.radarChecksInRange += dt;
 
       const rangeAtten = RANGE_ATTEN_TBL[distBucket];
@@ -325,8 +362,14 @@ export function stepCombatAndStealth(
           closestThreatDist = dist;
           closestThreatBearing = bearing;
         }
-        if (enemy.lockLevel >= 28) highestAlert = Math.max(highestAlert, 1);
-        if (enemy.lockLevel >= 65) highestAlert = Math.max(highestAlert, 2);
+        if (enemy.lockLevel >= 28) {
+          highestAlert = Math.max(highestAlert, 1);
+          anyRadarDetected = true;
+        }
+        if (enemy.lockLevel >= 65) {
+          highestAlert = Math.max(highestAlert, 2);
+          anyRadarLocked = true;
+        }
       } else {
         enemy.lockLevel = Math.max(0, enemy.lockLevel - 28 * dt);
       }
@@ -343,12 +386,40 @@ export function stepCombatAndStealth(
   // Exact C64 radar-net vectoring flag (`$5C != 0`) before incoming missile override
   const radarNetDetected = highestAlert >= 1;
 
-  const incomingThreat = state.projectiles.some(
-    (p) => p.kind === 'enemy_sam' || p.kind === 'enemy_aam'
+  const incomingRadar = state.projectiles.some(
+    (p) => (p.kind === 'enemy_sam' || p.kind === 'enemy_aam') && p.homingType === 'radar'
   );
+  const incomingIr = state.projectiles.some(
+    (p) => (p.kind === 'enemy_sam' || p.kind === 'enemy_aam') && p.homingType === 'ir'
+  );
+  const incomingThreat = incomingRadar || incomingIr;
   state.incomingMissileWarning = incomingThreat;
-  if (incomingThreat) highestAlert = 3;
+  state.incomingRadarMissile = incomingRadar;
+  state.incomingIrMissile = incomingIr;
+  if (incomingThreat) {
+    highestAlert = 3;
+    const cmOn =
+      (incomingRadar && (state.ecmActive || state.decoyActive || state.chaffTimer > 0)) ||
+      (incomingIr && (state.irJammerActive || state.decoyActive || state.flareTimer > 0));
+    if (cmOn) {
+      state.cmActiveTicks = Math.min(6, state.cmActiveTicks + 7.0 * dt);
+    }
+  } else {
+    state.cmActiveTicks = 0;
+  }
 
+  const wasInRange = state.rwrSearchInRange;
+  state.rwrSearchInRange = anyRadarInRange;
+  state.rwrDetected = anyRadarDetected;
+  state.rwrLocked = anyRadarLocked;
+
+  // C64 Voice 3 4-tier RWR audio & explicit threat-clear silence (sb.asm:$B8D7-$B928, $C766)
+  if (highestAlert === 0 && !anyRadarInRange && (state.rwrAlertLevel > 0 || wasInRange)) {
+    cb?.onRadarClear?.();
+  } else if (highestAlert === 0 && anyRadarInRange && !wasInRange && state.rwrToneCooldown <= 0) {
+    state.rwrToneCooldown = 1.4;
+    cb?.onRadarInRange?.();
+  }
   if (highestAlert === 1 && state.rwrAlertLevel === 0) cb?.onRadarSearch?.();
   if (highestAlert === 2 && state.rwrAlertLevel < 2 && state.rwrToneCooldown <= 0) {
     state.rwrToneCooldown = 1.2;
@@ -422,6 +493,7 @@ function spawnEnemySam(state: FlightSimState, site: GroundTargetState): void {
   const hdg = wrapAngle(Math.atan2(dx, dy));
   // Verified mr.asm:$F7DD-$F86B: SAM speed byte is world units per C64 tick (~7 Hz),
   // and record[4] is flight lifetime in C64 ticks.
+  state.missilesFiredAtPlayer += 1;
   const speed = (site.samSpeed > 0 ? site.samSpeed : 45) * C64_TICKS_PER_SEC;
   const ttl = site.samFlightTicks > 0 ? site.samFlightTicks / C64_TICKS_PER_SEC : 14;
   state.projectiles.push({
@@ -446,6 +518,7 @@ function spawnEnemySam(state: FlightSimState, site: GroundTargetState): void {
     maxReleaseAlt: 9999,
     releaseAlt: GROUND_Z,
     homingType: site.samIsIr ? 'ir' : 'radar',
+    sourceGroundSlot: site.slot,
   });
 }
 
@@ -872,6 +945,7 @@ function stepEnemyAircraft(
     enemy.lockLevel = 50;
     state.globalSamCooldown = 11 - state.mission.config.tension * 2.5;
     // Exact C64 m.asm:$3E41 (`$F0AB` IR vs Radar AAM range split)
+    state.missilesFiredAtPlayer += 1;
     const isIr = liveDistBucket <= enemy.irSplitBucket || liveDist <= 1600;
     const mSpd = 84 * SPEED_TO_WORLD_UNITS;
     state.projectiles.push({
@@ -1085,8 +1159,21 @@ export function fireActiveBayWeapon(
     return;
   }
 
-  if (state.damageBayDoors) {
-    state.hudMessage = 'WEAPONS BAY DOORS JAMMED BY BATTLE DAMAGE!';
+  if (state.weaponsSafe) {
+    state.hudMessage = 'WEAPONS SAFE — SELECT A BAY (TAB) OR GUN (X)';
+    state.hudMessageTimer = 2.0;
+    return;
+  }
+
+  // C64 $83FA Tier 2 (`FIRE CNTL: OUT`) disables all bay weapons even when doors are open!
+  if (state.damageFireCtrl) {
+    state.hudMessage = 'FIRE CONTROL DAMAGED / OUT — BAY WEAPONS INOP!';
+    state.hudMessageTimer = 2.5;
+    return;
+  }
+  // C64 $83FA Tier 1 (`BAY DOORS: JAM`): jammed in current state — if already OPEN, can still fire!
+  if (state.damageBayDoors && !state.bayDoorsOpen) {
+    state.hudMessage = 'WEAPONS BAY DOORS JAMMED CLOSED BY BATTLE DAMAGE!';
     state.hudMessageTimer = 2.5;
     return;
   }
@@ -1119,6 +1206,8 @@ export function fireActiveBayWeapon(
   const isAam = wdef.category === 'air_to_air';
   const isGuided = wdef.is_guided;
   const isBomb = wdef.category === 'bomb_unguided';
+  // Authentic C64 mr.asm:$F309-$F31A: bit 1 ($02) marks guided glide bombs (GBU-12 Paveway id=6 & Mk 20 Rockeye II id=11)
+  const isGlideBomb = isGuided && !isAam && ((wdef.guidance_params_CE62_CE57?.[5] ?? 0) & 0x02) !== 0;
 
   // Validate C64 limits BEFORE opening bay doors or expending ordnance
   if (isBomb && Math.abs(state.roll) > Math.PI * 0.5) {
@@ -1161,10 +1250,14 @@ export function fireActiveBayWeapon(
 
   // Open bay doors now that release is valid
   state.bayDoorsOpen = true;
-  state.bayDoorTimer = 2.6;
+  state.bayDoorTimer = state.damageBayDoors ? 999 : 2.6;
   state.weaponReleasedTimer = 1.2;
+  if (!isBomb && !isGlideBomb) {
+    // Authentic C64 sb.asm:$8A38 under-nose 2-sprite rocket launch plume (lh[7..26])
+    state.launchPlumeTimer = 0.52;
+  }
   bay.ammo -= 1;
-  cb?.onWeaponFire?.(isBomb ? 'bomb' : 'missile');
+  cb?.onWeaponFire?.(isBomb || isGlideBomb ? 'bomb' : 'missile');
 
   const rangeSpec = getWeaponRangeSpec(wdef);
 
@@ -1199,6 +1292,7 @@ export function fireActiveBayWeapon(
     maxReleaseAlt: wdef.max_release_alt_CF64,
     releaseAlt: state.z,
     homingType: isAam ? (wdef.id === 0 ? 'ir' : 'radar') : 'none',
+    isGlideBomb,
   });
 
   state.hudMessage = `${wdef.hud_name} AWAY! (${bay.ammo} LEFT)`;
@@ -1206,8 +1300,11 @@ export function fireActiveBayWeapon(
 }
 
 function fireCannonRound(state: FlightSimState): void {
-  state.cannonAmmo = Math.max(0, state.cannonAmmo - 1);
-  state.cannonCooldown = 0.09;
+  // Authentic C64 sb.asm:$A833 (SBC #$19 = 25-round bursts out of 650 rounds)
+  state.cannonAmmo = Math.max(0, state.cannonAmmo - 25);
+  state.cannonCooldown = 0.24;
+  state.gunSparkTimer = 0.18;
+  state.gunSparkHit = false;
 
   // Exact isotropic 3D boresight unit vector matching renderer3d.ts `buildOrientationBasis`
   // (No 0.25 Z compression — cannon tracers now fly dead-straight along crosshair at ANY pitch/roll!)
@@ -1291,13 +1388,29 @@ function stepProjectiles(
           const d3 = Math.max(1, Math.hypot(dx, dy, dz));
           p.vx = (dx / d3) * p.speed;
           p.vy = (dy / d3) * p.speed;
-          p.vz = (dz / d3) * p.speed;
+          // C64 mr.asm:$F63B-$F66A: glide bombs (Paveway/Rockeye) glide downward without climbing
+          const rawVz = (dz / d3) * p.speed;
+          p.vz = p.isGlideBomb ? Math.min(-18, rawVz) : rawVz;
           p.heading = wrapAngle(Math.atan2(dx, dy));
+        } else {
+          // C64 sb.asm:$8F42-$8F55: target already destroyed -> second missile goes ballistic
+          p.isGuided = false;
         }
       }
     } else if (p.kind === 'player_bomb') {
       p.vz -= 42 * dt; // Gravity in C64 Z units
     } else if (p.kind === 'enemy_sam' || p.kind === 'enemy_aam') {
+      // Authentic C64 mr.asm:$F784-$F793 / $F9A7-$F9BC:
+      // Radar-guided SAM immediately loses guidance if its launching radar dies or loses lock!
+      if (p.kind === 'enemy_sam' && p.isGuided && p.homingType === 'radar' && p.sourceGroundSlot !== undefined) {
+        const src = findGroundTargetBySlot(state, p.sourceGroundSlot);
+        if (!src || !src.alive || src.radarDisabled || src.lockLevel < 28) {
+          p.isGuided = false;
+          state.hudMessage = 'SAM LOST RADAR LOCK — MISSILE BALLISTIC!';
+          state.hudMessageTimer = 2.5;
+          pushRadioLog(state, 'SAM LOCK BROKEN!');
+        }
+      }
       // Verified mr.asm:$F766-$F793: Decoy works against BOTH radar & IR missiles!
       const spoofedRadar =
         p.homingType === 'radar' &&
@@ -1306,7 +1419,7 @@ function stepProjectiles(
         p.homingType === 'ir' &&
         (state.flareTimer > 0 || state.irJammerActive || state.decoyActive);
 
-      if ((spoofedRadar || spoofedIr) && Math.random() < 0.8 * dt) {
+      if (p.isGuided && (spoofedRadar || spoofedIr) && Math.random() < 0.8 * dt) {
         p.isGuided = false;
         state.hudMessage = spoofedRadar ? 'MISSILE SPOOFED BY ECM/DECOY!' : 'IR MISSILE DECOYED!';
         state.hudMessageTimer = 2.5;
@@ -1387,12 +1500,22 @@ function stepProjectiles(
         const hitRad = p.kind === 'player_cannon' ? 115 : 155;
         if (d < hitRad) {
           e.hp -= p.kind === 'player_cannon' ? 1 : 3;
+          if (p.kind === 'player_cannon') {
+            state.gunSparkTimer = 0.22;
+            state.gunSparkHit = true;
+          }
           consumed = true;
           state.effects.push({ x: e.x, y: e.y, z: e.z, age: 0, duration: 1.1, kind: 'explosion' });
           cb?.onExplosion?.();
           if (e.hp <= 0) {
             e.active = false;
+            // C64 sb.asm:$8F42: any other missile tracking this killed aircraft goes ballistic
+            for (const other of state.projectiles) {
+              if (other !== p && other.targetEnemyId === e.id) other.isGuided = false;
+            }
             if (state.lockedEnemyId === e.id) state.lockedEnemyId = null;
+            state.rightMfdMode = 'R';
+            pushRadioLog(state, 'ENEMY RADIO BDA:');
             if (state.mission.isAirToAir && !state.primaryDestroyed) {
               // Verified ng.asm:$A176: Primary air kill counts as Primary, not double-counted in airKills!
               state.primaryDestroyed = true;
@@ -1489,6 +1612,13 @@ function checkGroundImpact(
     // Target destroyed — clear WORLD_ALIVE_MASK bit so 3D renderer swaps in crater model!
     t.alive = false;
     t.emitting = false;
+    // C64 sb.asm:$BC36 auto-interrupts Right MFD to R (Radio) on combat BDA!
+    state.rightMfdMode = 'R';
+    pushRadioLog(state, 'ENEMY RADIO BDA:');
+    // C64 sb.asm:$8F42: any other in-flight missile targeting this slot goes ballistic
+    for (const other of state.projectiles) {
+      if (other.targetGroundSlot === t.slot) other.isGuided = false;
+    }
     const bitMask = maskBits[t.maskBitIndex] ?? 0x7f;
     if (state.aliveMask[t.worldRow] && state.aliveMask[t.worldRow][t.worldCol] !== undefined) {
       state.aliveMask[t.worldRow][t.worldCol] &= bitMask;
@@ -1580,14 +1710,36 @@ function applyPlayerDamage(
   subsystemDamageChance = 1.0
 ): void {
   cb?.onHitPlayer?.();
+  // Authentic C64 hit screen shake + red/orange/yellow border strobe (sb.asm:$8782, mr.asm:$FA90)
+  state.screenShakeTimer = Math.max(state.screenShakeTimer, 0.55);
+  state.screenShakeMag = Math.max(state.screenShakeMag, dmg >= 30 ? 7 : 3);
+  state.borderFlashTimer = Math.max(state.borderFlashTimer, 0.45);
+
   if (state.mission.config.landingMode === 0) {
     state.hudMessage = `HIT BY ${source} — NO-CRASH ARMOR ABSORBED DAMAGE`;
     state.hudMessageTimer = 3.0;
     return;
   }
-  state.hullHp = Math.max(0, state.hullHp - dmg);
-  if (state.hullHp <= 0) {
-    // Exact C64 D_BC7E death cause code 3: "Your aircraft, destroyed by enemy missiles, crashed before you ejected."
+  // C64 mr.asm:$FA74-$FA9B: early countermeasure activation (0..6 ticks) scales missile damage down
+  const cmMitigation = dmg >= 30 ? Math.max(0.15, 1 - Math.floor(state.cmActiveTicks) * 0.16) : 1;
+  const scaledDmg = Math.round(dmg * cmMitigation);
+  state.hullHp = Math.max(0, state.hullHp - scaledDmg);
+  if (dmg >= 30 && state.cmActiveTicks < 5) {
+    state.hitsRemaining = Math.max(0, state.hitsRemaining - 1);
+  }
+  if (state.hullHp <= 0 || (dmg >= 30 && state.hitsRemaining <= 0)) {
+    // Authentic C64 mr.asm:$FA9F / m.asm:$32FC: fatal missile hit triggers crippled plunge for live EJECT window!
+    if (!state.onGround && state.z > GROUND_Z + 18) {
+      state.crippledPlunge = true;
+      state.fuel = 0;
+      state.engineRunning = false;
+      state.engineState = 0;
+      state.rightMfdMode = 'R';
+      state.hudMessage = `CRITICAL HIT BY ${source}! ENGINE OUT — EJECT NOW (SHIFT+E)!`;
+      state.hudMessageTimer = 6.0;
+      pushRadioLog(state, 'MAYDAY! EJECT!');
+      return;
+    }
     triggerCrash(assets, state, `SHOT DOWN BY ${source}`, cb, 3);
     return;
   }
@@ -1596,26 +1748,47 @@ function applyPlayerDamage(
     state.hudMessageTimer = 2.0;
     return;
   }
-  // Exact 4 C64 $83FA damage pairs: Flight Controls, Bay Doors, Fuel Leak, Jammers
+  // Exact 4 two-tier C64 $83FA damage pairs:
+  //  1. FLGT CNTL (OK -> LGT -> HVY + random roll/pitch jitter)
+  //  2. BAY DOORS (Tier 1: JAM in current state) -> FIRE CNTL (Tier 2: OUT)
+  //  3. FUEL TANK (leak 3 -> 6)
+  //  4. JAMMERS (Tier 1: OUT) -> DECOYS (Tier 2: OUT)
   const r = Math.random();
+  state.rightMfdMode = 'S';
   if (r < 0.25) {
+    state.damageFuelTank = true;
     state.fuelLeak = Math.min(6, state.fuelLeak + 3);
     state.hudMessage = `HIT BY ${source}! FUEL TANK LEAK!`;
     pushRadioLog(state, 'DMG: FUEL LEAK');
   } else if (r < 0.5) {
     state.damageFlightCtrl = true;
-    state.hudMessage = `HIT BY ${source}! FLIGHT CONTROLS DAMAGED!`;
-    pushRadioLog(state, 'DMG: FLGT CNTL');
+    state.damageFlightCtrlTier = state.damageFlightCtrlTier < 2 ? ((state.damageFlightCtrlTier + 1) as 1 | 2) : 2;
+    const lvl = state.damageFlightCtrlTier === 2 ? 'HEAVY (CONTROLS UNSTABLE)' : 'LIGHT';
+    state.hudMessage = `HIT BY ${source}! FLIGHT CONTROLS ${lvl}!`;
+    pushRadioLog(state, state.damageFlightCtrlTier === 2 ? 'DMG: FLGT HVY!' : 'DMG: FLGT LGT');
   } else if (r < 0.75) {
-    state.damageBayDoors = true;
-    state.hudMessage = `HIT BY ${source}! WEAPONS BAY DOORS JAMMED!`;
-    pushRadioLog(state, 'DMG: BAY DOORS');
+    if (!state.damageBayDoors) {
+      state.damageBayDoors = true;
+      state.hudMessage = `HIT BY ${source}! BAY DOORS JAMMED ${state.bayDoorsOpen ? 'OPEN' : 'CLOSED'}!`;
+      pushRadioLog(state, 'DMG: BAY JAMMED');
+    } else {
+      state.damageFireCtrl = true;
+      state.hudMessage = `HIT BY ${source}! FIRE CONTROL KNOCKED OUT!`;
+      pushRadioLog(state, 'DMG: FIRE CNTL');
+    }
   } else {
-    state.damageJammers = true;
-    state.ecmActive = false;
-    state.irJammerActive = false;
-    state.hudMessage = `HIT BY ${source}! ECM/IR JAMMERS KNOCKED OUT!`;
-    pushRadioLog(state, 'DMG: JAMMERS OUT');
+    if (!state.damageJammers) {
+      state.damageJammers = true;
+      state.ecmActive = false;
+      state.irJammerActive = false;
+      state.hudMessage = `HIT BY ${source}! ECM/IR JAMMERS OUT!`;
+      pushRadioLog(state, 'DMG: JAMMERS OUT');
+    } else {
+      state.damageDecoys = true;
+      state.decoyActive = false;
+      state.hudMessage = `HIT BY ${source}! TOWED DECOYS KNOCKED OUT!`;
+      pushRadioLog(state, 'DMG: DECOYS OUT');
+    }
   }
   state.hudMessageTimer = 4.0;
 }

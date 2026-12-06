@@ -18,6 +18,7 @@ beforeAll(async () => {
   const { models: aircraft } = await asset('aircraft');
   const c64Charset = await asset('c64_charset');
   const lhSprites = await asset('lh_sprites');
+  const cockpitSprites = await asset('cockpit_sprites');
   const palettes = await asset('palettes');
   assets = {
     theaters: await asset('theaters'),
@@ -31,6 +32,7 @@ beforeAll(async () => {
     c64Charset,
     lhSprites,
     lhCentroids: lhSprites.sprites.map(() => [12, 10.5]),
+    cockpitSprites,
     palettes,
     worldLodThresholds: (await asset('math_tables')).world_lod_thresholds,
     worldObjectByAddr: models.theaters.map(t => new Map(t.objects.map(o => [o.addr, o]))),
@@ -1067,4 +1069,73 @@ test('linked SAM destruction never crosses into unrelated batteries and LOD 1 mo
       }
     }
   }
+});
+
+test('Phase 1 C64 parity: crippled bailout plunge, SAM lock-break guidance loss, 2-tier bay/fire damage, glide bombs & is sprites', async () => {
+  const { stepCombatAndStealth, fireActiveBayWeapon } = await import('../src/sim/combatAndStealth.ts');
+  const { renderCockpit } = await import('../src/sim/cockpit.ts');
+  const { triggerEjection } = await import('../src/sim/flightPhysics.ts');
+  assert.equal(assets.cockpitSprites.throttle_knob.length, 21);
+  assert.equal(assets.cockpitSprites.f19_map_icons.length, 8);
+  assert.equal(assets.cockpitSprites.radar_dir_icons.length, 8);
+
+  // 1. Fatal SAM hit at altitude triggers crippledPlunge bailout window instead of instant death
+  const s = airborne({ x: 8000, y: 8000, z: 400, hullHp: 10, hitsRemaining: 1, inFriendlyAirspace: false });
+  s.projectiles.push({
+    id: 701, kind: 'enemy_sam', weaponName: 'SA-6', weaponId: -1,
+    x: 8010, y: 8000, z: 400, vx: -100, vy: 0, vz: 0, heading: 0, speed: 100, ttl: 5,
+    targetEnemyId: null, targetGroundSlot: null, isGuided: true, armorHitMask: 0xff,
+    minReleaseAlt: 0, maxReleaseAlt: 9999, releaseAlt: 6, homingType: 'radar',
+  });
+  stepCombatAndStealth(assets, s, 0.05, false);
+  assert.equal(s.ended, false, 'Fatal hit at altitude should open live bailout window');
+  assert.equal(s.crippledPlunge, true);
+  assert.equal(s.engineRunning, false);
+  assert.ok(s.screenShakeTimer > 0 && s.borderFlashTimer > 0);
+  // Pilot can eject during crippled plunge
+  triggerEjection(assets, s);
+  assert.equal(s.ended, true);
+
+  // 2. Radar SAM immediately loses guidance when launching radar site dies
+  const libyaMission = { ...mission, config: { ...mission.config, region: 1, tension: 2, enemyQuality: 2 } };
+  const s2 = createInitialFlightState(assets, libyaMission);
+  const samSite = s2.groundTargets.find(t => t.slot === 9);
+  Object.assign(s2, { onGround: false, hasTakenOff: true, x: samSite.x + 1200, y: samSite.y, z: 400, inFriendlyAirspace: false });
+  samSite.alive = false;
+  s2.projectiles.push({
+    id: 702, kind: 'enemy_sam', weaponName: 'SA-2', weaponId: -1,
+    x: samSite.x + 600, y: samSite.y, z: 200, vx: 100, vy: 0, vz: 0, heading: Math.PI / 2, speed: 300, ttl: 10,
+    targetEnemyId: null, targetGroundSlot: null, isGuided: true, armorHitMask: 0xff,
+    minReleaseAlt: 0, maxReleaseAlt: 9999, releaseAlt: 6, homingType: 'radar', sourceGroundSlot: samSite.slot,
+  });
+  stepCombatAndStealth(assets, s2, 0.05, false);
+  assert.equal(s2.projectiles[0].isGuided, false, 'Radar SAM must go ballistic when launching radar dies');
+
+  // 3. Two-tier BAY DOORS vs FIRE CNTL damage + GBU-12 Paveway glide bomb fires 'bomb' SFX
+  const s3 = airborne({
+    x: 4000, y: 4000, z: 140, bayDoorsOpen: true, damageBayDoors: true, damageFireCtrl: false,
+    lockedTargetKind: 'ground',
+  });
+  const tgt3 = s3.groundTargets[0];
+  tgt3.alive = true;
+  tgt3.isHostile = true;
+  tgt3.x = 4900;
+  tgt3.y = 4000;
+  s3.lockedGroundSlot = tgt3.slot;
+  s3.bays[0] = { weaponId: 6, ammo: 2 }; // GBU-12 Paveway (guidance bit $02 glide bomb)
+  s3.activeBay = 0;
+  const firedKinds = [];
+  fireActiveBayWeapon(assets, s3, { onWeaponFire: k => firedKinds.push(k) });
+  assert.deepEqual(firedKinds, ['bomb'], 'GBU-12 Paveway should fire bomb SFX even with doors jammed OPEN');
+  assert.equal(s3.projectiles[0].isGlideBomb, true);
+  // Tier 2 FIRE CNTL OUT blocks firing even with bay doors open
+  s3.damageFireCtrl = true;
+  fireActiveBayWeapon(assets, s3, { onWeaponFire: k => firedKinds.push(k) });
+  assert.equal(firedKinds.length, 1, 'FIRE CNTL OUT must block bay firing');
+
+  // Render cockpit with authentic is sprites cleanly
+  const ctx = new Proxy({ fillStyle: '', strokeStyle: '', lineWidth: 1, globalAlpha: 1, imageSmoothingEnabled: false }, {
+    get(target, prop) { return prop in target ? target[prop] : () => {}; },
+  });
+  renderCockpit(ctx, { ...assets, images: {} }, { ...s2, rightMfdMode: 'S' }, 640, 400);
 });

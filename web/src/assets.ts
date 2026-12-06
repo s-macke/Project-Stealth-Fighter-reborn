@@ -235,6 +235,15 @@ export interface LhSpritesFile {
   sprites: number[][];
 }
 
+export interface CockpitSpritesFile {
+  /** 24x21 row bitmasks for C64 is[7] ($EDC0) throttle handle sprite */
+  throttle_knob: number[];
+  /** 8 directions (N, NE, E, SE, S, SW, W, NW) x 8 row bytes from mr:$FFA0 */
+  f19_map_icons: number[][];
+  /** 8 directions x 3 row bytes from ld:$06F8/$07EF/$07F7 for center radar scope */
+  radar_dir_icons: number[][];
+}
+
 export interface C64CharsetFile {
   cockpit_advance: number;
   ui_advance: number;
@@ -391,6 +400,8 @@ export interface GameAssets {
   lhSprites: LhSpritesFile;
   /** Precomputed active-pixel centroid (cx, cy) for each of the 62 lh sprites */
   lhCentroids: [number, number][];
+  /** Authentic C64 cockpit hardware sprite bitmasks (`is[7]`, `mr:$FFA0`, `ld:$06F8`) */
+  cockpitSprites?: CockpitSpritesFile;
   d3Blueprint: D3BlueprintFile;
   palettes: TheaterPaletteEntry[];
   images: Record<string, HTMLImageElement>;
@@ -526,6 +537,7 @@ export async function loadAllAssets(
     mathTables,
     c64Charset,
     lhSprites,
+    cockpitSprites,
     d3Blueprint,
     titleScore,
     palettesFile,
@@ -541,6 +553,7 @@ export async function loadAllAssets(
     fetchJson<MathTablesFile>('assets/data/math_tables.json'),
     fetchJson<C64CharsetFile>('assets/data/c64_charset.json'),
     fetchJson<LhSpritesFile>('assets/data/lh_sprites.json'),
+    fetchJson<CockpitSpritesFile>('assets/data/cockpit_sprites.json'),
     fetchJson<D3BlueprintFile>('assets/data/d3_blueprint.json'),
     fetchJson<TitleScore>('assets/data/ms_sid_frames.json'),
     fetchJson<PalettesFile>('assets/data/palettes.json'),
@@ -589,6 +602,7 @@ export async function loadAllAssets(
     c64Charset,
     lhSprites,
     lhCentroids,
+    cockpitSprites,
     d3Blueprint,
     palettes: palettesFile.theaters,
     images,

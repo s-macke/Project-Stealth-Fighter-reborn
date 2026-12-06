@@ -451,6 +451,42 @@ def export_lh_sprites_json(extract_dir: Path, out_path: Path) -> None:
     out_path.write_text(json.dumps({"width": 24, "height": 21, "sprites": sprites}), encoding="utf-8")
 
 
+def export_cockpit_sprites_json(extract_dir: Path, out_path: Path) -> None:
+    """Export authentic C64 cockpit hardware sprite bitmasks (`is[7]` throttle knob,
+    `mr:$FFA0` 8-dir F-19 map icons, `ld:$06F8/$07EF/$07F7` 8-dir radar scope icons)."""
+    is_data = render_vic.load_asset_bytes(extract_dir, "is")[0]
+    mr_data = render_vic.load_asset_bytes(extract_dir, "mr")[0]
+    ld_data = render_vic.load_asset_bytes(extract_dir, "ld")[0]
+
+    # is[7] ($EDC0): 24x21 throttle handle knob
+    raw7 = is_data[7 * 64 : 7 * 64 + 63]
+    throttle_knob: list[int] = []
+    for y in range(21):
+        throttle_knob.append((raw7[y * 3] << 16) | (raw7[y * 3 + 1] << 8) | raw7[y * 3 + 2])
+
+    # mr:$FFA0 (offset $0DD8 from $F1C8): 8 directions x 8 bytes F-19 tactical map silhouettes
+    mr_off = 0xFFA0 - 0xF1C8
+    f19_map_icons = [list(mr_data[mr_off + d * 8 : mr_off + (d + 1) * 8]) for d in range(8)]
+
+    # ld:$06F8 / $07EF / $07F7 (base $0200): 8 directions x 3 rows enemy radar vector chevrons
+    o0 = 0x06F8 - 0x0200
+    o1 = 0x07EF - 0x0200
+    o2 = 0x07F7 - 0x0200
+    radar_dir_icons = [[ld_data[o0 + d], ld_data[o1 + d], ld_data[o2 + d]] for d in range(8)]
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(
+        json.dumps(
+            {
+                "throttle_knob": throttle_knob,
+                "f19_map_icons": f19_map_icons,
+                "radar_dir_icons": radar_dir_icons,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Export all C64 assets for the Web port.")
     parser.add_argument("--extract-dir", default="data/extract", help="Path to read-only data/extract/")
@@ -507,6 +543,7 @@ def main(argv: list[str] | None = None) -> int:
     export_d3_blueprint_json(extract_dir, data_dir / "d3_blueprint.json")
     export_c64_charset_json(extract_dir, data_dir / "c64_charset.json")
     export_lh_sprites_json(extract_dir, data_dir / "lh_sprites.json")
+    export_cockpit_sprites_json(extract_dir, data_dir / "cockpit_sprites.json")
 
     print(f"Done! Web assets written to {out_dir}")
     return 0

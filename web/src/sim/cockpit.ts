@@ -49,7 +49,7 @@ export function renderCockpit(
   renderCenterScope(ctx, assets, state, sx, sy);
 
   // 4. Center Vertical Bar Gauges (V = VSI, C = Fuel Consumption, F = Fuel) + Throttle
-  renderCenterGauges(ctx, state, sx, sy);
+  renderCenterGauges(ctx, assets, state, sx, sy);
 
   // 5. Right 10-cell Stealth RCS Bar Meter (exact cp.png x=208+i*8, y=120..122)
   renderStealthMeter(ctx, state, sx, sy);
@@ -132,10 +132,11 @@ function renderLeftMfd(
       );
     }
 
-    // Player blip
+    // Pulsing greyscale minimap player blip (`is[4]`, `sb.asm:$8648`, `D_8514`)
     const px = x0 + ((state.x / 65536) * w);
     const py = y0 + ((1 - state.y / 65536) * h);
-    ctx.fillStyle = C64_PALETTE[1];
+    const pulseSeq = [1, 15, 12, 11, 12, 15];
+    ctx.fillStyle = C64_PALETTE[pulseSeq[Math.floor(state.uiClockSec * 12) % pulseSeq.length]];
     ctx.fillRect(px - 1.5 * sx, py - 1.5 * sy, 3 * sx, 3 * sy);
 
     ctx.fillStyle = 'rgba(0,0,0,0.68)';
@@ -254,17 +255,32 @@ function renderLeftMfd(
       ctx.fillRect(p.px - sx, p.py - sy, sx * 2.2, sy * 2.2);
     }
 
-    // Player F-19 center marker + heading needle
+    // Player F-19 center marker: authentic 8-directional C64 F-19 silhouette (`mr:$FFA0` / `is[3]`)
     const pcx = x0 + w * 0.5;
     const pcy = y0 + h * 0.5;
-    ctx.strokeStyle = C64_PALETTE[1];
-    ctx.lineWidth = Math.max(1, sx * 0.85);
-    ctx.beginPath();
-    ctx.moveTo(pcx, pcy);
-    ctx.lineTo(pcx + Math.sin(state.heading) * 7 * sx, pcy - Math.cos(state.heading) * 7 * sy);
-    ctx.stroke();
-    ctx.fillStyle = C64_PALETTE[13];
-    ctx.fillRect(pcx - sx, pcy - sy, sx * 2.2, sy * 2.2);
+    const dir8 = Math.round((((state.heading * 180) / Math.PI + 360) % 360) / 45) & 7;
+    const f19Rows = assets.cockpitSprites?.f19_map_icons?.[dir8];
+    if (f19Rows) {
+      ctx.fillStyle = C64_PALETTE[1];
+      for (let r = 0; r < 8; r++) {
+        const bits = f19Rows[r];
+        if (!bits) continue;
+        for (let c = 0; c < 8; c++) {
+          if (bits & (0x80 >> c)) {
+            ctx.fillRect(pcx + (c - 4) * sx * 0.9, pcy + (r - 4) * sy * 0.9, Math.ceil(sx * 0.9), Math.ceil(sy * 0.9));
+          }
+        }
+      }
+    } else {
+      ctx.strokeStyle = C64_PALETTE[1];
+      ctx.lineWidth = Math.max(1, sx * 0.85);
+      ctx.beginPath();
+      ctx.moveTo(pcx, pcy);
+      ctx.lineTo(pcx + Math.sin(state.heading) * 7 * sx, pcy - Math.cos(state.heading) * 7 * sy);
+      ctx.stroke();
+      ctx.fillStyle = C64_PALETTE[13];
+      ctx.fillRect(pcx - sx, pcy - sy, sx * 2.2, sy * 2.2);
+    }
 
     ctx.fillStyle = 'rgba(0,0,0,0.68)';
     ctx.fillRect(x0, y0, 30 * sx, 7.5 * sy);
@@ -342,26 +358,44 @@ function renderCenterScope(
     return { px, py, dist };
   };
 
-  // Plot active hostile SAM/radar emitters in scope
+  // Plot active hostile SAM/radar emitters in scope (`sb.asm:$C895-$CCE9`: active SAM launchers blink, search radars solid!)
+  const blink = Math.floor(state.uiClockSec * 10) % 2 === 0;
+  const samBlink = Math.floor(state.uiClockSec * 6) % 2 === 0;
   for (const s of state.groundTargets) {
     if (!s.alive || !s.isHostile || !s.isSamSite) continue;
     const sp = projectScope(s.x, s.y);
     if (sp.dist > rangeWorld) continue;
+    const hasActiveLauncher =
+      s.samType > 0 && !s.radarDisabled && ((s.statusByte & 0x0c) === 0 || s.linkedLaunchers > 0);
+    if (hasActiveLauncher && !samBlink) continue;
     ctx.fillStyle = s.lockLevel >= 65 ? C64_PALETTE[10] : s.lockLevel >= 28 ? C64_PALETTE[7] : C64_PALETTE[8];
     ctx.fillRect(sp.px - sx, sp.py - sy, sx * 2, sy * 2);
   }
 
-  // Plot enemy aircraft (verified C64 sb.asm:$C895: cyan if above player, green if below!)
+  // Plot enemy aircraft using authentic C64 8-dir heading icons (`ld:$06F8/$07EF/$07F7`; cyan above, green below!)
   for (const e of state.enemies) {
     if (!e.active) continue;
     const sp = projectScope(e.x, e.y);
     if (sp.dist > rangeWorld) continue;
     ctx.fillStyle = e.z >= state.z ? C64_PALETTE[3] : C64_PALETTE[13];
-    ctx.fillRect(sp.px - 1.4 * sx, sp.py - 1.4 * sy, 2.8 * sx, 2.8 * sy);
+    const relDeg = (((e.heading - state.heading) * 180) / Math.PI + 360) % 360;
+    const dir8 = Math.round(relDeg / 45) & 7;
+    const iconRows = assets.cockpitSprites?.radar_dir_icons?.[dir8];
+    if (iconRows) {
+      for (let r = 0; r < 3; r++) {
+        const bits = iconRows[r];
+        for (let c = 0; c < 4; c++) {
+          if (bits & (0x80 >> c)) {
+            ctx.fillRect(sp.px + (c - 2) * sx, sp.py + (r - 1.5) * sy, Math.ceil(sx), Math.ceil(sy));
+          }
+        }
+      }
+    } else {
+      ctx.fillRect(sp.px - 1.4 * sx, sp.py - 1.4 * sy, 2.8 * sx, 2.8 * sy);
+    }
   }
 
   // Plot active enemy missiles as blinking red dots
-  const blink = Math.floor(state.uiClockSec * 10) % 2 === 0;
   for (const p of state.projectiles) {
     if (p.kind !== 'enemy_sam' && p.kind !== 'enemy_aam') continue;
     const sp = projectScope(p.x, p.y);
@@ -399,6 +433,7 @@ function renderCenterScope(
 
 function renderCenterGauges(
   ctx: CanvasRenderingContext2D,
+  assets: GameAssets,
   state: FlightSimState,
   sx: number,
   sy: number
@@ -429,11 +464,24 @@ function renderCenterGauges(
   ctx.fillStyle = state.bingoFuel ? C64_PALETTE[10] : C64_PALETTE[7];
   ctx.fillRect(159 * sx, gy + gh * (1 - fFrac), 6 * sx, gh * fFrac);
 
-  // Throttle marker slider (x=174..178, y=167..196)
+  // Authentic C64 throttle handle sprite (`is[7]` `$EDC0`, `sb.asm:$885A`)
   const thrFrac = state.engineRunning ? state.engineState / 35 : 0;
-  const thrY = (196 - thrFrac * 28) * sy;
-  ctx.fillStyle = state.engineRunning && state.engineState >= 32.5 ? C64_PALETTE[10] : C64_PALETTE[1];
-  ctx.fillRect(173.5 * sx, thrY - sy, 5 * sx, 2.5 * sy);
+  const thrY = (195 - thrFrac * 27) * sy;
+  const knobRows = assets.cockpitSprites?.throttle_knob;
+  ctx.fillStyle = state.engineRunning && state.engineState >= 32.5 ? C64_PALETTE[10] : C64_PALETTE[15];
+  if (knobRows) {
+    for (let r = 8; r <= 12; r++) {
+      const bits = knobRows[r];
+      if (!bits) continue;
+      for (let c = 0; c < 22; c++) {
+        if (bits & (0x800000 >> c)) {
+          ctx.fillRect(171 * sx + c * sx * 0.48, thrY + (r - 10) * sy * 0.75, Math.ceil(sx * 0.52), Math.ceil(sy * 0.8));
+        }
+      }
+    }
+  } else {
+    ctx.fillRect(173.5 * sx, thrY - sy, 5 * sx, 2.5 * sy);
+  }
 }
 
 function renderStealthMeter(
@@ -443,11 +491,12 @@ function renderStealthMeter(
   sy: number
 ): void {
   // Exact cp.png coordinates: 10 cells at x=208+i*8, w=6, y=120..122 (h=3)
+  // Authentic C64 ramp (`i.asm:$4DD8`): Light Blue (1..3) -> Yellow (4..6) -> Orange (7..10)
   for (let i = 0; i < 10; i++) {
     if (i >= state.stealthBars) continue;
     const cellX = (208 + i * 8) * sx;
     const cellY = 120 * sy;
-    ctx.fillStyle = i < 4 ? C64_PALETTE[5] : i < 7 ? C64_PALETTE[7] : C64_PALETTE[10];
+    ctx.fillStyle = i < 3 ? C64_PALETTE[14] : i < 6 ? C64_PALETTE[7] : C64_PALETTE[8];
     ctx.fillRect(cellX, cellY, 6 * sx, 3 * sy);
   }
 }
@@ -536,17 +585,19 @@ function renderRightMfd(
       );
     }
   } else if (mode === 'S') {
-    // Systems & Damage page (sb.asm:$BC20: FLGT CNTL / BAY DOORS / FUEL / JAMMERS / DECOYS)
-    putLine(`SYSTEMS  HULL:${state.hullHp}%`, 3, 2.5, C64_PALETTE[3]);
+    // Authentic 6-row C64 Systems & Damage page (`sb.asm:$BD07-$BD7E`, `$83FA` 4x2-bit pairs)
+    putLine(`SYS HULL:${state.hullHp}%`, 3, 1.5, C64_PALETTE[3]);
+    const fcTier = state.damageFlightCtrlTier > 0 ? state.damageFlightCtrlTier : state.damageFlightCtrl ? 1 : 0;
     const rows: [string, string, boolean][] = [
-      ['FLGT CNTL', state.damageFlightCtrl ? 'HVY' : 'OK', state.damageFlightCtrl],
+      ['FLGT CNTL', fcTier === 2 ? 'HVY' : fcTier === 1 ? 'LGT' : 'OK', fcTier > 0],
       ['BAY DOORS', state.damageBayDoors ? 'JAM' : 'OK', state.damageBayDoors],
+      ['FIRE CNTL', state.damageFireCtrl ? 'OUT' : 'OK', state.damageFireCtrl],
       ['FUEL TANK', state.fuelLeak > 0 ? 'LEAK' : 'OK', state.fuelLeak > 0],
       ['JAMMERS', state.damageJammers ? 'OUT' : state.ecmCooling || state.irjCooling ? 'COOL' : 'OK', state.damageJammers],
-      ['DECOYS', `${state.decoyCount} LEFT`, state.decoyCount === 0],
+      ['DECOYS', state.damageDecoys ? 'OUT' : `${state.decoyCount} LEFT`, state.damageDecoys || state.decoyCount === 0],
     ];
     rows.forEach(([k, v, bad], idx) => {
-      const ry = 10.5 + idx * 7;
+      const ry = 8.5 + idx * 6.4;
       putLine(k, 3, ry, C64_PALETTE[15]);
       putLine(v, 64, ry, bad ? C64_PALETTE[10] : C64_PALETTE[13]);
     });
@@ -619,21 +670,25 @@ function renderCockpitLamps(
   if (state.selectedWeaponType === 'bomb') glow(86, 116, 9, 9, C64_PALETTE[3]);
   if (state.selectedWeaponType === 'missile') glow(102, 116, 9, 9, C64_PALETTE[3]);
 
-  // Top-center `T` Tracking/Target lock indicator (lamps $11/$12, x=162..174, y=105..111)
-  if (state.lockedEnemyId !== null || state.lockedTargetKind === 'ground') {
-    glow(162, 105, 12, 6, state.lockedTargetKind === 'air' ? C64_PALETTE[14] : C64_PALETTE[5]);
+  // Top-center `T` Active A/A Radar EMCON Warning (`sb.asm:$B93F-$B94F`, lamp $11: lit lt-blue when A/A radar emitting!)
+  if (state.targetMode === 'aa') {
+    glow(162, 105, 12, 6, C64_PALETTE[14]);
   }
 
-  // Center RWR & INR lamps (exact C64 multi-state colors + blink: lt-blue search / yellow lock / orange launch!)
-  if (state.rwrAlertLevel === 1) {
-    glow(134, 146, 25, 9, C64_PALETTE[14]);
-  } else if (state.rwrAlertLevel === 2) {
-    glow(134, 146, 25, 9, C64_PALETTE[7]);
-  } else if (state.rwrAlertLevel >= 3 && blink) {
+  // Authentic C64 4-state RWR & IR-only INR lamps (`sb.asm:$B8C2-$B927`, `m.asm:$3E68`):
+  //  - RWR: lt-blue (in-range) -> yellow (detected) -> solid orange (locked) -> blinking orange (radar missile launch!)
+  //  - INR: blinks orange ONLY for incoming IR missiles!
+  if (state.incomingRadarMissile) {
+    if (blink) glow(134, 146, 25, 9, C64_PALETTE[8]);
+  } else if (state.rwrLocked || state.rwrAlertLevel === 2) {
     glow(134, 146, 25, 9, C64_PALETTE[8]);
+  } else if (state.rwrDetected || state.rwrAlertLevel === 1) {
+    glow(134, 146, 25, 9, C64_PALETTE[7]);
+  } else if (state.rwrSearchInRange) {
+    glow(134, 146, 25, 9, C64_PALETTE[14]);
   }
-  if (state.incomingMissileWarning && blink) {
-    glow(162, 146, 21, 9, C64_PALETTE[10]);
+  if (state.incomingIrMissile && blink) {
+    glow(162, 146, 21, 9, C64_PALETTE[8]);
   }
 
   // Right ECM / IRJ / DCY switches (exact cp.png coords & 3-state cyan/blue/blinking orange!)
@@ -646,7 +701,11 @@ function renderCockpitLamps(
     if (state.irJammerActive) glow(236, 128, 25, 6, C64_PALETTE[3]);
     else if (state.irjCooling) glow(236, 128, 25, 6, C64_PALETTE[6]);
   }
-  if (state.decoyActive) glow(270, 128, 25, 6, C64_PALETTE[13]);
+  if (state.damageDecoys && blink) {
+    glow(270, 128, 25, 6, C64_PALETTE[8]);
+  } else if (state.decoyActive) {
+    glow(270, 128, 25, 6, C64_PALETTE[13]);
+  }
 
   // Bottom-right E W S R I lamps = Active Right MFD Mode selector (exact 8x8 C64 cells, cyan!)
   const mfdLampX: Record<FlightSimState['rightMfdMode'], number> = {
@@ -658,12 +717,17 @@ function renderCockpitLamps(
   };
   glow(mfdLampX[state.rightMfdMode], 184, 8, 8, C64_PALETTE[3]);
 
-  // Right-edge 5 green active-weapon bay lamps (lamps $13..$17: Cannon + Bays 1..4)
-  if (state.cannonAmmo > 0) glow(306, 138, 12, 6, C64_PALETTE[5]);
-  const bayLampY = [154, 162, 170, 178];
-  for (let i = 0; i < 4; i++) {
-    if (state.bays[i].weaponId >= 0 && state.bays[i].ammo > 0) {
-      glow(306, bayLampY[i], 12, 6, i === state.activeBay ? C64_PALETTE[13] : C64_PALETTE[5]);
+  // Authentic C64 right-edge 5 weapon lamps (`sb.asm:$9D04-$9D24`):
+  // ONLY the single currently selected weapon is lit; all 5 OFF when weaponsSafe!
+  if (!state.weaponsSafe) {
+    if (state.selectedWeaponType === 'gun' && state.cannonAmmo > 0) {
+      glow(306, 138, 12, 6, C64_PALETTE[13]);
+    } else {
+      const bayLampY = [154, 162, 170, 178];
+      const b = state.bays[state.activeBay];
+      if (b && b.weaponId >= 0 && b.ammo > 0) {
+        glow(306, bayLampY[state.activeBay], 12, 6, C64_PALETTE[13]);
+      }
     }
   }
 }

@@ -149,6 +149,8 @@ export interface FlightOutcomeReport {
   friendlyHits: number;
   /** Cold War (tension=0) unauthorized attack count */
   roeViolations?: number;
+  /** C64 $CF93: total enemy missiles launched at player (selects Officers' Club routine banter pool) */
+  missilesFiredAtPlayer?: number;
   /** Display-only radar evasion stealth percentage (0..100%) */
   stealthPercent: number;
   flightTimeSec: number;
