@@ -198,9 +198,16 @@ function renderLeftMfd(
       }
 
       const isPrimary = t.slot === state.mission.primaryTargetSlot;
+      const isSecondary = t.slot === state.mission.secondaryTargetSlot;
       const isLocked = state.lockedTargetKind === 'ground' && t.slot === state.lockedGroundSlot;
-      ctx.fillStyle = isPrimary ? C64_PALETTE[7] : t.isHostile ? C64_PALETTE[10] : C64_PALETTE[13];
-      const sz = isPrimary || isLocked ? 2.4 : 1.5;
+      ctx.fillStyle = isPrimary
+        ? C64_PALETTE[7]
+        : isSecondary
+          ? C64_PALETTE[3]
+          : t.isHostile
+            ? C64_PALETTE[10]
+            : C64_PALETTE[13];
+      const sz = isPrimary || isSecondary || isLocked ? 2.4 : 1.5;
       ctx.fillRect(p.px - sz * 0.5 * sx, p.py - sz * 0.5 * sy, sz * sx, sz * sy);
     }
 
@@ -276,6 +283,25 @@ function renderLeftMfd(
   ctx.restore();
 }
 
+/** Projects a world point into heading-up radar coordinates (+rx = starboard, +ry = ahead). */
+export function projectToHeadingUp(
+  wx: number,
+  wy: number,
+  px: number,
+  py: number,
+  heading: number
+): { rx: number; ry: number; dist: number } {
+  const dx = wrappedDelta(wx, px);
+  const dy = wrappedDelta(wy, py);
+  const cosH = Math.cos(heading);
+  const sinH = Math.sin(heading);
+  return {
+    rx: dx * cosH - dy * sinH, // starboard (+X right on scope)
+    ry: dx * sinH + dy * cosH, // forward (-Y up on scope)
+    dist: Math.hypot(dx, dy),
+  };
+}
+
 function renderCenterScope(
   ctx: CanvasRenderingContext2D,
   assets: GameAssets,
@@ -308,17 +334,12 @@ function renderCenterScope(
   const cy = 135 * sy;
   const maxPxFwd = 22 * sy;
   const rangeWorld = state.rwrRangeNm * 650;
-  const cosH = Math.cos(-state.heading);
-  const sinH = Math.sin(-state.heading);
 
   const projectScope = (wx: number, wy: number) => {
-    const dx = wrappedDelta(wx, state.x);
-    const dy = wrappedDelta(wy, state.y);
-    const rx = dx * cosH - dy * sinH; // starboard
-    const ry = dx * sinH + dy * cosH; // forward
+    const { rx, ry, dist } = projectToHeadingUp(wx, wy, state.x, state.y, state.heading);
     const px = cx + (rx / rangeWorld) * maxPxFwd;
     const py = cy - (ry / rangeWorld) * maxPxFwd;
-    return { px, py, dist: Math.hypot(dx, dy) };
+    return { px, py, dist };
   };
 
   // Plot active hostile SAM/radar emitters in scope
@@ -497,8 +518,22 @@ function renderRightMfd(
       putLine((gt ? gt.name : state.waypointLabel).slice(0, 21), 3, 11, C64_PALETTE[7]);
       const rng = (Math.hypot(wrappedDelta(state.waypointX, state.x), wrappedDelta(state.waypointY, state.y)) / 650).toFixed(1);
       putLine(`RNG: ${rng} NM`, 3, 20, C64_PALETTE[13]);
-      putLine(gt ? `STATUS: ${gt.alive ? 'INTACT' : 'DESTROYED'}` : 'NAV WAYPOINT', 3, 28, C64_PALETTE[13]);
-      putLine(gt?.isSamSite ? 'THREAT: SAM/RADAR' : 'CLASS: GROUND SITE', 3, 36, C64_PALETTE[13]);
+      putLine(
+        gt ? `STATUS: ${!gt.alive ? 'DESTROYED' : gt.radarDisabled ? 'NO RADAR' : 'INTACT'}` : 'NAV WAYPOINT',
+        3,
+        28,
+        C64_PALETTE[13]
+      );
+      putLine(
+        gt?.isSamSite
+          ? gt.samType > 0 && (gt.statusByte & 0x0c) !== 0 && gt.linkedLaunchers === 0
+            ? 'THREAT: NO LAUNCHERS'
+            : 'THREAT: SAM/RADAR'
+          : 'CLASS: GROUND SITE',
+        3,
+        36,
+        C64_PALETTE[13]
+      );
     }
   } else if (mode === 'S') {
     // Systems & Damage page (sb.asm:$BC20: FLGT CNTL / BAY DOORS / FUEL / JAMMERS / DECOYS)

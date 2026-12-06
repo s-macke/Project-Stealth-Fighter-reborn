@@ -255,9 +255,59 @@ def mountain_faces(mesh: dict[str, Any]) -> list[list[int]]:
             seen.add(key)
             faces.append([p, a, b])
 
+    # Track ridge edges between two crests so each side of a ridge quad is triangulated once (no crossing faces).
+    ridge_pairs: set[tuple[int, int]] = set()
+    for peak, rim in rims.items():
+        for nb in rim:
+            if nb in rims and peak < nb:
+                ridge_pairs.add((peak, nb))
+
+    def is_ccw(p: int, a: int, b: int) -> bool:
+        px, py, _ = vertices[p]
+        ax, ay, _ = vertices[a]
+        bx, by, _ = vertices[b]
+        return (ax - px) * (by - py) > (ay - py) * (bx - px)
+
+    handled_ridge_sides: set[tuple[int, int, int]] = set()
+    for p1, p2 in sorted(ridge_pairs):
+        r1, r2 = rims[p1], rims[p2]
+        i1 = r1.index(p2)
+        i2 = r2.index(p1)
+        # Side A: p1's next CCW spoke after p2 (a) and p2's prev CW spoke before p1 (b)
+        a_ccw = r1[(i1 + 1) % len(r1)]
+        b_cw = r2[(i2 - 1) % len(r2)]
+        # Side B: p1's prev CW spoke before p2 (a) and p2's next CCW spoke after p1 (b)
+        a_cw = r1[(i1 - 1) % len(r1)]
+        b_ccw = r2[(i2 + 1) % len(r2)]
+        # Only replace when both peaks would otherwise emit crossing triangles on the same side of the ridge.
+        if a_ccw != b_cw and is_ccw(p1, p2, a_ccw) and is_ccw(p2, b_cw, p1):
+            if is_ccw(p2, b_cw, a_ccw):
+                add_face(p1, p2, a_ccw)
+                add_face(p2, b_cw, a_ccw)
+                handled_ridge_sides.add((p1, p2, a_ccw))
+                handled_ridge_sides.add((p2, b_cw, p1))
+            elif is_ccw(p1, b_cw, a_ccw):
+                add_face(p2, b_cw, p1)
+                add_face(p1, b_cw, a_ccw)
+                handled_ridge_sides.add((p1, p2, a_ccw))
+                handled_ridge_sides.add((p2, b_cw, p1))
+        if a_cw != b_ccw and is_ccw(p1, a_cw, p2) and is_ccw(p2, p1, b_ccw):
+            if is_ccw(p2, a_cw, b_ccw):
+                add_face(p1, a_cw, p2)
+                add_face(p2, a_cw, b_ccw)
+                handled_ridge_sides.add((p1, a_cw, p2))
+                handled_ridge_sides.add((p2, p1, b_ccw))
+            elif is_ccw(p1, a_cw, b_ccw):
+                add_face(p2, p1, b_ccw)
+                add_face(p1, a_cw, b_ccw)
+                handled_ridge_sides.add((p1, a_cw, p2))
+                handled_ridge_sides.add((p2, p1, b_ccw))
+
     for peak, rim in rims.items():
         x, y, _ = vertices[peak]
         for a, b in zip(rim, rim[1:] + rim[:1]):
+            if (peak, a, b) in handled_ridge_sides:
+                continue
             ax, ay, _ = vertices[a]
             bx, by, _ = vertices[b]
             if (ax - x) * (by - y) > (ay - y) * (bx - x):

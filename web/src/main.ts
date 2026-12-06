@@ -19,9 +19,13 @@ import { applyDebriefToPilot, evaluateDebriefing } from './state/scoring';
 import {
   createDefaultPilot,
   loadPilotFromStorage,
+  loadUserSettings,
+  saveUserSettings,
+  upsertPilotInRoster,
   type FlightOutcomeReport,
   type GeneratedMission,
   type PilotRecord,
+  type UserSettings,
 } from './state/types';
 
 type ActiveMode = 'loading' | 'title' | 'preflight' | 'flight' | 'debrief';
@@ -42,6 +46,10 @@ class StealthFighterApp {
 
   private mode: ActiveMode = 'loading';
   private pilot: PilotRecord = loadPilotFromStorage() ?? createDefaultPilot('MAVERICK');
+  private settings: UserSettings = loadUserSettings();
+  private touchControlsEnabled =
+    this.settings.touchControls ??
+    (typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches);
   private mission: GeneratedMission | null = null;
   private isQuickFlightRun = false;
 
@@ -62,7 +70,9 @@ class StealthFighterApp {
     this.statusLeft = document.getElementById('status-left') as HTMLElement;
     this.statusRight = document.getElementById('status-right') as HTMLElement;
 
+    this.audio.setVolumes(this.settings.musicVolume, this.settings.sfxVolume);
     this.bindChromeButtons();
+    this.bindSettingsAndTouch();
     this.bindGlobalEvents();
     void this.boot();
   }
@@ -131,11 +141,127 @@ class StealthFighterApp {
     const toggleHelp = () => {
       const opening = helpModal.classList.contains('hidden');
       helpModal.classList.toggle('hidden');
-      if (opening) this.flightScreen?.resetInput();
+      if (opening) {
+        document.getElementById('settings-modal')?.classList.add('hidden');
+        this.flightScreen?.resetInput();
+      }
       (document.activeElement as HTMLElement | null)?.blur();
     };
     document.getElementById('btn-help')!.addEventListener('click', toggleHelp);
     document.getElementById('btn-close-help')!.addEventListener('click', toggleHelp);
+  }
+
+  private updateTouchOverlayVisibility(): void {
+    const el = document.getElementById('touch-controls');
+    if (!el) return;
+    el.classList.toggle('hidden', !(this.mode === 'flight' && this.touchControlsEnabled));
+  }
+
+  private bindSettingsAndTouch(): void {
+    const modal = document.getElementById('settings-modal');
+    const btnOpen = document.getElementById('btn-settings');
+    const btnClose = document.getElementById('btn-close-settings');
+    const rngMusic = document.getElementById('set-music-vol') as HTMLInputElement | null;
+    const rngSfx = document.getElementById('set-sfx-vol') as HTMLInputElement | null;
+    const chkInvert = document.getElementById('set-invert-y') as HTMLInputElement | null;
+    const rngSens = document.getElementById('set-stick-sens') as HTMLInputElement | null;
+    const chkTouch = document.getElementById('set-touch-ui') as HTMLInputElement | null;
+
+    const syncControls = () => {
+      if (rngMusic) rngMusic.value = String(Math.round(this.settings.musicVolume * 100));
+      if (rngSfx) rngSfx.value = String(Math.round(this.settings.sfxVolume * 100));
+      if (chkInvert) chkInvert.checked = this.settings.invertPitch;
+      if (rngSens) rngSens.value = String(Math.round(this.settings.stickSensitivity * 100));
+      if (chkTouch) chkTouch.checked = this.touchControlsEnabled;
+    };
+    syncControls();
+
+    const applySettings = () => {
+      if (rngMusic) this.settings.musicVolume = Number(rngMusic.value) / 100;
+      if (rngSfx) this.settings.sfxVolume = Number(rngSfx.value) / 100;
+      if (chkInvert) this.settings.invertPitch = chkInvert.checked;
+      if (rngSens) this.settings.stickSensitivity = Number(rngSens.value) / 100;
+      if (chkTouch) {
+        this.touchControlsEnabled = chkTouch.checked;
+        this.settings.touchControls = chkTouch.checked;
+      }
+      this.audio.setVolumes(this.settings.musicVolume, this.settings.sfxVolume);
+      this.flightScreen?.setControlSettings(this.settings.invertPitch, this.settings.stickSensitivity);
+      this.updateTouchOverlayVisibility();
+      saveUserSettings(this.settings);
+    };
+
+    rngMusic?.addEventListener('input', applySettings);
+    rngSfx?.addEventListener('input', applySettings);
+    chkInvert?.addEventListener('change', applySettings);
+    rngSens?.addEventListener('input', applySettings);
+    chkTouch?.addEventListener('change', applySettings);
+
+    const toggleSettings = () => {
+      if (!modal) return;
+      const opening = modal.classList.contains('hidden');
+      modal.classList.toggle('hidden');
+      if (opening) {
+        document.getElementById('help-modal')?.classList.add('hidden');
+        this.flightScreen?.resetInput();
+        syncControls();
+      }
+      (document.activeElement as HTMLElement | null)?.blur();
+    };
+    btnOpen?.addEventListener('click', toggleSettings);
+    btnClose?.addEventListener('click', toggleSettings);
+
+    // Bind on-screen touch flight controls with per-pointerId tracking so hover-out never cancels keyboard inputs
+    const holdBtns = document.querySelectorAll<HTMLElement>('#touch-controls [data-hold]');
+    holdBtns.forEach((btn) => {
+      const ctrl = btn.dataset.hold as
+        | 'pitchUp'
+        | 'pitchDown'
+        | 'rollLeft'
+        | 'rollRight'
+        | 'throttleUp'
+        | 'throttleDown'
+        | 'fireCannon';
+      const activePointers = new Set<number>();
+      btn.addEventListener('pointerdown', (ev) => {
+        ev.preventDefault();
+        this.audio.unlock();
+        activePointers.add(ev.pointerId);
+        btn.setPointerCapture?.(ev.pointerId);
+        this.flightScreen?.setTouchControl(ctrl, true);
+      });
+      const release = (ev: PointerEvent) => {
+        if (!activePointers.delete(ev.pointerId)) return;
+        ev.preventDefault();
+        if (activePointers.size === 0) {
+          this.flightScreen?.setTouchControl(ctrl, false);
+        }
+      };
+      btn.addEventListener('pointerup', release);
+      btn.addEventListener('pointercancel', release);
+      btn.addEventListener('lostpointercapture', release);
+    });
+    const actBtns = document.querySelectorAll<HTMLElement>('#touch-controls [data-act]');
+    actBtns.forEach((btn) => {
+      const activePointers = new Set<number>();
+      btn.addEventListener('pointerdown', (ev) => {
+        ev.preventDefault();
+        this.audio.unlock();
+        activePointers.add(ev.pointerId);
+        btn.setPointerCapture?.(ev.pointerId);
+        if (btn.dataset.act) this.flightScreen?.triggerTouchAction(btn.dataset.act);
+      });
+      const release = (ev: PointerEvent) => {
+        if (!activePointers.delete(ev.pointerId)) return;
+        ev.preventDefault();
+        if (activePointers.size === 0 && btn.dataset.act) {
+          this.flightScreen?.releaseTouchAction(btn.dataset.act);
+        }
+      };
+      btn.addEventListener('pointerup', release);
+      btn.addEventListener('pointercancel', release);
+      btn.addEventListener('lostpointercapture', release);
+    });
   }
 
   private bindGlobalEvents(): void {
@@ -161,10 +287,14 @@ class StealthFighterApp {
     window.addEventListener('keydown', (e) => {
       this.audio.unlock();
       const helpModal = document.getElementById('help-modal')!;
+      const settingsModal = document.getElementById('settings-modal');
       const helpOpen = !helpModal.classList.contains('hidden');
-      if (helpOpen) {
-        if (e.key === 'Escape' || (e.key.toLowerCase() === 'h' && !(document.activeElement instanceof HTMLInputElement))) {
+      const settingsOpen = Boolean(settingsModal && !settingsModal.classList.contains('hidden'));
+      if (helpOpen || settingsOpen) {
+        if (e.key === 'Escape' || (helpOpen && e.key.toLowerCase() === 'h' && !(document.activeElement instanceof HTMLInputElement))) {
           helpModal.classList.add('hidden');
+          settingsModal?.classList.add('hidden');
+          (document.activeElement as HTMLElement | null)?.blur();
         }
         return;
       }
@@ -224,6 +354,7 @@ class StealthFighterApp {
     this.preFlight = null;
     this.flightScreen = null;
     this.debriefScreen = null;
+    document.getElementById('touch-controls')?.classList.add('hidden');
   }
 
   private enterTitle(): void {
@@ -292,13 +423,16 @@ class StealthFighterApp {
       mission,
       (report) => this.enterDebrief(mission, report)
     );
+    this.flightScreen.setControlSettings(this.settings.invertPitch, this.settings.stickSensitivity);
     this.flightScreen.mount();
+    this.updateTouchOverlayVisibility();
   }
 
   private enterDebrief(mission: GeneratedMission, report: FlightOutcomeReport): void {
     if (!this.assets) return;
     this.unmountAll();
     this.mode = 'debrief';
+    this.updateTouchOverlayVisibility();
 
     // Isolate Quick Flight from the career pilot (never kills or mutates career record!)
     const debriefPilot = this.isQuickFlightRun
@@ -308,7 +442,8 @@ class StealthFighterApp {
     const evalResult = evaluateDebriefing(debriefPilot, mission, report);
     if (!this.isQuickFlightRun) {
       applyDebriefToPilot(this.pilot, mission, evalResult);
-      // Do NOT auto-overwrite the explicit Save Pilot slot (Option 2/3 Recall works like C64!)
+      // Record career progression in the Hall of Fame roster without overwriting manual Option 2/3 save slot
+      upsertPilotInRoster(this.pilot);
     } else {
       applyDebriefToPilot(debriefPilot, mission, evalResult);
     }

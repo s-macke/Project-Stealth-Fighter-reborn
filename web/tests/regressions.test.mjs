@@ -786,3 +786,285 @@ test('C64 HUD selects lh[2/3/5/6] reticles, clamps off-axis targets, flashes WEA
   render3DViewport(ctx, assets, s, 640, 400, 'c64');
   assert.ok(fillRects > 200, `Expected HUD glyphs and sprites to render, got ${fillRects} fillRects`);
 });
+
+test('linked SAM radar and launchers disable each other per sb.asm:$8EE6-$8F02', async () => {
+  const { stepCombatAndStealth } = await import('../src/sim/combatAndStealth.ts');
+  const libyaMission = { ...mission, config: { ...mission.config, region: 1, tension: 2, enemyQuality: 2 } };
+  const s = createInitialFlightState(assets, libyaMission);
+  // Libya slot 9 is SAM RADAR (status 0xCC -> 3 linked launchers at slots 10, 11, 12)
+  const radar = s.groundTargets.find(t => t.slot === 9);
+  const launchers = [10, 11, 12].map(sl => s.groundTargets.find(t => t.slot === sl));
+  assert.equal(radar.linkedLaunchers, 3);
+  assert.ok(launchers.every(l => l.isLinkedLauncher));
+  // Drop bombs directly onto all 3 launchers
+  s.onGround = false; s.inFriendlyAirspace = false;
+  for (const l of launchers) {
+    s.projectiles.push({
+      id: s.nextEntityId++, kind: 'player_bomb', weaponName: 'MK82', weaponId: 9,
+      x: l.x, y: l.y, z: 7, vx: 0, vy: 0, vz: -40, heading: 0, speed: 40, ttl: 2,
+      targetEnemyId: null, targetGroundSlot: l.slot, isGuided: false,
+      armorHitMask: 0xff, minReleaseAlt: 0, maxReleaseAlt: 4096, releaseAlt: 500, homingType: 'none',
+    });
+    stepCombatAndStealth(assets, s, 0.05, false);
+    assert.equal(l.alive, false);
+  }
+  assert.equal(radar.linkedLaunchers, 0);
+  // Silenced battery must NOT launch SAMs even at full lock
+  radar.lockLevel = 100;
+  s.x = radar.x + 600; s.y = radar.y; s.z = 500; s.globalSamCooldown = 0;
+  stepCombatAndStealth(assets, s, 0.05, false);
+  assert.equal(s.projectiles.filter(p => p.kind === 'enemy_sam').length, 0);
+
+  // Destroying a SAM RADAR marks adjacent linked launchers as radarDisabled
+  const s2 = createInitialFlightState(assets, libyaMission);
+  const r2 = s2.groundTargets.find(t => t.slot === 9);
+  s2.onGround = false;
+  s2.projectiles.push({
+    id: s2.nextEntityId++, kind: 'player_bomb', weaponName: 'HARM', weaponId: 2,
+    x: r2.x, y: r2.y, z: 7, vx: 0, vy: 0, vz: -40, heading: 0, speed: 40, ttl: 2,
+    targetEnemyId: null, targetGroundSlot: r2.slot, isGuided: false,
+    armorHitMask: 0xff, minReleaseAlt: 0, maxReleaseAlt: 4096, releaseAlt: 500, homingType: 'none',
+  });
+  stepCombatAndStealth(assets, s2, 0.05, false);
+  assert.equal(r2.alive, false);
+  assert.equal(s2.groundTargets.find(t => t.slot === 10).radarDisabled, true);
+});
+
+test('secondary target, Cold War ROE scoring, ordnance weight physics, and low-alt AAA work end-to-end', async () => {
+  const { generateMission } = await import('../src/state/missionGen.ts');
+  const { computeAircraftWeightFactor } = await import('../src/sim/flightPhysics.ts');
+  const { stepCombatAndStealth } = await import('../src/sim/combatAndStealth.ts');
+  const m = generateMission(assets, { region: 1, tension: 0, category: 1, enemyQuality: 1, landingMode: 1 });
+  assert.ok(m.secondaryTargetName && m.secondaryTargetName !== 'OPPORTUNITY TARGET');
+  assert.ok(m.briefingLines.some(l => l.includes('SECONDARY OPPORTUNITY')));
+  assert.ok(m.briefingLines.some(l => l.includes('COLD WAR ROE')));
+
+  // Scoring bonus for secondary target & penalty for Cold War ROE violations
+  const pilot = createDefaultPilot('ACE');
+  const base = evaluateDebriefing(pilot, m, {
+    outcomeCode: 0, pilotStatus: 0, endReason: '', primaryDestroyed: true, secondaryDestroyed: false,
+    returnedReconFilm: 300, groundKills: 0, airKills: 0, friendlyHits: 0, roeViolations: 0,
+    stealthPercent: 100, flightTimeSec: 120, finalX: 0, finalY: 0, finalAltFt: 0,
+  });
+  const withSec = evaluateDebriefing(pilot, m, {
+    outcomeCode: 0, pilotStatus: 0, endReason: '', primaryDestroyed: true, secondaryDestroyed: true,
+    returnedReconFilm: 300, groundKills: 0, airKills: 0, friendlyHits: 0, roeViolations: 0,
+    stealthPercent: 100, flightTimeSec: 120, finalX: 0, finalY: 0, finalAltFt: 0,
+  });
+  const withRoe = evaluateDebriefing(pilot, m, {
+    outcomeCode: 0, pilotStatus: 0, endReason: '', primaryDestroyed: true, secondaryDestroyed: false,
+    returnedReconFilm: 300, groundKills: 0, airKills: 0, friendlyHits: 0, roeViolations: 3,
+    stealthPercent: 100, flightTimeSec: 120, finalX: 0, finalY: 0, finalAltFt: 0,
+  });
+  assert.ok(withSec.missionScore > base.missionScore);
+  assert.ok(withRoe.missionScore < base.missionScore);
+  assert.ok(withSec.scoreBreakdown.some(r => r.label === 'Secondary Objective'));
+  assert.ok(withRoe.scoreBreakdown.some(r => r.label.includes('Cold War ROE Violations')));
+
+  // Secondary target names resolve across all 5 theaters without falling back
+  for (let reg = 0; reg < 5; reg++) {
+    const rm = generateMission(assets, { region: reg, tension: 1, category: 1, enemyQuality: 1, landingMode: 1 });
+    assert.ok(rm.secondaryTargetName && rm.secondaryTargetName !== 'OPPORTUNITY TARGET', `region ${reg} fell back`);
+  }
+
+  // Ordnance & fuel weight factor increases drag/weight on heavy strike loadout vs clean low-fuel jet
+  const heavy = createInitialFlightState(assets, m);
+  heavy.bays = [{ weaponId: 6, ammo: 2 }, { weaponId: 6, ammo: 2 }, { weaponId: 17, ammo: 1 }, { weaponId: 6, ammo: 2 }];
+  heavy.fuel = heavy.maxFuel;
+  const light = createInitialFlightState(assets, m);
+  light.bays = [{ weaponId: -1, ammo: 0 }, { weaponId: -1, ammo: 0 }, { weaponId: -1, ammo: 0 }, { weaponId: -1, ammo: 0 }];
+  light.fuel = 4000;
+  const wfHeavy = computeAircraftWeightFactor(assets, heavy);
+  const wfLight = computeAircraftWeightFactor(assets, light);
+  assert.ok(wfHeavy.weightFactor > wfLight.weightFactor + 0.15);
+  assert.ok(wfHeavy.ordnanceDrag > wfLight.ordnanceDrag);
+
+  // Low-altitude AAA flak fires near hostile runway
+  const aaaState = createInitialFlightState(assets, m);
+  const rwSite = aaaState.groundTargets.find(t => t.alive && t.isHostile && t.armorClass === 2);
+  Object.assign(aaaState, { onGround: false, inFriendlyAirspace: false, x: rwSite.x + 200, y: rwSite.y, z: 90, aaaCooldown: 0 });
+  stepCombatAndStealth(assets, aaaState, 0.05, false);
+  assert.ok(aaaState.effects.some(fx => fx.kind === 'flak'));
+});
+
+test('enemy fighters avoid mountains, dispense defensive chaff, carrier bolter works, and F5-F7 cameras render', async () => {
+  const { stepCombatAndStealth } = await import('../src/sim/combatAndStealth.ts');
+  const { render3DViewport } = await import('../src/sim/renderer3d.ts');
+  const s = airborne({ x: summitX - 2000, y: summitY, z: 1000, inFriendlyAirspace: false });
+  s.enemies = [{
+    active: true, id: 55, aircraftId: 6, name: 'MiG-29', isFighter: true, hp: 3,
+    x: summitX - 200, y: summitY, z: 110, heading: Math.PI / 2, pitch: 0, roll: 0, speed: 35,
+    fireCooldown: 10, lockLevel: 0, interceptMode: false, radarRangeBucket: 4, aamRangeBucket: 4,
+    patrolThrottle: 28, cornerThrottle: 30, burnerThrottle: 35, irSplitBucket: 2, engineState: 28,
+    lastOctEnemy: 0, hasTargetSnapshot: false, targetX: 0, targetY: 0, targetZ: 0,
+    targetHeading: 0, targetPitch: 0, targetRoll: 0, cmCooldown: 0,
+  }];
+  s.projectiles.push({
+    id: 99, kind: 'player_missile', weaponName: 'AIM-9M', weaponId: 0,
+    x: summitX - 600, y: summitY, z: 110, vx: 300, vy: 0, vz: 0, heading: Math.PI / 2, speed: 300, ttl: 8,
+    targetEnemyId: 55, targetGroundSlot: null, isGuided: true, armorHitMask: 0,
+    minReleaseAlt: 0, maxReleaseAlt: 4096, releaseAlt: 500, homingType: 'ir',
+  });
+  for (let i = 0; i < 12; i++) stepCombatAndStealth(assets, s, 0.05, false);
+  assert.ok(s.enemies[0].pitch > 0.3, `Expected enemy fighter to pitch up over ridge, got pitch=${s.enemies[0].pitch}`);
+  assert.ok(s.enemies[0].z > 125, `Expected enemy fighter to smoothly climb over ridge, got z=${s.enemies[0].z}`);
+  assert.ok(s.effects.some(fx => fx.kind === 'flare'), 'Expected bandit to dispense defensive flares against IR missile');
+
+  // Carrier bolter when landing long past arresting wires with power on
+  const cvMission = { ...mission, config: { ...mission.config, region: 1, landingMode: 2 } };
+  const cvState = createInitialFlightState(assets, cvMission);
+  const cv = cvState.theater.runways.find(r => r.is_carrier);
+  Object.assign(cvState, {
+    onGround: false, gearDown: true, engineRunning: true, engineState: 23,
+    x: cv.x, y: (cv.y + Math.round(cv.half_y * 0.6)) & 65535, z: 6.1,
+    heading: 0, pitch: 0, roll: 0, airspeed: 16, vz: -12,
+  });
+  stepFlightPhysics(assets, cvState, {}, 0.05);
+  assert.equal(cvState.onGround, false);
+  assert.ok(cvState.hudMessage.includes('BOLTER'), `Expected BOLTER, got: ${cvState.hudMessage}`);
+
+  // F5 Chase, F6 Target, F7 Ordnance cameras all render cleanly without errors
+  const ctx = new Proxy({ fillStyle: '', strokeStyle: '', lineWidth: 1, globalAlpha: 1 }, {
+    get(target, prop) { return prop in target ? target[prop] : () => {}; },
+  });
+  for (const view of ['chase', 'target', 'weapon']) {
+    s.cameraView = view;
+    render3DViewport(ctx, assets, s, 320, 200, 'c64');
+  }
+});
+
+test('multi-pilot roster Hall of Fame, JSON export/import, and UserSettings invertPitch work cleanly', async () => {
+  const {
+    upsertPilotInRoster, loadPilotRoster, deletePilotFromRoster,
+    exportRosterJson, importRosterJson, saveUserSettings, loadUserSettings,
+  } = await import('../src/state/types.ts');
+  const store = new Map();
+  const old = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+    getItem: k => store.get(k) ?? null,
+    setItem: (k, v) => store.set(k, String(v)),
+    removeItem: k => store.delete(k),
+  } });
+  try {
+    const { savePilotToStorage, loadPilotFromStorage } = await import('../src/state/types.ts');
+    const manualSlot = { ...createDefaultPilot('MANUAL'), totalScore: 99, missionsCompleted: 2 };
+    savePilotToStorage(manualSlot);
+    const p1 = { ...createDefaultPilot('ALPHA'), totalScore: 120, missionsCompleted: 3 };
+    const p2 = { ...createDefaultPilot('BRAVO'), totalScore: 480, missionsCompleted: 8 };
+    upsertPilotInRoster(p1);
+    upsertPilotInRoster(p2);
+    const roster = loadPilotRoster();
+    assert.deepEqual(roster.map(p => p.callsign), ['BRAVO', 'ALPHA', 'MANUAL']); // sorted by totalScore desc
+    const exported = exportRosterJson();
+    // Deleting a pilot that matches MANUAL_SAVE_KEY permanently removes it (no resurrection)
+    deletePilotFromRoster('MANUAL');
+    assert.equal(loadPilotFromStorage(), null);
+    assert.equal(loadPilotRoster().some(p => p.callsign === 'MANUAL'), false);
+    // Importing a roster backup must NOT overwrite MANUAL_SAVE_KEY and must clamp invalid fields
+    savePilotToStorage(manualSlot);
+    deletePilotFromRoster('BRAVO');
+    assert.equal(importRosterJson('not-json').ok, false);
+    const reimp = importRosterJson(exported);
+    assert.equal(reimp.ok, true);
+    assert.equal(loadPilotFromStorage()?.callsign, 'MANUAL');
+    const clamped = importRosterJson(JSON.stringify([{ callsign: '  clamped  ', rank: 99, status: 9, totalScore: -5 }]));
+    assert.equal(clamped.ok, true);
+    const cp = clamped.pilots.find(p => p.callsign === 'CLAMPED');
+    assert.ok(cp && cp.rank === 6 && cp.status === 2 && cp.totalScore === 0);
+
+    saveUserSettings({ musicVolume: 0.4, sfxVolume: 0.9, invertPitch: true, stickSensitivity: 1.4, touchControls: true });
+    const loadedSet = loadUserSettings();
+    assert.equal(loadedSet.invertPitch, true);
+    assert.equal(loadedSet.stickSensitivity, 1.4);
+    assert.equal(loadedSet.touchControls, true);
+
+    // Verify invertPitch flips pitch response in flight physics
+    const st = airborne({ pitch: 0, roll: 0, z: 500 });
+    stepFlightPhysics(assets, st, { pitchUp: true, invertPitch: true, stickSensitivity: 1.0 }, 0.1);
+    assert.ok(st.pitch < 0, 'invertPitch should pitch nose down on pitchUp');
+  } finally {
+    if (old) Object.defineProperty(globalThis, 'localStorage', old);
+    else delete globalThis.localStorage;
+  }
+});
+
+test('center radar scope rotates blips counter-clockwise when turning right (heading-up)', async () => {
+  const { projectToHeadingUp } = await import('../src/sim/cockpit.ts');
+  // Target due East (dx=+1000, dy=0) while plane faces East (heading=+PI/2) -> dead ahead (rx=0, ry=+1000)
+  const aheadEast = projectToHeadingUp(1000, 0, 0, 0, Math.PI / 2);
+  assert.ok(Math.abs(aheadEast.rx) < 1e-6);
+  assert.ok(Math.abs(aheadEast.ry - 1000) < 1e-6);
+  // Target due North (dx=0, dy=+1000) while plane turns right to heading=+45 deg -> ahead-left (rx<0, ry>0)
+  const leftAfterRightTurn = projectToHeadingUp(0, 1000, 0, 0, Math.PI / 4);
+  assert.ok(leftAfterRightTurn.rx < -700, `Expected port (-X), got rx=${leftAfterRightTurn.rx}`);
+  assert.ok(leftAfterRightTurn.ry > 700, `Expected ahead (+Y), got ry=${leftAfterRightTurn.ry}`);
+});
+
+test('C64 bitmap font preserves 1-pixel upper hole of digit 8 at fractional scales', async () => {
+  const { drawC64Text } = await import('../src/sim/c64Font.ts');
+  for (const scale of [1.0, 1.08, 1.12, 1.2, 1.24, 1.28]) {
+    const W = 24, H = 24;
+    const grid = Array.from({ length: H }, () => Array(W).fill(0));
+    const ctx = {
+      fillStyle: '',
+      fillRect(x, y, w, h) {
+        for (let yy = y; yy < y + h; yy++) {
+          for (let xx = x; xx < x + w; xx++) {
+            if (yy >= 0 && yy < H && xx >= 0 && xx < W) grid[yy][xx] = 1;
+          }
+        }
+      },
+    };
+    drawC64Text(ctx, assets.c64Charset, '8', 0, 0, '#ffffff', scale, scale, 'left', 'cockpit');
+    // Count distinct horizontal rows that contain an interior empty gap (two lit segments separated by 0)
+    let holeBands = 0;
+    let inHole = false;
+    for (let y = 0; y < H; y++) {
+      const row = grid[y].join('');
+      const hasHole = /1+0+1+/.test(row);
+      if (hasHole && !inHole) holeBands += 1;
+      inHole = hasHole;
+    }
+    assert.equal(holeBands, 2, `Expected 2 separate holes (upper & lower) in '8' at scale=${scale}, got ${holeBands}`);
+  }
+});
+
+test('linked SAM destruction never crosses into unrelated batteries and LOD 1 mountain has no ridge crossings', async () => {
+  const { stepCombatAndStealth } = await import('../src/sim/combatAndStealth.ts');
+  const { mountainFanTriangles } = await import('../src/sim/solidScene.ts');
+  // Theater 0 (Libya Training): slot 14 has linkedLaunchers=0, slot 15 is launcher; slot 9 has linkedLaunchers=1
+  const m0 = { ...mission, config: { ...mission.config, region: 0 } };
+  const s0 = createInitialFlightState(assets, m0);
+  const slot9Before = s0.groundTargets.find(t => t.slot === 9).linkedLaunchers;
+  const slot15 = s0.groundTargets.find(t => t.slot === 15);
+  s0.projectiles.push({
+    id: 501, kind: 'player_bomb', weaponName: 'MK-82', weaponId: 6,
+    x: slot15.x, y: slot15.y, z: 6.2, vx: 0, vy: 0, vz: -30, heading: 0, speed: 30, ttl: 2,
+    targetEnemyId: null, targetGroundSlot: 15, isGuided: false, armorHitMask: 0xff,
+    minReleaseAlt: 0, maxReleaseAlt: 4096, releaseAlt: 500,
+  });
+  stepCombatAndStealth(assets, s0, 0.05, false);
+  assert.equal(slot15.alive, false);
+  assert.equal(s0.groundTargets.find(t => t.slot === 9).linkedLaunchers, slot9Before);
+
+  // Libya $2359 LOD 1 triangulation in solidScene must emit zero crossing triangles
+  const m2359 = assets.worldObjectByAddr[1].get('$2359');
+  const lod1 = m2359.lods[1];
+  const tris = mountainFanTriangles(lod1);
+  assert.ok(tris.length >= 6);
+  const segCross = (a, b, c, d) => {
+    const cross2 = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+    return cross2(a, b, c) * cross2(a, b, d) < 0 && cross2(c, d, a) * cross2(c, d, b) < 0;
+  };
+  const edgesOf = (t) => [[t[0], t[1]], [t[1], t[2]], [t[2], t[0]]];
+  for (let i = 0; i < tris.length; i++) {
+    for (let j = i + 1; j < tris.length; j++) {
+      for (const [a, b] of edgesOf(tris[i])) {
+        for (const [c, d] of edgesOf(tris[j])) {
+          if (a === c || a === d || b === c || b === d) continue;
+          assert.equal(segCross(lod1.vertices[a], lod1.vertices[b], lod1.vertices[c], lod1.vertices[d]), false);
+        }
+      }
+    }
+  }
+});

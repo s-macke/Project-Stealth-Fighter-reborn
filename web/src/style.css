@@ -382,3 +382,46 @@ kbd {
 .aircraft-quiz canvas { width: min(55%, 360px); max-height: 100%; aspect-ratio: 4 / 3; object-fit: contain; cursor: default; }
 .route-points { display: grid; gap: .3em; }
 .route-points [aria-pressed=true] { outline: 2px solid #75cec8; }
+
+#settings-modal {
+  position: absolute;
+  inset: 0;
+  background: rgba(5, 7, 13, 0.85);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 30;
+  padding: 16px;
+}
+#settings-modal.hidden { display: none; }
+.settings-list { display: grid; gap: 10px; margin-top: 10px; font-size: 13px; }
+.settings-list label { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.settings-list label.row-check { justify-content: flex-start; cursor: pointer; }
+
+#touch-controls {
+  position: absolute;
+  inset: auto 8px 8px 8px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  pointer-events: none;
+  z-index: 15;
+}
+#touch-controls.hidden { display: none; }
+#touch-controls button {
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  background: rgba(14, 19, 32, 0.72);
+  color: #edf171;
+  border: 1px solid rgba(117, 206, 200, 0.55);
+  border-radius: 6px;
+  font: bold 12px monospace;
+  min-width: 40px;
+  min-height: 36px;
+  padding: 4px 6px;
+}
+#touch-controls button:active { background: rgba(117, 206, 200, 0.35); }
+.touch-pad { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.touch-mid { display: flex; gap: 28px; }
+.touch-actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }

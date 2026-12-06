@@ -49,11 +49,13 @@ export function evaluateDebriefing(
     ? report.pilotStatus === 0 && report.outcomeCode === 0 && report.returnedReconFilm >= REQUIRED_RECON_FILM
     : report.primaryDestroyed;
   const primaryPts = missionSuccess ? PRIMARY_PTS[x] : 0;
+  const secondaryPts = report.secondaryDestroyed ? GROUND_KILL_PTS[x] : 0;
   const airPts = report.airKills * AIR_KILL_PTS[x];
   const groundPts = report.groundKills * GROUND_KILL_PTS[x];
   const friendlyDed = report.friendlyHits * FRIENDLY_PENALTY[x];
+  const roeDed = (report.roeViolations ?? 0) * 15;
 
-  let score = Math.max(0, primaryPts + airPts + groundPts - friendlyDed);
+  let score = Math.max(0, primaryPts + secondaryPts + airPts + groundPts - friendlyDed - roeDed);
   const baseScore = score;
 
   const tMult = MULT_TENSION[x];
@@ -165,10 +167,16 @@ export function evaluateDebriefing(
 
   const scoreBreakdown: { label: string; value: string }[] = [
     { label: 'Primary Objective', value: missionSuccess ? `+${primaryPts}` : '0 (MISSED)' },
+    ...(report.secondaryDestroyed
+      ? [{ label: 'Secondary Objective', value: `+${secondaryPts}` }]
+      : []),
     { label: `Air-to-Air Kills (${report.airKills})`, value: `+${airPts}` },
-    { label: `Secondary / Ground Kills (${report.groundKills})`, value: `+${groundPts}` },
+    { label: `Ground Kills (${report.groundKills})`, value: `+${groundPts}` },
     ...(report.friendlyHits > 0
       ? [{ label: `Friendly Fire (${report.friendlyHits})`, value: `-${friendlyDed}` }]
+      : []),
+    ...((report.roeViolations ?? 0) > 0
+      ? [{ label: `Cold War ROE Violations (${report.roeViolations})`, value: `-${roeDed}` }]
       : []),
     { label: 'Base Combat Score', value: `${baseScore}` },
     { label: 'C64 Multipliers', value: multLabel },

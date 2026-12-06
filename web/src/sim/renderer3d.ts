@@ -83,11 +83,70 @@ function buildOrientationBasis(heading: number, pitch: number, roll: number): Or
   return { right, forward, up };
 }
 
+// Sleek 3D F-19 Stealth Fighter player mesh for F5 Chase camera (delta-wing + twin canted fins)
+const PLAYER_F19_MESH = {
+  vertices: [
+    [0, 26, 0],     // 0: nose tip
+    [0, 8, 5],      // 1: canopy peak
+    [-5, 4, 1],     // 2: left intake/fuselage
+    [5, 4, 1],      // 3: right intake/fuselage
+    [-20, -14, 0],  // 4: left wingtip
+    [20, -14, 0],   // 5: right wingtip
+    [-6, -16, 0],   // 6: left tail root
+    [6, -16, 0],    // 7: right tail root
+    [-8, -18, 9],   // 8: left canted fin tip
+    [8, -18, 9],    // 9: right canted fin tip
+    [0, -16, -2],   // 10: belly/exhaust center
+  ] as [number, number, number][],
+  edges: [
+    [0, 1], [0, 2], [0, 3], [1, 2], [1, 3], [1, 6], [1, 7],
+    [2, 4], [3, 5], [4, 6], [5, 7], [6, 7],
+    [6, 8], [7, 9], [2, 8], [3, 9], [0, 10], [6, 10], [7, 10],
+  ] as [number, number][],
+};
+
+// Explicit closed triangle faces for PLAYER_F19_MESH so WebGL solid shading renders wings, fins, flanks & belly
+const PLAYER_F19_FACES: number[][] = [
+  // Nose & canopy
+  [0, 2, 1], [0, 1, 3],
+  // Upper fuselage flanks & rear deck
+  [1, 2, 6], [1, 7, 3], [1, 6, 7],
+  // Delta wings
+  [2, 4, 6], [3, 7, 5],
+  // Canted twin vertical fins
+  [2, 6, 8], [3, 9, 7],
+  // Belly & exhaust cone
+  [0, 10, 2], [0, 3, 10], [2, 10, 6], [3, 7, 10], [6, 10, 7],
+];
+
+function buildLookAtBasis(fromX: number, fromY: number, fromZ: number, toX: number, toY: number, toZ: number) {
+  const dx = wrappedDelta(toX, fromX);
+  const dy = wrappedDelta(toY, fromY);
+  const dz = toZ - fromZ;
+  const rawLen = Math.hypot(dx, dy, dz);
+  const forward: Vec3 = rawLen < 1e-3
+    ? { x: 0, y: 1, z: 0 }
+    : { x: dx / rawLen, y: dy / rawLen, z: dz / rawLen };
+  const worldUp: Vec3 = Math.abs(forward.z) > 0.96 ? { x: 0, y: 1, z: 0 } : { x: 0, y: 0, z: 1 };
+  const rx = forward.y * worldUp.z - forward.z * worldUp.y;
+  const ry = forward.z * worldUp.x - forward.x * worldUp.z;
+  const rz = forward.x * worldUp.y - forward.y * worldUp.x;
+  const rLen = Math.max(1e-3, Math.hypot(rx, ry, rz));
+  const right: Vec3 = { x: rx / rLen, y: ry / rLen, z: rz / rLen };
+  const up: Vec3 = {
+    x: right.y * forward.z - right.z * forward.y,
+    y: right.z * forward.x - right.x * forward.z,
+    z: right.x * forward.y - right.y * forward.x,
+  };
+  return { right, forward, up };
+}
+
 function buildCameraBasis(state: FlightSimState, vw: number, vh: number): CameraBasis {
   const body = buildOrientationBasis(state.heading, state.pitch, state.roll);
+  let pos: Vec3 = { x: state.x, y: state.y, z: state.z + 6 };
   let right = body.right;
   let forward = body.forward;
-  const up = body.up;
+  let up = body.up;
 
   // Exact orthonormal camera permutations for side & rear views
   if (state.cameraView === 'right') {
@@ -99,10 +158,62 @@ function buildCameraBasis(state: FlightSimState, vw: number, vh: number): Camera
   } else if (state.cameraView === 'rear') {
     right = { x: -body.right.x, y: -body.right.y, z: -body.right.z };
     forward = { x: -body.forward.x, y: -body.forward.y, z: -body.forward.z };
+  } else if (state.cameraView === 'chase') {
+    // F5 Chase Camera: trailing 95 units behind and 22 units above the F-19
+    pos = {
+      x: wrapWorldCoord(state.x - body.forward.x * 95 + body.up.x * 22),
+      y: wrapWorldCoord(state.y - body.forward.y * 95 + body.up.y * 22),
+      z: Math.max(GROUND_Z + 8, state.z - body.forward.z * 95 + body.up.z * 22),
+    };
+    const look = buildLookAtBasis(pos.x, pos.y, pos.z, state.x, state.y, state.z + 4);
+    right = look.right;
+    forward = look.forward;
+    up = look.up;
+  } else if (state.cameraView === 'target') {
+    // F6 Target Camera: looks from F-19 straight toward locked air/ground target (or primary)
+    let tx = state.mission.primaryX;
+    let ty = state.mission.primaryY;
+    let tz = GROUND_Z + 12;
+    if (state.lockedTargetKind === 'air' && state.lockedEnemyId !== null) {
+      const e = state.enemies.find((en) => en.id === state.lockedEnemyId && en.active);
+      if (e) { tx = e.x; ty = e.y; tz = e.z; }
+    } else {
+      const gt = findGroundTargetBySlot(state, state.lockedGroundSlot);
+      if (gt && gt.alive) { tx = gt.x; ty = gt.y; }
+    }
+    const look = buildLookAtBasis(pos.x, pos.y, pos.z, tx, ty, tz);
+    right = look.right;
+    forward = look.forward;
+    up = look.up;
+  } else if (state.cameraView === 'weapon') {
+    // F7 Ordnance Camera: tracks active player missile or bomb; falls back to chase cam when none in flight
+    const ord = [...state.projectiles].reverse().find((p) => p.kind === 'player_missile' || p.kind === 'player_bomb');
+    if (ord) {
+      const spd = Math.max(1, Math.hypot(ord.vx, ord.vy, ord.vz));
+      pos = {
+        x: wrapWorldCoord(ord.x - (ord.vx / spd) * 48),
+        y: wrapWorldCoord(ord.y - (ord.vy / spd) * 48),
+        z: Math.max(GROUND_Z + 6, ord.z - (ord.vz / spd) * 48 + 10),
+      };
+      const look = buildLookAtBasis(pos.x, pos.y, pos.z, ord.x + ord.vx * 0.25, ord.y + ord.vy * 0.25, Math.max(GROUND_Z, ord.z + ord.vz * 0.25));
+      right = look.right;
+      forward = look.forward;
+      up = look.up;
+    } else {
+      pos = {
+        x: wrapWorldCoord(state.x - body.forward.x * 95 + body.up.x * 22),
+        y: wrapWorldCoord(state.y - body.forward.y * 95 + body.up.y * 22),
+        z: Math.max(GROUND_Z + 8, state.z - body.forward.z * 95 + body.up.z * 22),
+      };
+      const look = buildLookAtBasis(pos.x, pos.y, pos.z, state.x, state.y, state.z + 4);
+      right = look.right;
+      forward = look.forward;
+      up = look.up;
+    }
   }
 
   return {
-    pos: { x: state.x, y: state.y, z: state.z + 6 },
+    pos,
     right,
     forward,
     up,
@@ -368,7 +479,8 @@ export function render3DViewport(
 
   // Keep base horizon backdrop fixed to the theater's dominant surface (North Cape is >50% ocean;
   // Libya / Persian Gulf / Central Europe are majority land) so crossing a coast NEVER flashes the horizon!
-  const { col: pCol, row: pRow } = worldToTileCell(state.x, state.y);
+  // Center tile collection on cam.pos so F7 Ordnance Camera renders terrain/targets around the missile.
+  const { col: pCol, row: pRow } = worldToTileCell(cam.pos.x, cam.pos.y);
   const baseIsWater = region === 3;
 
   // 1. Sky & Ground Horizon
@@ -472,7 +584,7 @@ export function render3DViewport(
 
   // 2b. Two-Pass World 3D Objects (Pass 1 across all tiles, then Pass 2 across all tiles; sb.asm:$9984-$99F4)
   const objMap = assets.worldObjectByAddr[region];
-  const altitudeBand = Math.min(15, Math.max(0, Math.floor(state.z / 256)));
+  const altitudeBand = Math.min(15, Math.max(0, Math.floor(cam.pos.z / 256)));
   const c64Thresholds = drawDistance === 'c64'
     ? assets.worldLodThresholds.map(row => row[altitudeBand])
     : null;
@@ -552,8 +664,15 @@ export function render3DViewport(
       });
 
       const enemyColor = isNight ? C64_PALETTE[15] : C64_PALETTE[1];
-      if (activeSolid) activeSolid.mesh(lod, camVerts, enemyColor);
-      else {
+      if (activeSolid) {
+        // Transform fixed world sun direction [0.35, 0.4, 0.85] into enemy local frame
+        const sunLocal: [number, number, number] = [
+          0.35 * eb.right.x + 0.4 * eb.right.y + 0.85 * eb.right.z,
+          0.35 * eb.forward.x + 0.4 * eb.forward.y + 0.85 * eb.forward.z,
+          0.35 * eb.up.x + 0.4 * eb.up.y + 0.85 * eb.up.z,
+        ];
+        activeSolid.mesh(lod, camVerts, enemyColor, undefined, sunLocal);
+      } else {
         ctx.strokeStyle = enemyColor;
         ctx.lineWidth = Math.max(1.2, scale * 0.9);
         ctx.beginPath();
@@ -576,7 +695,44 @@ export function render3DViewport(
     }
   }
 
-  activeSolid?.composite(ctx);
+  // 3b. Render Player F-19 3D Mesh in External Chase / Weapon-fallback Camera (F5/F7)
+  if (state.cameraView === 'chase' || state.cameraView === 'weapon') {
+    const pdx = wrappedDelta(state.x, cam.pos.x);
+    const pdy = wrappedDelta(state.y, cam.pos.y);
+    const pdz = state.z - cam.pos.z;
+    const pCenter = deltaToCam(cam, pdx, pdy, pdz);
+    if (pCenter.z > 14 && pCenter.z < 5000) {
+      const pb = buildOrientationBasis(state.heading, state.pitch, state.roll);
+      const camVerts = PLAYER_F19_MESH.vertices.map(([lx, ly, lz]) =>
+        deltaToCam(
+          cam,
+          pdx + pb.right.x * lx + pb.forward.x * ly + pb.up.x * lz,
+          pdy + pb.right.y * lx + pb.forward.y * ly + pb.up.y * lz,
+          pdz + pb.right.z * lx + pb.forward.z * ly + pb.up.z * lz
+        )
+      );
+      const f19Color = isNight ? C64_PALETTE[11] : C64_PALETTE[12];
+      if (activeSolid) {
+        const sunLocal: [number, number, number] = [
+          0.35 * pb.right.x + 0.4 * pb.right.y + 0.85 * pb.right.z,
+          0.35 * pb.forward.x + 0.4 * pb.forward.y + 0.85 * pb.forward.z,
+          0.35 * pb.up.x + 0.4 * pb.up.y + 0.85 * pb.up.z,
+        ];
+        activeSolid.mesh(PLAYER_F19_MESH, camVerts, f19Color, PLAYER_F19_FACES, sunLocal);
+      } else {
+        ctx.strokeStyle = C64_PALETTE[3];
+        ctx.lineWidth = Math.max(1.2, scale * 0.9);
+        ctx.beginPath();
+        for (const [i0, i1] of PLAYER_F19_MESH.edges) {
+          const seg = clipAndProjectSegment(cam, camVerts[i0], camVerts[i1]);
+          if (!seg) continue;
+          ctx.moveTo(seg[0].sx, seg[0].sy);
+          ctx.lineTo(seg[1].sx, seg[1].sy);
+        }
+        ctx.stroke();
+      }
+    }
+  }
 
   // 4. Render Projectiles (missiles, bombs, 3D cannon tracer streaks) sorted back-to-front
   const sortedProj = state.projectiles
@@ -589,7 +745,50 @@ export function render3DViewport(
     .filter(item => item.c.z < 8200 && (item.c.z > 10 || item.p.smoke?.length))
     .sort((a, b) => b.c.z - a.c.z);
 
+  if (activeSolid) {
+    const clipToNear = (a: Vec3, b: Vec3, nearZ = 8): [Vec3, Vec3] | null => {
+      if (a.z <= nearZ && b.z <= nearZ) return null;
+      let p0 = a;
+      let p1 = b;
+      if (p0.z <= nearZ) {
+        const t = (nearZ - p0.z) / (p1.z - p0.z);
+        p0 = { x: p0.x + (p1.x - p0.x) * t, y: p0.y + (p1.y - p0.y) * t, z: nearZ };
+      } else if (p1.z <= nearZ) {
+        const t = (nearZ - p1.z) / (p0.z - p1.z);
+        p1 = { x: p1.x + (p0.x - p1.x) * t, y: p1.y + (p0.y - p1.y) * t, z: nearZ };
+      }
+      return [p0, p1];
+    };
+    // Submit smoke trails and 3D tracers into WebGL so mountains depth-occlude them cleanly!
+    for (const { p, pdx, pdy, pdz, c: pc } of sortedProj) {
+      if (p.smoke?.length) {
+        let prev = pc;
+        for (let i = p.smoke.length - 1; i >= 0; i--) {
+          const sample = p.smoke[i];
+          const pt = worldToCam(cam, sample.x, sample.y, sample.z);
+          const seg = clipToNear(prev, pt);
+          if (seg) {
+            activeSolid.line(seg[0], seg[1], C64_PALETTE[15], 0.35 + 0.65 * (i + 1) / p.smoke.length);
+          }
+          prev = pt;
+        }
+      }
+      if (p.kind === 'player_cannon' || p.kind === 'enemy_cannon') {
+        const tailCam = deltaToCam(cam, pdx - p.vx * 0.045, pdy - p.vy * 0.045, pdz - p.vz * 0.045);
+        const seg = clipToNear(tailCam, pc);
+        if (seg) {
+          activeSolid.line(seg[0], seg[1], p.kind === 'enemy_cannon' ? C64_PALETTE[10] : C64_PALETTE[7]);
+        }
+      } else if (pc.z > 8) {
+        const isEnemy = p.kind === 'enemy_sam' || p.kind === 'enemy_aam';
+        activeSolid.point(pc, isEnemy ? C64_PALETTE[10] : C64_PALETTE[7]);
+      }
+    }
+    activeSolid.composite(ctx);
+  }
+
   for (const { p, pdx, pdy, pdz, c: pc } of sortedProj) {
+    if (activeSolid) continue;
     if (p.smoke?.length) {
       ctx.save();
       ctx.strokeStyle = C64_PALETTE[15];
@@ -961,7 +1160,7 @@ function drawIlsApproachHud(
   drawC64Text(
     ctx,
     assets.c64Charset,
-    rw.is_carrier ? 'ILS CVN 360°' : 'ILS RWY N/S',
+    rw.is_carrier ? 'OLS CVN 360°' : 'ILS RWY N/S',
     boxX + 3 * scale,
     boxY + 2 * scale,
     C64_PALETTE[3],
@@ -970,15 +1169,28 @@ function drawIlsApproachHud(
     'left'
   );
 
-  // Localizer & Glideslope crosshair box on right half of ILS panel
+  // Localizer & Glideslope crosshair box on right half of ILS panel (plus Carrier Fresnel "Meatball"!)
   const gx = boxX + 47 * scale;
   const gy = boxY + 17 * scale;
   const gr = 9 * scale;
   ctx.strokeStyle = C64_PALETTE[11];
   ctx.strokeRect(gx - gr, gy - gr, gr * 2, gr * 2);
-  // Center target dot
-  ctx.fillStyle = C64_PALETTE[1];
-  ctx.fillRect(gx - 0.8 * scale, gy - 0.8 * scale, 1.6 * scale, 1.6 * scale);
+  if (rw.is_carrier) {
+    // Green datum horizon lights flanking the optical landing ball
+    // gsNorm < 0 when high (state.z > idealZ) -> ball ABOVE datum ("high ball"); gsNorm > 0 when low -> ball BELOW datum!
+    ctx.fillStyle = C64_PALETTE[13];
+    ctx.fillRect(gx - gr + scale, gy - 0.8 * scale, 4 * scale, 1.6 * scale);
+    ctx.fillRect(gx + gr - 5 * scale, gy - 0.8 * scale, 4 * scale, 1.6 * scale);
+    const ballY = gy + gsNorm * (gr - 2 * scale);
+    ctx.fillStyle = Math.abs(gsNorm) < 0.25 ? C64_PALETTE[7] : C64_PALETTE[10];
+    ctx.beginPath();
+    ctx.arc(gx, ballY, 2.2 * scale, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    // Center target dot
+    ctx.fillStyle = C64_PALETTE[1];
+    ctx.fillRect(gx - 0.8 * scale, gy - 0.8 * scale, 1.6 * scale, 1.6 * scale);
+  }
   // Vertical Localizer needle
   const locX = gx + locNorm * (gr - 1.5 * scale);
   ctx.strokeStyle = Math.abs(locNorm) < 0.25 ? C64_PALETTE[13] : C64_PALETTE[7];
@@ -986,13 +1198,15 @@ function drawIlsApproachHud(
   ctx.moveTo(locX, gy - gr + scale);
   ctx.lineTo(locX, gy + gr - scale);
   ctx.stroke();
-  // Horizontal Glideslope needle
-  const gsY = gy - gsNorm * (gr - 1.5 * scale);
-  ctx.strokeStyle = Math.abs(gsNorm) < 0.25 ? C64_PALETTE[13] : C64_PALETTE[7];
-  ctx.beginPath();
-  ctx.moveTo(gx - gr + scale, gsY);
-  ctx.lineTo(gx + gr - scale, gsY);
-  ctx.stroke();
+  // Horizontal Glideslope needle (land ILS only; carrier uses Fresnel OLS meatball above)
+  if (!rw.is_carrier) {
+    const gsY = gy - gsNorm * (gr - 1.5 * scale);
+    ctx.strokeStyle = Math.abs(gsNorm) < 0.25 ? C64_PALETTE[13] : C64_PALETTE[7];
+    ctx.beginPath();
+    ctx.moveTo(gx - gr + scale, gsY);
+    ctx.lineTo(gx + gr - scale, gsY);
+    ctx.stroke();
+  }
 
   // Status lines on left half of ILS panel
   const distNm = (dist / 650).toFixed(1);

@@ -26,8 +26,12 @@ import {
   REGION_NAMES,
   TENSION_NAMES,
   createDefaultPilot,
+  deletePilotFromRoster,
   escapeHtml,
+  exportRosterJson,
+  importRosterJson,
   loadPilotFromStorage,
+  loadPilotRoster,
   savePilotToStorage,
   type GeneratedMission,
   type MissionSetupConfig,
@@ -36,6 +40,7 @@ import {
 
 export type PreFlightView =
   | 'pilot_clipboard'
+  | 'roster'
   | 'planner'
   | 'quiz'
   | 'mission_setup'
@@ -46,6 +51,10 @@ export type PreFlightView =
 export class PreFlightScreens {
   private view: PreFlightView = 'pilot_clipboard';
   private setupConfig: MissionSetupConfig;
+  private quizCorrect = 0;
+  private quizTotal = 0;
+  private quizStreak = 0;
+  private quizRaf: number | null = null;
   private setupStep = 0; // 0..4
   private selectedBay = 0; // 0..3
   private statusFlash = '';
@@ -83,7 +92,15 @@ export class PreFlightScreens {
     this.renderUi();
   }
 
+  private stopQuizAnim(): void {
+    if (this.quizRaf !== null) {
+      cancelAnimationFrame(this.quizRaf);
+      this.quizRaf = null;
+    }
+  }
+
   public unmount(): void {
+    this.stopQuizAnim();
     this.overlay.innerHTML = '';
     this.overlay.classList.remove('interactive');
   }
@@ -97,12 +114,37 @@ export class PreFlightScreens {
       }
       return;
     }
+    if (this.view === 'quiz') {
+      if (e.key === 'Escape') {
+        this.stopQuizAnim();
+        this.audio.playBeep(520, 0.05);
+        this.view = 'pilot_clipboard';
+        this.renderUi();
+        return;
+      }
+      if (e.key >= '1' && e.key <= '4') {
+        const btns = this.overlay.querySelectorAll<HTMLButtonElement>('[data-answer]');
+        const btn = btns[Number(e.key) - 1];
+        if (btn && !btn.disabled) btn.click();
+        return;
+      }
+      if (e.key === 'Enter' || e.key === ' ') {
+        const next = this.overlay.querySelector<HTMLButtonElement>('#quiz-next');
+        if (next && !next.hidden) {
+          e.preventDefault();
+          next.click();
+        }
+        return;
+      }
+      return;
+    }
     if (e.key === 'Escape') {
       if (
         this.view === 'mission_brief' ||
         this.view === 'intel_brief' ||
         this.view === 'arming' ||
-        this.view === 'mission_setup' || this.view === 'quiz'
+        this.view === 'mission_setup' ||
+        this.view === 'roster'
       ) {
         this.audio.playBeep(520, 0.05);
         this.view = 'pilot_clipboard';
@@ -121,6 +163,9 @@ export class PreFlightScreens {
         this.renderUi();
       } else if (e.key === '5') {
         this.view = 'quiz';
+        this.renderUi();
+      } else if (e.key === '6') {
+        this.view = 'roster';
         this.renderUi();
       } else if (e.key === '1') {
         this.editingCallsign = true;
@@ -205,7 +250,9 @@ export class PreFlightScreens {
   }
 
   private renderUi(): void {
+    this.stopQuizAnim();
     if (this.view === 'pilot_clipboard') this.renderPilotClipboard();
+    else if (this.view === 'roster') this.renderHallOfFame();
     else if (this.view === 'mission_setup') this.renderMissionSetup();
     else if (this.view === 'quiz') this.renderQuiz();
     else if (this.view === 'planner') {
@@ -279,6 +326,9 @@ export class PreFlightScreens {
             <li class="c64-menu-item" data-act="quiz">
               <span>5. AIRCRAFT IDENTIFICATION</span><span>3D Recognition</span>
             </li>
+            <li class="c64-menu-item" data-act="roster">
+              <span>6. HALL OF FAME / ROSTER</span><span>Multi-Pilot &amp; Backup</span>
+            </li>
           </ul>`
         }
         ${this.statusFlash ? `<div style="margin-top:6px; color:#edf171;">${escapeHtml(this.statusFlash)}</div>` : ''}
@@ -326,6 +376,9 @@ export class PreFlightScreens {
           this.renderUi();
         } else if (act === 'quiz') {
           this.view = 'quiz';
+          this.renderUi();
+        } else if (act === 'roster') {
+          this.view = 'roster';
           this.renderUi();
         } else if (act === 'new') {
           this.editingCallsign = true;
@@ -491,7 +544,102 @@ export class PreFlightScreens {
     });
   }
 
+  private renderHallOfFame(): void {
+    const roster = loadPilotRoster();
+    const statusLabel = (s: number) => (s === 0 ? 'ACTIVE' : s === 1 ? 'KIA' : 'RETIRED');
+    this.overlay.innerHTML = `
+      <div class="c64-panel" style="left: 5%; top: 8%; width: 90%; max-height: 84%; overflow: auto;">
+        <h2>HALL OF FAME &amp; SQUADRON ROSTER (${roster.length})</h2>
+        ${
+          roster.length === 0
+            ? '<p style="color:#a8b3cf;">No saved pilots yet. Save a pilot from the Clipboard or import a JSON backup below.</p>'
+            : `<div style="display:grid; gap:4px; margin-bottom:10px;">
+                ${roster
+                  .map(
+                    (rp, i) => `
+                  <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding:4px 8px; background:rgba(255,255,255,0.05); border:1px solid rgba(117,206,200,0.22); font-size:0.85em;">
+                    <span><b>#${i + 1}</b> ${escapeHtml(rp.callsign)} &bull; ${escapeHtml(RANK_NAMES[rp.rank] ?? '2ND LT.')} &bull; ${rp.missionsCompleted} SRT &bull; <b>${rp.totalScore}</b> PTS &bull; ${statusLabel(rp.status)}</span>
+                    <span style="display:flex; gap:4px;">
+                      <button class="c64-btn" data-load="${escapeHtml(rp.callsign)}">LOAD</button>
+                      <button class="c64-btn" data-del="${escapeHtml(rp.callsign)}">DEL</button>
+                    </span>
+                  </div>`
+                  )
+                  .join('')}
+              </div>`
+        }
+        <div class="c64-btn-row" style="flex-wrap:wrap;">
+          <button class="c64-btn" id="roster-export">EXPORT JSON</button>
+          <button class="c64-btn" id="roster-import">IMPORT JSON</button>
+          <input type="file" id="roster-file" accept=".json,application/json" style="display:none;" />
+          <button class="c64-btn primary" id="roster-back">RETURN TO CLIPBOARD</button>
+        </div>
+        <p id="roster-msg" style="margin-top:6px; color:#edf171; font-size:0.85em;"></p>
+      </div>`;
+
+    this.overlay.querySelectorAll<HTMLButtonElement>('[data-load]').forEach((btn) => {
+      btn.onclick = () => {
+        const target = loadPilotRoster().find((p) => p.callsign === btn.dataset.load);
+        if (!target) return;
+        this.setPilot(target);
+        this.setupConfig = this.configFromPilot(target);
+        this.statusFlash = `LOADED "${target.callsign}" FROM ROSTER.`;
+        this.audio.playBeep(820, 0.06);
+        this.view = 'pilot_clipboard';
+        this.renderUi();
+      };
+    });
+    this.overlay.querySelectorAll<HTMLButtonElement>('[data-del]').forEach((btn) => {
+      btn.onclick = () => {
+        if (btn.dataset.del) deletePilotFromRoster(btn.dataset.del);
+        this.audio.playBeep(420, 0.06);
+        this.renderHallOfFame();
+      };
+    });
+    this.overlay.querySelector('#roster-export')?.addEventListener('click', () => {
+      const json = exportRosterJson(this.getPilot());
+      const blob = new Blob([json], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'f19-stealth-roster.json';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      this.audio.playBeep(760, 0.06);
+      const msg = this.overlay.querySelector('#roster-msg');
+      if (msg) msg.textContent = 'EXPORTED f19-stealth-roster.json.';
+    });
+    const fileInput = this.overlay.querySelector<HTMLInputElement>('#roster-file');
+    this.overlay.querySelector('#roster-import')?.addEventListener('click', () => fileInput?.click());
+    fileInput?.addEventListener('change', async () => {
+      const f = fileInput.files?.[0];
+      if (!f) return;
+      try {
+        const text = await f.text();
+        if (this.view !== 'roster') return;
+        const res = importRosterJson(text);
+        this.audio.playBeep(res.ok ? 860 : 320, 0.08);
+        if (res.ok) {
+          this.renderHallOfFame();
+          const msg = this.overlay.querySelector('#roster-msg');
+          if (msg) msg.textContent = `IMPORTED ${res.count} PILOT(S).`;
+        } else {
+          const msg = this.overlay.querySelector('#roster-msg');
+          if (msg) msg.textContent = 'INVALID ROSTER JSON FILE.';
+        }
+      } finally {
+        fileInput.value = '';
+      }
+    });
+    this.overlay.querySelector('#roster-back')?.addEventListener('click', () => {
+      this.audio.playBeep(520, 0.05);
+      this.view = 'pilot_clipboard';
+      this.renderUi();
+    });
+  }
+
   private renderQuiz(): void {
+    this.stopQuizAnim();
     const choices = [...this.assets.aircraft];
     for (let i = choices.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
@@ -502,29 +650,62 @@ export class PreFlightScreens {
     this.overlay.innerHTML = `
       <div class="c64-panel route-planner aircraft-quiz">
         <canvas width="320" height="240" aria-label="Aircraft wireframe"></canvas>
-        <div><h2>AIRCRAFT IDENTIFICATION</h2><p>Select the aircraft.</p>
-          ${choices.map(c => `<button class="c64-btn" data-answer="${c.aircraft_id}">${escapeHtml(c.name)}</button>`).join(' ')}
-          <p role="status"></p><button id="quiz-next" class="c64-btn" hidden>NEXT AIRCRAFT</button>
+        <div><h2>AIRCRAFT IDENTIFICATION</h2>
+          <p id="quiz-score" style="color:#edf171; font-size:0.85em;">SCORE: ${this.quizCorrect}/${this.quizTotal} &bull; STREAK: ${this.quizStreak} &bull; KEYS 1-4 / ENTER</p>
+          <p>Select the aircraft.</p>
+          ${choices.map((c, idx) => `<button class="c64-btn" data-answer="${c.aircraft_id}">${idx + 1}. ${escapeHtml(c.name)}</button>`).join(' ')}
+          <p role="status"></p><button id="quiz-next" class="c64-btn" hidden>NEXT AIRCRAFT (ENTER)</button>
           <button id="quiz-done" class="c64-btn">RETURN TO ROSTER</button>
         </div>
       </div>`;
-    const ctx = this.overlay.querySelector('canvas')!.getContext('2d')!;
+    const canvas = this.overlay.querySelector('canvas')!;
+    const ctx = canvas.getContext('2d')!;
     const mesh = answer.lods[1] ?? answer.lods[0];
-    // +z is upward in aircraft.json; canvas Y subtracts py from 120, so +z must contribute positively to py.
-    const points = mesh.vertices.map(([x, y, z]) => [x * .9 + y * .44, y * .32 + z * .82 - x * .22]);
-    const extent = Math.max(.001, ...points.flatMap(([x,y]) => [Math.abs(x)/146, Math.abs(y)/106]));
-    ctx.strokeStyle = '#75cec8';
-    ctx.beginPath();
-    for (const [a,b] of mesh.edges) {
-      ctx.moveTo(160 + points[a][0]/extent, 120 - points[a][1]/extent);
-      ctx.lineTo(160 + points[b][0]/extent, 120 - points[b][1]/extent);
-    }
-    ctx.stroke();
+    const maxR = Math.max(1, ...mesh.vertices.map(([x, y, z]) => Math.hypot(x, y, z)));
+    const scalePx = 102 / maxR;
+    let yaw = 0.48;
+    let lastTs = 0;
+    const drawFrame = (ts?: number) => {
+      if (typeof ts === 'number') {
+        const dt = lastTs > 0 ? Math.min(0.05, Math.max(0, (ts - lastTs) / 1000)) : 0;
+        lastTs = ts;
+        yaw += 0.72 * dt;
+      }
+      ctx.clearRect(0, 0, 320, 240);
+      const cy = Math.cos(yaw), sy = Math.sin(yaw);
+      // Smoothly rotating 3D wireframe with +z strictly upward (120 - py)
+      const pts = mesh.vertices.map(([x, y, z]) => {
+        const rx = x * cy - y * sy;
+        const ry = x * sy + y * cy;
+        return [rx * scalePx, (ry * 0.34 + z * 0.92) * scalePx];
+      });
+      ctx.strokeStyle = '#75cec8';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      for (const [a, b] of mesh.edges) {
+        ctx.moveTo(160 + pts[a][0], 120 - pts[a][1]);
+        ctx.lineTo(160 + pts[b][0], 120 - pts[b][1]);
+      }
+      ctx.stroke();
+      if (this.view === 'quiz' && typeof requestAnimationFrame === 'function') {
+        this.quizRaf = requestAnimationFrame(drawFrame);
+      }
+    };
+    drawFrame();
     const next = this.overlay.querySelector<HTMLButtonElement>('#quiz-next')!;
     const buttons = this.overlay.querySelectorAll<HTMLButtonElement>('[data-answer]');
     buttons.forEach(button => button.onclick = () => {
       const correct = Number(button.dataset.answer) === answer.aircraft_id;
+      this.quizTotal += 1;
+      if (correct) {
+        this.quizCorrect += 1;
+        this.quizStreak += 1;
+      } else {
+        this.quizStreak = 0;
+      }
       this.audio.playBeep(correct ? 880 : 320, 0.08);
+      const sc = this.overlay.querySelector('#quiz-score');
+      if (sc) sc.textContent = `SCORE: ${this.quizCorrect}/${this.quizTotal} • STREAK: ${this.quizStreak} • KEYS 1-4 / ENTER`;
       this.overlay.querySelector('[role=status]')!.textContent = correct ? 'Correct.' : `Aircraft identified as ${answer.name}.`;
       buttons.forEach(b => b.disabled = true);
       next.hidden = false;
@@ -534,6 +715,7 @@ export class PreFlightScreens {
       this.renderQuiz();
     };
     this.overlay.querySelector('#quiz-done')?.addEventListener('click', () => {
+      this.stopQuizAnim();
       this.audio.playBeep(520, 0.05);
       this.view = 'pilot_clipboard';
       this.renderUi();
@@ -547,7 +729,7 @@ export class PreFlightScreens {
         <div><h2>INS FLIGHT PLAN</h2>
           <p>Choose a waypoint, then click the map to move it.</p>
           <div class="route-points"></div>
-          <p>Red rings: defenses<br>Blue squares: bases<br>Yellow cross: primary</p>
+          <p>Red rings: defenses<br>Blue squares: bases<br>Yellow cross: primary<br>Cyan diamond: secondary</p>
           <button class="c64-btn" id="route-done">RETURN TO BRIEF</button>
         </div>
       </div>`;
@@ -577,6 +759,19 @@ export class PreFlightScreens {
       ctx.fillStyle = '#ffdc40';
       ctx.fillRect(target.mx - 7, target.my - 1, 15, 3);
       ctx.fillRect(target.mx - 1, target.my - 7, 3, 15);
+      // Secondary target of opportunity (cyan diamond)
+      const sec = worldToMapPx(mission.secondaryX, mission.secondaryY);
+      ctx.save();
+      ctx.strokeStyle = '#75cec8';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(sec.mx, sec.my - 5);
+      ctx.lineTo(sec.mx + 5, sec.my);
+      ctx.lineTo(sec.mx, sec.my + 5);
+      ctx.lineTo(sec.mx - 5, sec.my);
+      ctx.lineTo(sec.mx, sec.my - 5);
+      ctx.stroke();
+      ctx.restore();
       const points = missionWaypoints(mission);
       // Connect route leg order with toroidal wrapping: WP 3 -> WP 1 -> WP 4 -> WP 2
       const legOrder = [2, 0, 3, 1];

@@ -5,7 +5,7 @@
  * Key verified alignments:
  *  - Unified C64 `PLAYER_Z` scale (`6..4040`, `Z_TO_FEET = 10` -> 0..40,340 ft AGL)
  *  - True `m.asm:$30DA` engine-off glide offset (`+28`) + altitude TAS bonus `min(z>>8, 8)`
- *  - True C64 drag terms (bay doors `6`, loaded bays `2/bay`, gear `4`/`8` overspeed,
+ *  - True C64 drag terms (bay doors `6`, ordnance/fuel weight factor, gear `4`/`8` overspeed,
  *    flaps `4`, speed brake `max(9, airspeed>>2)` + 2x decel, induced turn drag)
  *  - C64 lift/sink balance (`m.asm:$32C9-$3325`) enabling smooth flared landings
  *  - Bank-angle stall load factor (`10` level -> `28` at 90 deg bank, `-4` flaps)
@@ -129,6 +129,32 @@ export interface PhysicsCallbacks {
   onTouchdown?: () => void;
 }
 
+/**
+ * Computes normalized aircraft weight/drag factor (~0.86 clean/low-fuel .. ~1.22 heavy strike/full-fuel)
+ * from remaining internal bay ordnance and fuel load.
+ */
+export function computeAircraftWeightFactor(assets: GameAssets, state: FlightSimState): {
+  weightFactor: number;
+  ordnanceDrag: number;
+} {
+  let ordnanceMass = 0;
+  for (const b of state.bays) {
+    if (b.weaponId < 0 || b.ammo <= 0) continue;
+    const wdef = assets.weapons[b.weaponId];
+    if (!wdef) continue;
+    if (wdef.category === 'air_to_air') ordnanceMass += b.ammo * 0.35;
+    else if (wdef.category === 'guided_air_to_ground') ordnanceMass += b.ammo * 1.15;
+    else if (wdef.category === 'bomb_unguided') ordnanceMass += b.ammo * 1.05;
+    else if (wdef.category === 'fuel_tank') ordnanceMass += b.ammo * 2.2;
+    else ordnanceMass += 0.25;
+  }
+  const fuelRatio = state.maxFuel > 0 ? Math.max(0, Math.min(1, state.fuel / state.maxFuel)) : 0;
+  // Nominal mid-load (~4.0 ordnance + 0.65 fuel -> 1.00)
+  const weightFactor = Math.max(0.85, Math.min(1.22, 0.85 + ordnanceMass * 0.028 + fuelRatio * 0.14));
+  const ordnanceDrag = Math.min(10, Math.round(ordnanceMass * 1.1));
+  return { weightFactor, ordnanceDrag };
+}
+
 export function stepFlightPhysics(
   assets: GameAssets,
   state: FlightSimState,
@@ -191,12 +217,14 @@ export function stepFlightPhysics(
 
 function applyControls(state: FlightSimState, input: SimInputState, realDt: number): void {
   const controlAuth = state.damageFlightCtrl ? 0.58 : 1.0;
-  const rollSpeed = 2.05 * controlAuth;
-  const pitchSpeed = 1.15 * controlAuth;
+  const sens = input.stickSensitivity ?? 1.0;
+  const rollSpeed = 2.05 * controlAuth * sens;
+  const pitchSpeed = 1.15 * controlAuth * sens;
   const roll = input.rollLeft || input.rollRight
-    ? Number(input.rollRight) - Number(input.rollLeft) : input.analogRoll ?? 0;
-  const pitch = input.pitchUp || input.pitchDown
-    ? Number(input.pitchUp) - Number(input.pitchDown) : input.analogPitch ?? 0;
+    ? Number(Boolean(input.rollRight)) - Number(Boolean(input.rollLeft)) : input.analogRoll ?? 0;
+  const rawPitch = input.pitchUp || input.pitchDown
+    ? Number(Boolean(input.pitchUp)) - Number(Boolean(input.pitchDown)) : input.analogPitch ?? 0;
+  const pitch = input.invertPitch ? -rawPitch : rawPitch;
   const manualStick = roll !== 0 || pitch !== 0;
 
   if (manualStick && state.autopilot) {
@@ -329,8 +357,8 @@ function stepSimulationSlice(
   const pitchGravityScale = !state.engineRunning ? 32 : 22;
   const gravityDelta = state.onGround ? 0 : -pitchGravityScale * Math.sin(state.pitch);
 
-  const loadedBays = state.bays.reduce((acc, b) => acc + (b.weaponId >= 0 && b.ammo > 0 ? 1 : 0), 0);
-  const bayDrag = (state.bayDoorsOpen ? 6 : 0) + loadedBays * 2;
+  const { weightFactor, ordnanceDrag } = computeAircraftWeightFactor(assets, state);
+  const bayDrag = (state.bayDoorsOpen ? 6 : 0) + ordnanceDrag;
   const fuelDrag = Math.min(7, Math.floor(state.fuel / 8192));
   // Gear overspeed drag jumps 4 -> 8 when airspeed >= 28 ($1C) (mr.asm:$F405-$F418)
   const gearDrag = state.gearDown ? (state.airspeed >= 28 ? 8 : 4) : 0;
@@ -355,7 +383,7 @@ function stepSimulationSlice(
   }
 
   // Airspeed slew (2x deceleration when speedbrake extended above speed 24, or arresting wire)
-  const accelRate = state.catapultActive ? 22 : 5.5;
+  const accelRate = state.catapultActive ? 22 : 5.5 / weightFactor;
   const decelRate = state.arrestedOnCarrier
     ? 30
     : state.speedBrake && state.airspeed >= 24
@@ -376,9 +404,9 @@ function stepSimulationSlice(
   // 3. Coordinated turn & bank-angle stall load factor (m.asm:$2F7B-$2FDA)
   let aerodynamicStall = false;
   if (!state.onGround) {
-    // Bank-angle stall rises from 10 (level/inverted) to 28 (90 deg knife-edge), minus 4 with flaps
+    // Bank-angle stall rises from 10 (level/inverted) to 28 (90 deg knife-edge), scaled by aircraft weight, minus 4 with flaps
     const bankFactor = Math.abs(Math.sin(state.roll));
-    const stallSpeed = Math.max(6, 10 + bankFactor * 18 - (state.flapsDown ? 4 : 0));
+    const stallSpeed = Math.max(6, (10 + bankFactor * 18) * weightFactor - (state.flapsDown ? 4 : 0));
     const wasStalling = state.stallWarning;
 
     // Hysteresis + 0.85s minimum warning hold prevents 1-frame 60 FPS flicker when wing-leveling
@@ -596,18 +624,51 @@ function handleTouchdown(
     const okHeading = hdgErr <= maxHdgErr;
 
     if (okGear && okSpeed && okDescent && okPitch && okRoll && okHeading) {
+      if (rw.is_carrier) {
+        // Carrier arresting wire zone vs bolter, consistent with findRunwayUnderPoint's 2x playable deck length
+        const deckHalfY = Math.max(100, rw.half_y * 2.0);
+        const headingSouth = landingMode === 1 && Math.cos(state.heading) < 0;
+        const rawDy = wrappedCoordDelta(state.y, rw.y);
+        const deckDy = headingSouth ? -rawDy : rawDy; // + = forward toward bow along approach direction
+        const wireZoneMax = deckHalfY * 0.25;
+        if (
+          deckDy > wireZoneMax &&
+          state.engineRunning &&
+          (state.engineState >= 22 || deckDy > deckHalfY * 0.55)
+        ) {
+          state.z = GROUND_Z + 12;
+          state.onGround = false;
+          state.arrestedOnCarrier = false;
+          state.pitch = Math.max(state.pitch, 0.16);
+          state.roll = 0;
+          state.vz = Math.max(12, state.vz);
+          state.airspeed = Math.max(state.airspeed, 21);
+          state.hudMessage = 'BOLTER! MISSED ARRESTING WIRES — GO AROUND!';
+          state.hudMessageTimer = 3.5;
+          cb?.onTouchdown?.();
+          return;
+        }
+        // Compute which arresting cable (#1 stern .. #4 mid-deck) caught the tailhook
+        const frac = Math.max(0, Math.min(0.99, (deckDy + deckHalfY) / Math.max(1, deckHalfY * 1.25)));
+        const wireNum = Math.min(4, Math.max(1, Math.floor(frac * 4) + 1));
+        state.z = GROUND_Z;
+        state.onGround = true;
+        state.pitch = 0;
+        state.roll = 0;
+        state.vz = 0;
+        state.arrestedOnCarrier = true;
+        state.airspeed = Math.min(state.airspeed, 5);
+        state.hudMessage = `WIRE #${wireNum} CAUGHT! CUT THROTTLE TO COMPLETE SORTIE`;
+        state.hudMessageTimer = 6;
+        cb?.onTouchdown?.();
+        return;
+      }
       state.z = GROUND_Z;
       state.onGround = true;
       state.pitch = 0;
       state.roll = 0;
       state.vz = 0;
-      if (rw.is_carrier) {
-        state.arrestedOnCarrier = true;
-        state.airspeed = Math.min(state.airspeed, 5);
-      }
-      state.hudMessage = rw.is_carrier
-        ? 'WIRE CAUGHT! CUT THROTTLE TO COMPLETE SORTIE'
-        : 'SAFE TOUCHDOWN! BRAKE (B) & CUT THROTTLE TO COMPLETE';
+      state.hudMessage = 'SAFE TOUCHDOWN! BRAKE (B) & CUT THROTTLE TO COMPLETE';
       state.hudMessageTimer = 6;
       cb?.onTouchdown?.();
       return;

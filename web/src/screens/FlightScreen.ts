@@ -79,6 +79,39 @@ export class FlightScreen {
     this.overlay.innerHTML = '';
   }
 
+  public setControlSettings(invertPitch: boolean, stickSensitivity: number): void {
+    this.input.invertPitch = invertPitch;
+    this.input.stickSensitivity = stickSensitivity;
+  }
+
+  public setTouchControl(
+    control: 'pitchUp' | 'pitchDown' | 'rollLeft' | 'rollRight' | 'throttleUp' | 'throttleDown' | 'fireCannon',
+    active: boolean
+  ): void {
+    if (this.state.ended || this.state.paused) return;
+    this.input[control] = active;
+    if (control === 'fireCannon' && active) {
+      this.state.selectedWeaponType = 'gun';
+    }
+  }
+
+  public triggerTouchAction(code: string): void {
+    if (this.state.ended) return;
+    if (code === 'Escape') {
+      this.state.paused = !this.state.paused;
+      if (this.state.paused) this.resetInput();
+      this.audio.setPaused(this.state.paused);
+      return;
+    }
+    if (!this.state.paused) this.handleAction(code);
+  }
+
+  public releaseTouchAction(code: string): void {
+    if (code === 'Space') {
+      this.cameraTriggerHeld = false;
+    }
+  }
+
   /** Clears all held flight control keys (called on window blur, visibilitychange, pause, help modal). */
   public resetInput(): void {
     this.padPrevious = undefined;
@@ -101,7 +134,8 @@ export class FlightScreen {
     // Fixed wrap so 359.7 rounds to 000/360 cleanly without printing "360°" as 360 alongside 000
     const hdg = Math.round((s.heading * 180) / Math.PI) % 360;
     const hdgDisp = hdg === 0 ? 360 : hdg;
-    return `OP ${s.mission.codeName} | HDG ${String(hdgDisp).padStart(3, '0')}° | ${kts} KTS | ${alt} FT | KILLS ${s.groundKills + s.airKills + (s.primaryDestroyed ? 1 : 0)}`;
+    const kills = s.groundKills + s.airKills + (s.primaryDestroyed ? 1 : 0) + (s.secondaryDestroyed ? 1 : 0);
+    return `OP ${s.mission.codeName} | HDG ${String(hdgDisp).padStart(3, '0')}° | ${kts} KTS | ${alt} FT | KILLS ${kills}`;
   }
 
   private syncSelectedWeaponType(): void {
@@ -124,7 +158,7 @@ export class FlightScreen {
     const code = e.code;
     const key = e.key.toLowerCase();
 
-    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Enter', 'Tab', 'F1', 'F2', 'F3', 'F4'].includes(code)) {
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Enter', 'Tab', 'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7'].includes(code)) {
       e.preventDefault();
     }
 
@@ -384,6 +418,12 @@ export class FlightScreen {
       s.cameraView = 'right';
     } else if (code === 'F4') {
       s.cameraView = 'rear';
+    } else if (code === 'F5') {
+      s.cameraView = 'chase';
+    } else if (code === 'F6') {
+      s.cameraView = 'target';
+    } else if (code === 'F7') {
+      s.cameraView = 'weapon';
     }
   }
 
@@ -437,7 +477,9 @@ export class FlightScreen {
 
   private flightInput(): SimInputState {
     let pad: Gamepad | null | undefined;
-    if (!this.state.paused && document.hasFocus() && document.getElementById('help-modal')?.classList.contains('hidden')) {
+    if (!this.state.paused && document.hasFocus() &&
+        document.getElementById('help-modal')?.classList.contains('hidden') &&
+        (document.getElementById('settings-modal')?.classList.contains('hidden') ?? true)) {
       try {
         pad = Array.from(navigator.getGamepads?.() ?? []).find(p => p?.connected);
       } catch {
@@ -538,10 +580,12 @@ export class FlightScreen {
           pilotStatus: s.endPilotStatus,
           endReason: s.endReason,
           primaryDestroyed: s.primaryDestroyed,
+          secondaryDestroyed: s.secondaryDestroyed,
           returnedReconFilm: s.onGround ? s.reconTargetFilm : 0,
           groundKills: s.groundKills,
           airKills: s.airKills,
           friendlyHits: s.friendlyHits,
+          roeViolations: s.roeViolations,
           stealthPercent,
           flightTimeSec: Math.round(s.elapsedSec),
           finalX: Math.round(s.x),

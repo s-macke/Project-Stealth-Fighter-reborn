@@ -75,8 +75,18 @@ function slopeContact(slope: Slope, x: number, y: number, z: number,
   return { time: enter, height: height + enter * rise };
 }
 
-export function mountainContact(state: FlightSimState, dx: number, dy: number, dz: number, floor: number, includeStructures = false) {
-  const { x, y, z, mountainTerrain: terrain } = state;
+export function pointMountainContact(
+  state: FlightSimState,
+  x: number,
+  y: number,
+  z: number,
+  dx: number,
+  dy: number,
+  dz: number,
+  floor: number,
+  includeStructures = false
+) {
+  const terrain = state.mountainTerrain;
   if (Math.min(z, z + dz) > terrain.ceiling) return null;
   // Search every placement origin that could reach the path. Only tile lookups
   // wrap: geometry stays continuous while crossing a 16-bit coordinate seam.
@@ -101,4 +111,8 @@ export function mountainContact(state: FlightSimState, dx: number, dy: number, d
     }
   }
   return first;
+}
+
+export function mountainContact(state: FlightSimState, dx: number, dy: number, dz: number, floor: number, includeStructures = false) {
+  return pointMountainContact(state, state.x, state.y, state.z, dx, dy, dz, floor, includeStructures);
 }

@@ -20,6 +20,7 @@
           <button id="btn-solid" aria-pressed="false" title="Toggle solid-shaded 3D">3D: WIRE</button>
           <button id="btn-dist" title="Cycle 3D Draw Distance: Full World (32x32) / 5x5 / C64 3x3 (])">DRAW: FULL</button>
           <button id="btn-quickflight" title="Jump straight into a 60 FPS test sortie">QUICK FLIGHT</button>
+          <button id="btn-settings" title="Audio, Control & Touch Settings">SETTINGS</button>
           <button id="btn-help" title="Controls & Reference (H)">KEYS</button>
         </div>
       </header>
@@ -61,6 +62,7 @@
                   <h3>Views, MFD &amp; Mission</h3>
                   <ul>
                     <li><kbd>F1</kbd> Front &nbsp;|&nbsp; <kbd>F2</kbd> Left &nbsp;|&nbsp; <kbd>F3</kbd> Right &nbsp;|&nbsp; <kbd>F4</kbd> Rear</li>
+                    <li><kbd>F5</kbd> Chase Cam &nbsp;|&nbsp; <kbd>F6</kbd> Target Cam &nbsp;|&nbsp; <kbd>F7</kbd> Ordnance Cam</li>
                     <li><kbd>R</kbd> &mdash; Left MFD (Map 1&times; / 2&times; / Theater Minimap)</li>
                     <li><kbd>J</kbd> &mdash; Right MFD (<kbd>W</kbd>/<kbd>E</kbd>/<kbd>S</kbd>/<kbd>R</kbd>/<kbd>I</kbd>) &nbsp;|&nbsp; <kbd>L</kbd> &mdash; Scope Range</li>
                     <li><kbd>T</kbd> &mdash; Lock Target &nbsp;|&nbsp; <kbd>;</kbd> &mdash; A/A vs A/G &nbsp;|&nbsp; <kbd>]</kbd> &mdash; 3D Draw Dist</li>
@@ -70,7 +72,43 @@
                   </ul>
                 </div>
               </div>
-              <p class="help-foot">Tip: Select an unguided bomb for live HUD CCIP drop cue, or Recon Camera for zone alignment brackets. Extend gear (<kbd>G</kbd>) near a friendly airbase/carrier for HUD ILS localizer/glideslope &amp; heading alignment (N/S runways; 360&deg; stern-to-bow on carriers in Realistic mode).</p>
+              <p class="help-foot">Tip: Select an unguided bomb for live HUD CCIP drop cue, or Recon Camera for zone alignment brackets. Extend gear (<kbd>G</kbd>) near a friendly airbase/carrier for HUD ILS/OLS meatball &amp; heading alignment (N/S runways; 360&deg; stern-to-bow on carriers in Realistic mode).</p>
+            </div>
+          </div>
+          <div id="settings-modal" class="hidden">
+            <div class="help-card" style="max-width:440px;">
+              <div class="help-header">
+                <h2>SETTINGS</h2>
+                <button id="btn-close-settings">&times;</button>
+              </div>
+              <div class="settings-list">
+                <label><span>Title Music Volume</span><input id="set-music-vol" type="range" min="0" max="100" value="75" /></label>
+                <label><span>Cockpit SFX Volume</span><input id="set-sfx-vol" type="range" min="0" max="100" value="85" /></label>
+                <label><span>Stick Sensitivity</span><input id="set-stick-sens" type="range" min="50" max="180" value="100" /></label>
+                <label class="row-check"><input id="set-invert-y" type="checkbox" /><span>Invert Pitch Axis (Y)</span></label>
+                <label class="row-check"><input id="set-touch-ui" type="checkbox" /><span>Show On-Screen Touch Controls</span></label>
+              </div>
+            </div>
+          </div>
+          <div id="touch-controls" class="hidden" aria-label="Touch flight controls">
+            <div class="touch-pad">
+              <button data-hold="pitchDown" title="Pitch Down">&uarr;</button>
+              <div class="touch-mid">
+                <button data-hold="rollLeft" title="Roll Left">&larr;</button>
+                <button data-hold="rollRight" title="Roll Right">&rarr;</button>
+              </div>
+              <button data-hold="pitchUp" title="Pitch Up">&darr;</button>
+            </div>
+            <div class="touch-actions">
+              <button data-hold="throttleUp">THR+</button>
+              <button data-hold="throttleDown">THR-</button>
+              <button data-act="Space">FIRE</button>
+              <button data-hold="fireCannon">GUN</button>
+              <button data-act="KeyT">TGT</button>
+              <button data-act="KeyN">BAY</button>
+              <button data-act="KeyG">GEAR</button>
+              <button data-act="KeyC">CHFF</button>
+              <button data-act="Escape">PAUSE</button>
             </div>
           </div>
         </div>

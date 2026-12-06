@@ -141,11 +141,14 @@ export interface FlightOutcomeReport {
   pilotStatus: number;
   endReason: string;
   primaryDestroyed: boolean;
+  secondaryDestroyed?: boolean;
   /** Non-primary hostile ground targets destroyed ($CF34) */
   groundKills: number;
   /** Hostile enemy aircraft destroyed ($CF33) */
   airKills: number;
   friendlyHits: number;
+  /** Cold War (tension=0) unauthorized attack count */
+  roeViolations?: number;
   /** Display-only radar evasion stealth percentage (0..100%) */
   stealthPercent: number;
   flightTimeSec: number;
@@ -190,6 +193,147 @@ export function createDefaultPilot(callsign = 'MAVERICK'): PilotRecord {
 
 /** Explicit manual Save/Recall slot matching C64 Option 2 / Option 3 ("STEALTH PILOT") */
 const MANUAL_SAVE_KEY = 'f19_stealth_fighter_saved_pilot_v1';
+const ROSTER_STORAGE_KEY = 'f19_stealth_fighter_roster_v1';
+const SETTINGS_STORAGE_KEY = 'f19_stealth_fighter_settings_v1';
+
+export interface UserSettings {
+  musicVolume: number; // 0..1
+  sfxVolume: number;   // 0..1
+  invertPitch: boolean;
+  stickSensitivity: number; // 0.5..1.8
+  touchControls?: boolean;
+}
+
+export function defaultUserSettings(): UserSettings {
+  return { musicVolume: 0.75, sfxVolume: 0.85, invertPitch: false, stickSensitivity: 1.0 };
+}
+
+export function loadUserSettings(): UserSettings {
+  try {
+    const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
+    if (!raw) return defaultUserSettings();
+    const p = JSON.parse(raw) as Partial<UserSettings>;
+    const d = defaultUserSettings();
+    return {
+      musicVolume: typeof p.musicVolume === 'number' && Number.isFinite(p.musicVolume) ? Math.max(0, Math.min(1, p.musicVolume)) : d.musicVolume,
+      sfxVolume: typeof p.sfxVolume === 'number' && Number.isFinite(p.sfxVolume) ? Math.max(0, Math.min(1, p.sfxVolume)) : d.sfxVolume,
+      invertPitch: Boolean(p.invertPitch),
+      stickSensitivity: typeof p.stickSensitivity === 'number' && Number.isFinite(p.stickSensitivity) ? Math.max(0.5, Math.min(1.8, p.stickSensitivity)) : d.stickSensitivity,
+      ...(typeof p.touchControls === 'boolean' ? { touchControls: p.touchControls } : {}),
+    };
+  } catch {
+    return defaultUserSettings();
+  }
+}
+
+export function saveUserSettings(settings: UserSettings): boolean {
+  try {
+    localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function clampInt(val: unknown, min: number, max: number, fallback: number): number {
+  const n = typeof val === 'number' ? val : Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, Math.floor(n)));
+}
+
+function normalizePilot(parsed: Partial<PilotRecord>): PilotRecord | null {
+  if (!parsed || typeof parsed.callsign !== 'string' || !parsed.callsign.trim()) return null;
+  const cleanCallsign = parsed.callsign.trim().slice(0, 15).toUpperCase();
+  const base = createDefaultPilot(cleanCallsign);
+  return {
+    ...base,
+    callsign: cleanCallsign,
+    rank: clampInt(parsed.rank, 0, 6, base.rank),
+    status: clampInt(parsed.status, 0, 2, base.status) as 0 | 1 | 2,
+    missionsCompleted: clampInt(parsed.missionsCompleted, 0, 9999, base.missionsCompleted),
+    totalScore: clampInt(parsed.totalScore, 0, 10_000_000, base.totalScore),
+    lastScore: clampInt(parsed.lastScore, 0, 1_000_000, base.lastScore),
+    medals:
+      Array.isArray(parsed.medals) && parsed.medals.length === 5
+        ? (parsed.medals.map((m) => clampInt(m, 0, 9, 0)) as [number, number, number, number, number])
+        : [0, 0, 0, 0, 0],
+    lastRegion: clampInt(parsed.lastRegion, 0, 4, base.lastRegion),
+    lastTension: clampInt(parsed.lastTension, 0, 2, base.lastTension),
+    lastCategory: clampInt(parsed.lastCategory, 0, 2, base.lastCategory),
+    lastQuality: clampInt(parsed.lastQuality, 0, 2, base.lastQuality),
+    lastLandingMode: clampInt(parsed.lastLandingMode, 0, 2, base.lastLandingMode),
+  };
+}
+
+export function loadPilotRoster(): PilotRecord[] {
+  try {
+    const raw = localStorage.getItem(ROSTER_STORAGE_KEY);
+    const list: PilotRecord[] = [];
+    if (raw) {
+      const arr = JSON.parse(raw);
+      if (Array.isArray(arr)) {
+        for (const item of arr) {
+          const norm = normalizePilot(item as Partial<PilotRecord>);
+          if (norm) list.push(norm);
+        }
+      }
+    }
+    const single = loadPilotFromStorage();
+    if (single && !list.some((p) => p.callsign === single.callsign)) {
+      list.push(single);
+      list.sort((a, b) => b.totalScore - a.totalScore || b.missionsCompleted - a.missionsCompleted);
+    }
+    return list;
+  } catch {
+    return [];
+  }
+}
+
+export function upsertPilotInRoster(pilot: PilotRecord): boolean {
+  try {
+    const roster = loadPilotRoster().filter((p) => p.callsign !== pilot.callsign);
+    roster.push({ ...pilot, medals: [...pilot.medals] as [number, number, number, number, number] });
+    roster.sort((a, b) => b.totalScore - a.totalScore || b.missionsCompleted - a.missionsCompleted);
+    localStorage.setItem(ROSTER_STORAGE_KEY, JSON.stringify(roster.slice(0, 20)));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function deletePilotFromRoster(callsign: string): boolean {
+  try {
+    const roster = loadPilotRoster().filter((p) => p.callsign !== callsign);
+    localStorage.setItem(ROSTER_STORAGE_KEY, JSON.stringify(roster));
+    if (loadPilotFromStorage()?.callsign === callsign) {
+      localStorage.removeItem(MANUAL_SAVE_KEY);
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function exportRosterJson(activePilot?: PilotRecord): string {
+  const roster = loadPilotRoster();
+  if (activePilot && !roster.some((p) => p.callsign === activePilot.callsign)) {
+    roster.unshift(activePilot);
+  }
+  return JSON.stringify({ version: 1, pilots: roster }, null, 2);
+}
+
+export function importRosterJson(jsonText: string): { ok: boolean; count: number; pilots: PilotRecord[] } {
+  try {
+    const parsed = JSON.parse(jsonText) as { pilots?: Partial<PilotRecord>[] } | Partial<PilotRecord>[];
+    const list = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.pilots) ? parsed.pilots : [];
+    const valid = list.map(normalizePilot).filter((p): p is PilotRecord => p !== null);
+    if (valid.length === 0) return { ok: false, count: 0, pilots: [] };
+    for (const p of valid) upsertPilotInRoster(p);
+    return { ok: true, count: valid.length, pilots: loadPilotRoster() };
+  } catch {
+    return { ok: false, count: 0, pilots: [] };
+  }
+}
 
 export function savePilotToStorage(pilot: PilotRecord): boolean {
   try {
@@ -204,16 +348,7 @@ export function loadPilotFromStorage(): PilotRecord | null {
   try {
     const raw = localStorage.getItem(MANUAL_SAVE_KEY);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<PilotRecord>;
-    if (!parsed || typeof parsed.callsign !== 'string') return null;
-    return {
-      ...createDefaultPilot(parsed.callsign),
-      ...parsed,
-      medals:
-        Array.isArray(parsed.medals) && parsed.medals.length === 5
-          ? (parsed.medals as [number, number, number, number, number])
-          : [0, 0, 0, 0, 0],
-    };
+    return normalizePilot(JSON.parse(raw) as Partial<PilotRecord>);
   } catch {
     return null;
   }

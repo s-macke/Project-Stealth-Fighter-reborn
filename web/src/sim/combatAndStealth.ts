@@ -3,7 +3,7 @@
  * and Ground Destruction Engine verified against `disasm/m.asm`, `sb.asm`, and `mr.asm`.
  */
 
-import { mountainContact } from './mountainTerrain';
+import { mountainContact, pointMountainContact } from './mountainTerrain';
 import { REQUIRED_RECON_FILM } from '../state/types';
 import type { GameAssets, WeaponDef } from '../assets';
 import {
@@ -226,9 +226,12 @@ export function stepCombatAndStealth(
         if (site.lockLevel >= 28) highestAlert = Math.max(highestAlert, 1);
         if (site.lockLevel >= 65) highestAlert = Math.max(highestAlert, 2);
 
-        // SAM Launch check with shared global cooldown ($5609) & missile cap ($F0A9)
+        // SAM Launch check with shared global cooldown ($5609), missile cap ($F0A9),
+        // and linked launcher count (sb.asm:$8EF5-$8F02: silenced if all linked launchers destroyed)
+        const hasLaunchers = (site.statusByte & 0x0c) === 0 || site.linkedLaunchers > 0;
         if (
           site.samType !== 0 &&
+          hasLaunchers &&
           site.lockLevel >= 90 &&
           state.globalSamCooldown <= 0 &&
           activeEnemyMissiles < maxActiveMissiles &&
@@ -249,6 +252,41 @@ export function stepCombatAndStealth(
         }
       } else {
         site.lockLevel = Math.max(0, site.lockLevel - 25 * dt);
+      }
+    }
+
+    // Low-Altitude AAA / Flak defenses over hostile bases, depots, bunkers & warships (`z < 180` = <1,740 ft)
+    state.aaaCooldown = Math.max(0, state.aaaCooldown - dt);
+    if (state.mission.config.region > 0 && state.z < 180 && state.aaaCooldown <= 0) {
+      let aaaSite: GroundTargetState | null = null;
+      for (const site of state.groundTargets) {
+        if (!site.alive || !site.isHostile) continue;
+        if (
+          site.armorClass !== 1 &&
+          site.armorClass !== 2 &&
+          site.armorClass !== 4 &&
+          site.armorClass !== 6 &&
+          site.armorClass !== 7
+        ) continue;
+        const d = Math.hypot(wrappedDelta(state.x, site.x), wrappedDelta(state.y, site.y));
+        if (d < 750) {
+          aaaSite = site;
+          break;
+        }
+      }
+      if (aaaSite) {
+        state.aaaCooldown = Math.max(1.4, 3.0 - state.mission.config.tension * 0.6);
+        const burstX = wrapWorldCoord(state.x + (Math.random() - 0.5) * 140);
+        const burstY = wrapWorldCoord(state.y + (Math.random() - 0.5) * 140);
+        const burstZ = Math.max(GROUND_Z + 8, state.z + (Math.random() - 0.5) * 40);
+        state.effects.push({ x: burstX, y: burstY, z: burstZ, age: 0, duration: 0.75, kind: 'flak' });
+        const flyingStraight = Math.abs(state.roll) < 0.35 && state.z < 120;
+        if (flyingStraight && Math.random() < 0.25 + state.mission.config.enemyQuality * 0.1) {
+          applyPlayerDamage(assets, state, 5, `${aaaSite.name} AAA FLAK`, cb, 0.15);
+        } else if (state.hudMessageTimer <= 0) {
+          state.hudMessage = `WARNING! LOW-ALTITUDE AAA FLAK NEAR ${aaaSite.name}!`;
+          state.hudMessageTimer = 2.0;
+        }
       }
     }
 
@@ -640,6 +678,41 @@ function stepEnemyAircraft(
     }
 
     // Slew roll toward desired roll (`m.asm:$2D65-$2D7A`: +/-8 byte-units per 7Hz tick)
+    // Defensive break-turn & chaff/flare countermeasures when a guided player AAM is closing in
+    if ((enemy.cmCooldown ?? 0) > 0) enemy.cmCooldown = Math.max(0, (enemy.cmCooldown ?? 0) - dt);
+    const threatMissile = state.projectiles.find(
+      (p) =>
+        p.kind === 'player_missile' &&
+        p.isGuided &&
+        p.targetEnemyId === enemy.id &&
+        Math.hypot(wrappedDelta(enemy.x, p.x), wrappedDelta(enemy.y, p.y)) < 2200
+    );
+    if (threatMissile) {
+      // Pull defensive hard break-turn perpendicular to missile
+      const breakSign = enemy.roll >= 0 ? 1 : -1;
+      desiredRollByte = breakSign * 64; // ~90 deg hard bank
+      desiredPitchByte = Math.max(desiredPitchByte, 8);
+      if ((enemy.cmCooldown ?? 0) <= 0) {
+        enemy.cmCooldown = 3.2 - state.mission.config.enemyQuality * 0.5;
+        const isIrThreat = threatMissile.homingType === 'ir';
+        state.effects.push({
+          x: enemy.x,
+          y: enemy.y,
+          z: enemy.z,
+          age: 0,
+          duration: 1.4,
+          kind: isIrThreat ? 'flare' : 'chaff',
+        });
+        const evadeChance = 0.2 + state.mission.config.enemyQuality * 0.14;
+        if (Math.random() < evadeChance) {
+          threatMissile.isGuided = false;
+          state.hudMessage = `${enemy.name.toUpperCase()} DECOYED MISSILE WITH ${isIrThreat ? 'FLARES' : 'CHAFF'}!`;
+          state.hudMessageTimer = 2.6;
+          pushRadioLog(state, 'BANDIT DECOYED');
+        }
+      }
+    }
+
     const desiredRollRad = (desiredRollByte / 256) * TWO_PI;
     const maxRollStep = (8 / 256) * TWO_PI * C64_AI_TICKS_PER_SEC * dt;
     const rollDiff = shortestAngleDiff(desiredRollRad, enemy.roll);
@@ -711,11 +784,45 @@ function stepEnemyAircraft(
     enemy.speed = Math.max(targetSpeed, enemy.speed - 6.5 * dt);
   }
 
+  // 3D Mountain Terrain Avoidance: look 1.5s ahead (frame-rate independent) and climb over ridges smoothly!
   const spd = enemy.speed * SPEED_TO_WORLD_UNITS;
+  const horizSpd0 = spd * Math.cos(enemy.pitch);
+  const vx0 = Math.sin(enemy.heading) * horizSpd0;
+  const vy0 = Math.cos(enemy.heading) * horizSpd0;
+  const vz0 = spd * Math.sin(enemy.pitch) * 0.25;
+  const terrainAhead = pointMountainContact(
+    state,
+    enemy.x,
+    enemy.y,
+    enemy.z,
+    vx0 * 1.5,
+    vy0 * 1.5,
+    vz0 * 1.5,
+    GROUND_Z
+  );
+  if (terrainAhead) {
+    enemy.pitch = Math.max(enemy.pitch, 0.42);
+  }
   const horizSpd = spd * Math.cos(enemy.pitch);
-  enemy.x = wrapWorldCoord(enemy.x + Math.sin(enemy.heading) * horizSpd * dt);
-  enemy.y = wrapWorldCoord(enemy.y + Math.cos(enemy.heading) * horizSpd * dt);
-  enemy.z = Math.max(60, Math.min(3600, enemy.z + spd * Math.sin(enemy.pitch) * 0.25 * dt));
+  const stepDx = Math.sin(enemy.heading) * horizSpd * dt;
+  const stepDy = Math.cos(enemy.heading) * horizSpd * dt;
+  const stepDz = spd * Math.sin(enemy.pitch) * 0.25 * dt;
+  const immediateTerrain = pointMountainContact(
+    state,
+    enemy.x,
+    enemy.y,
+    enemy.z,
+    stepDx,
+    stepDy,
+    stepDz,
+    GROUND_Z
+  );
+  enemy.x = wrapWorldCoord(enemy.x + stepDx);
+  enemy.y = wrapWorldCoord(enemy.y + stepDy);
+  const nextZ = immediateTerrain
+    ? Math.max(enemy.z + stepDz, immediateTerrain.height + 16)
+    : enemy.z + stepDz;
+  enemy.z = Math.max(60, Math.min(3600, nextZ));
 
   // 4. Exact C64 AAM Firing Gate (`m.asm:$3DF0-$3E51`):
   //    Requires armed fighter, live radar/IR lock, dead-ahead nose octant (`$82BC == 0`),
@@ -1297,8 +1404,21 @@ function stepProjectiles(
               state.waypointLabel = state.mission.landingBaseName;
             } else {
               state.airKills += 1;
-              state.hudMessage = `SPLASH ONE! ${e.name.toUpperCase()} DESTROYED!`;
-              pushRadioLog(state, `SPLASH ${e.name.slice(0, 9)}`);
+              // Cold War ROE check: shooting down a non-engaging aircraft on a Strike/Recon mission
+              if (
+                state.mission.config.region > 0 &&
+                state.mission.config.tension === 0 &&
+                !state.mission.isAirToAir &&
+                e.lockLevel < 28 &&
+                !e.interceptMode
+              ) {
+                state.roeViolations += 1;
+                state.hudMessage = `COLD WAR ROE VIOLATION! UNPROVOKED KILL (${e.name.toUpperCase()})`;
+                pushRadioLog(state, 'ROE VIOLATION!');
+              } else {
+                state.hudMessage = `SPLASH ONE! ${e.name.toUpperCase()} DESTROYED!`;
+                pushRadioLog(state, `SPLASH ${e.name.slice(0, 9)}`);
+              }
             }
             state.hudMessageTimer = 4.2;
           }
@@ -1368,9 +1488,44 @@ function checkGroundImpact(
 
     // Target destroyed — clear WORLD_ALIVE_MASK bit so 3D renderer swaps in crater model!
     t.alive = false;
+    t.emitting = false;
     const bitMask = maskBits[t.maskBitIndex] ?? 0x7f;
     if (state.aliveMask[t.worldRow] && state.aliveMask[t.worldRow][t.worldCol] !== undefined) {
       state.aliveMask[t.worldRow][t.worldCol] &= bitMask;
+    }
+
+    // Authentic C64 linked SAM Radar / SAM Launcher coupling (sb.asm:$8EE6-$8F02):
+    // 1. Destroying a SAM LAUNCHER (status_byte & $02) walks back ONLY to its immediate parent radar slot.
+    let linkedNote = '';
+    if (t.isLinkedLauncher) {
+      for (let slot = t.slot - 1; slot >= 0; slot--) {
+        const parent = findGroundTargetBySlot(state, slot);
+        if (!parent || parent.isLinkedLauncher) continue;
+        // Stop unconditionally at the battery's own parent slot so we never cross into an unrelated battery!
+        if (parent.alive && parent.linkedLaunchers > 0) {
+          parent.linkedLaunchers -= 1;
+          if (parent.linkedLaunchers === 0) {
+            linkedNote = ` — ${parent.name} BATTERY SILENCED!`;
+            pushRadioLog(state, 'BATTERY SILENCED');
+          }
+        }
+        break;
+      }
+    } else {
+      // 2. Destroying a SAM RADAR immediately disables all surviving adjacent linked SAM LAUNCHERs!
+      t.linkedLaunchers = 0;
+      let disabledCount = 0;
+      for (let slot = t.slot + 1; slot < t.slot + 5; slot++) {
+        const child = findGroundTargetBySlot(state, slot);
+        if (!child || !child.isLinkedLauncher) break;
+        if (child.alive && !child.radarDisabled) {
+          child.radarDisabled = true;
+          disabledCount += 1;
+        }
+      }
+      if (disabledCount > 0) {
+        linkedNote = ` — ${disabledCount} LINKED LAUNCHER(S) BLINDED!`;
+      }
     }
 
     if (!t.isHostile) {
@@ -1381,18 +1536,36 @@ function checkGroundImpact(
     } else if (t.slot === state.mission.primaryTargetSlot && !state.primaryDestroyed) {
       // Verified ng.asm:$A17C: Primary target does NOT double-count into groundKills ($CF34)!
       state.primaryDestroyed = true;
-      state.hudMessage = `PRIMARY TARGET DESTROYED: ${t.name}! RTB NOW!`;
+      state.hudMessage = `PRIMARY TARGET DESTROYED: ${t.name}!${linkedNote} RTB NOW!`;
       pushRadioLog(state, 'PRIME TARGET HIT!');
       state.hudMessageTimer = 5.5;
       state.waypointIdx = 1;
       state.waypointX = state.mission.landingX;
       state.waypointY = state.mission.landingY;
       state.waypointLabel = state.mission.landingBaseName;
+    } else if (t.slot === state.mission.secondaryTargetSlot && !state.secondaryDestroyed) {
+      state.secondaryDestroyed = true;
+      state.hudMessage = `SECONDARY TARGET DESTROYED: ${t.name}!${linkedNote}`;
+      pushRadioLog(state, 'SECOND TGT HIT!');
+      state.hudMessageTimer = 4.2;
     } else {
       state.groundKills += 1;
-      state.hudMessage = `TARGET DESTROYED: ${t.name}!`;
-      pushRadioLog(state, `HIT: ${t.name.slice(0, 11)}`);
-      state.hudMessageTimer = 3.5;
+      // Cold War ROE check: striking a non-engaging, non-primary, non-secondary site
+      if (
+        state.mission.config.region > 0 &&
+        state.mission.config.tension === 0 &&
+        t.lockLevel < 28 &&
+        !t.isLinkedLauncher
+      ) {
+        state.roeViolations += 1;
+        state.hudMessage = `COLD WAR ROE VIOLATION! UNAUTHORIZED STRIKE ON ${t.name}`;
+        pushRadioLog(state, 'ROE VIOLATION!');
+        state.hudMessageTimer = 4.0;
+      } else {
+        state.hudMessage = `TARGET DESTROYED: ${t.name}!${linkedNote}`;
+        pushRadioLog(state, `HIT: ${t.name.slice(0, 11)}`);
+        state.hudMessageTimer = 3.5;
+      }
     }
     return;
   }

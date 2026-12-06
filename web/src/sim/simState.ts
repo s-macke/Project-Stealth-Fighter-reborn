@@ -60,6 +60,8 @@ export interface EnemyAircraftEntity {
   targetHeading: number;
   targetPitch: number;
   targetRoll: number;
+  /** Cooldown before bandit can dispense defensive chaff/flares against incoming player AAMs */
+  cmCooldown?: number;
 }
 
 export interface ProjectileEntity {
@@ -118,6 +120,13 @@ export interface GroundTargetState {
   hitboxHalfY: number;
   armorClass: number;
   scoreLink: number;
+  statusByte: number;
+  /** C64 ENEMY_ACTIVE_FLAGS ($826E) bits 2..3: remaining active SAM launchers linked to this radar */
+  linkedLaunchers: number;
+  /** True when status_byte bit 1 ($02) marks this site as a linked SAM LAUNCHER (sb.asm:$8EE6-$8F02) */
+  isLinkedLauncher: boolean;
+  /** True when parent SAM RADAR was destroyed, silencing this launcher */
+  radarDisabled: boolean;
   name: string;
   /** Per-site radar tracking / lock counter ($E8EA,X) */
   lockLevel: number;
@@ -136,7 +145,7 @@ export interface GroundTargetState {
   maskZoneIdx: number; // -1 if none
 }
 
-export type CameraView = 'front' | 'left' | 'right' | 'rear';
+export type CameraView = 'front' | 'left' | 'right' | 'rear' | 'chase' | 'target' | 'weapon';
 export type LeftMfdMode = 'map_near' | 'map_far' | 'minimap';
 export type RightMfdMode = 'E' | 'W' | 'S' | 'R' | 'I';
 
@@ -145,6 +154,8 @@ export interface SimInputState {
   analogPitch?: number;
   analogThrottle?: number;
   analogThrottleDelta?: number;
+  invertPitch?: boolean;
+  stickSensitivity?: number;
   pitchUp: boolean;
   pitchDown: boolean;
   rollLeft: boolean;
@@ -272,9 +283,12 @@ export interface FlightSimState {
   cameraFilm: number;
   reconTargetFilm: number;
   primaryDestroyed: boolean;
+  secondaryDestroyed: boolean;
   groundKills: number; // non-primary hostile ground targets ($CF34)
   airKills: number; // hostile aircraft ($CF33)
   friendlyHits: number; // ($CF35)
+  roeViolations: number; // Cold War (tension=0) unauthorized attack count
+  aaaCooldown: number;
 
   // Termination state
   ended: boolean;
@@ -433,6 +447,10 @@ export function missionGroundTargets(assets: GameAssets, mission: GeneratedMissi
       hitboxHalfY: Math.max(32, t.hitbox_half_y),
       armorClass: t.armor_class,
       scoreLink: t.score_or_link,
+      statusByte: t.status_byte,
+      linkedLaunchers: (t.status_byte & 0x0c) >> 2,
+      isLinkedLauncher: (t.status_byte & 0x02) !== 0,
+      radarDisabled: false,
       name,
       lockLevel: 0,
       radarGain: [4, 6, 8, 10][Math.min(3, mission.config.tension + (mission.config.enemyQuality >= 2 ? 1 : 0))],
@@ -594,9 +612,12 @@ export function createInitialFlightState(
     cameraFilm: 500, // n $7A30/$7A31, shared by all camera bays
     reconTargetFilm: 0,
     primaryDestroyed: false,
+    secondaryDestroyed: false,
     groundKills: 0,
     airKills: 0,
     friendlyHits: 0,
+    roeViolations: 0,
+    aaaCooldown: 2.0,
 
     ended: false,
     endOutcomeCode: 0,

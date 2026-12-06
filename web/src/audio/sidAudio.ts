@@ -23,9 +23,12 @@ interface ActiveVoiceCleanup {
 export class SidAudioEngine {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
+  private musicGain: GainNode | null = null;
   private compressor: DynamicsCompressorNode | null = null;
   private muted = false;
   private paused = false;
+  private musicVolume = 0.75;
+  private sfxVolume = 0.85;
 
   // Voice 1 (Jet Engine — pure SID noise with variable playbackRate)
   private engineNoise: AudioBufferSourceNode | null = null;
@@ -64,13 +67,30 @@ export class SidAudioEngine {
     return this.muted;
   }
 
+  public setVolumes(musicVol: number, sfxVol: number): void {
+    this.musicVolume = Math.max(0, Math.min(1, musicVol));
+    this.sfxVolume = Math.max(0, Math.min(1, sfxVol));
+    this.applyMasterGain();
+  }
+
   private applyMasterGain(): void {
-    if (!this.master || !this.ctx || this.ctx.state !== 'running') return;
+    if (!this.master || !this.ctx) return;
+    const targetSfx = this.muted || this.paused ? 0 : 0.32 * this.sfxVolume;
+    const targetMusic = this.muted ? 0 : 0.34 * this.musicVolume;
+    if (this.ctx.state !== 'running') {
+      this.master.gain.value = targetSfx;
+      if (this.musicGain) this.musicGain.gain.value = targetMusic;
+      return;
+    }
     const now = this.ctx.currentTime;
-    const target = this.muted || this.paused ? 0 : 0.28;
     this.master.gain.cancelScheduledValues(now);
     this.master.gain.setValueAtTime(this.master.gain.value, now);
-    this.master.gain.setTargetAtTime(target, now, 0.02);
+    this.master.gain.setTargetAtTime(targetSfx, now, 0.02);
+    if (this.musicGain) {
+      this.musicGain.gain.cancelScheduledValues(now);
+      this.musicGain.gain.setValueAtTime(this.musicGain.gain.value, now);
+      this.musicGain.gain.setTargetAtTime(targetMusic, now, 0.02);
+    }
   }
 
   private ensureContext(): AudioContext | null {
@@ -90,8 +110,11 @@ export class SidAudioEngine {
       this.compressor.release.value = 0.08;
 
       this.master = this.ctx.createGain();
-      this.master.gain.value = this.muted || this.paused ? 0 : 0.28;
+      this.master.gain.value = this.muted || this.paused ? 0 : 0.32 * this.sfxVolume;
       this.master.connect(this.compressor);
+      this.musicGain = this.ctx.createGain();
+      this.musicGain.gain.value = this.muted ? 0 : 0.34 * this.musicVolume;
+      this.musicGain.connect(this.compressor);
       this.compressor.connect(this.ctx.destination);
 
       // Build 2-second authentic MOS 6581/8580 23-bit LFSR noise buffer using real output taps (20,18,14,11,9,5,2,0)
@@ -134,7 +157,10 @@ export class SidAudioEngine {
           if (document.hidden) {
             void this.ctx.suspend().catch(() => {});
           } else if (!this.muted) {
-            void this.ctx.resume().catch(() => {});
+            void this.ctx
+              .resume()
+              .then(() => this.applyMasterGain())
+              .catch(() => {});
           }
         });
       }
@@ -146,8 +172,9 @@ export class SidAudioEngine {
 
   public startTitleMusic(score: TitleScore): void {
     this.unlock();
-    if (this.ctx && this.master && !this.stopScore) {
-      this.stopScore = playTitleScore(this.ctx, this.master, score);
+    const dest = this.musicGain ?? this.master;
+    if (this.ctx && dest && !this.stopScore) {
+      this.stopScore = playTitleScore(this.ctx, dest, score);
     }
   }
 

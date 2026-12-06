@@ -169,20 +169,36 @@ export function generateMission(
     }
   }
 
-  // Pick a distinct hostile ground site as secondary target of opportunity
-  const secondaryCandidates = theater.targets.filter(
+  // Pick a distinct hostile ground site as secondary target of opportunity, resolving its real 3D model name
+  const resolveTargetModelName = (target: typeof theater.targets[number]): string | null => {
+    const tile = theater.tiles[target.tile_id];
+    if (!tile) return null;
+    const byAddr = assets.worldObjectByAddr[config.region];
+    for (const pass of [tile.pass1_objects, tile.pass2_objects]) {
+      const pl = pass[target.mask_bit_index];
+      const obj = pl && byAddr?.get(pl.model_addr.toUpperCase());
+      if (obj && obj.target_index >= 2) return obj.name;
+    }
+    for (const pl of [...tile.pass1_objects, ...tile.pass2_objects]) {
+      const obj = byAddr?.get(pl.model_addr.toUpperCase());
+      if (obj && obj.target_index >= 2) return obj.name;
+    }
+    return null;
+  };
+  const allHostileCandidates = theater.targets.filter(
     (t) =>
       t.alive_initially &&
       t.is_hostile_flag &&
       t.slot !== primaryTargetSlot &&
       !isPointInFriendlyBox(assets, config.region, t.x, t.y)
   );
+  const namedCandidates = allHostileCandidates.filter((t) => resolveTargetModelName(t) !== null);
+  const secondaryPool = namedCandidates.length > 0 ? namedCandidates : allHostileCandidates;
   const secondary =
-    secondaryCandidates[Math.floor(Math.random() * secondaryCandidates.length)] ??
+    secondaryPool[Math.floor(Math.random() * secondaryPool.length)] ??
     theater.targets.find((t) => t.alive_initially) ??
     theater.targets[0];
-  const secType = theater.target_types[(secondary.slot % Math.max(1, theater.target_types.length - 1)) + 1];
-  const secondaryTargetName = secType?.name || 'OPPORTUNITY TARGET';
+  const secondaryTargetName = resolveTargetModelName(secondary) ?? 'OPPORTUNITY TARGET';
 
   // Exact C64 Defense Profile (`br.asm:$5D66-$5DC9`, tables `$8767` & `$89DF` & `$8752`)
   const tq = Math.max(0, Math.min(2, config.tension)) * 3 + Math.max(0, Math.min(2, config.enemyQuality));
@@ -216,6 +232,10 @@ export function generateMission(
   const briefingLines = [
     rec.full_briefing,
     ...(rec.is_recon ? [`WEB ALTIMETER: 12,740–15,290 ft in the photo area. Hold Space with the camera selected. Return to base with ${REQUIRED_RECON_FILM} units of target film.`] : []),
+    `SECONDARY OPPORTUNITY: ${secondaryTargetName} (GRID ${secondary.world_col},${secondary.world_row})`,
+    ...(config.region > 0 && config.tension === 0
+      ? ['COLD WAR ROE: Engage only assigned primary/secondary targets or units locking onto you.']
+      : []),
     `TAKEOFF: From ${tkBase.name}`,
     `LANDING: At ${ldBase.name}`,
     `TIME: This will be a ${isNight ? 'night' : 'day'} mission (${TENSION_NAMES[config.tension]} / ${LANDING_MODE_NAMES[config.landingMode]})`,

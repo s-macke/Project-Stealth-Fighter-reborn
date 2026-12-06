@@ -26,16 +26,64 @@ export function mountainFanTriangles(mesh: Mesh): number[][] {
   });
   const tris: number[][] = [];
   const seen = new Set<string>();
+  const isCcw = (p: number, a: number, b: number) => {
+    const [px, py] = vertices[p], [ax, ay] = vertices[a], [bx, by] = vertices[b];
+    return (ax - px) * (by - py) > (ay - py) * (bx - px);
+  };
   const add = (p: number, a: number, b: number) => {
     if (p === a || p === b || a === b) return;
     const key = [p, a, b].sort((x, y) => x - y).join(',');
     if (seen.has(key)) return;
-    const [px, py] = vertices[p], [ax, ay] = vertices[a], [bx, by] = vertices[b];
-    if ((ax - px) * (by - py) > (ay - py) * (bx - px)) {
+    if (isCcw(p, a, b)) {
       seen.add(key);
       tris.push([p, a, b]);
     }
   };
+  // Track ridge edges between two crests so each side of a ridge quad is triangulated once (no crossing faces).
+  const ridgePairs: [number, number][] = [];
+  for (const [peak, rim] of rims) {
+    if (rim.length <= 2) continue;
+    for (const nb of rim) {
+      if (rims.has(nb) && (rims.get(nb)?.length ?? 0) > 2 && peak < nb) {
+        ridgePairs.push([peak, nb]);
+      }
+    }
+  }
+  const handledRidgeSides = new Set<string>();
+  for (const [p1, p2] of ridgePairs) {
+    const r1 = rims.get(p1)!, r2 = rims.get(p2)!;
+    const i1 = r1.indexOf(p2), i2 = r2.indexOf(p1);
+    const aCcw = r1[(i1 + 1) % r1.length];
+    const bCw = r2[(i2 - 1 + r2.length) % r2.length];
+    const aCw = r1[(i1 - 1 + r1.length) % r1.length];
+    const bCcw = r2[(i2 + 1) % r2.length];
+    if (aCcw !== bCw && isCcw(p1, p2, aCcw) && isCcw(p2, bCw, p1)) {
+      if (isCcw(p2, bCw, aCcw)) {
+        add(p1, p2, aCcw);
+        add(p2, bCw, aCcw);
+        handledRidgeSides.add(`${p1},${p2},${aCcw}`);
+        handledRidgeSides.add(`${p2},${bCw},${p1}`);
+      } else if (isCcw(p1, bCw, aCcw)) {
+        add(p2, bCw, p1);
+        add(p1, bCw, aCcw);
+        handledRidgeSides.add(`${p1},${p2},${aCcw}`);
+        handledRidgeSides.add(`${p2},${bCw},${p1}`);
+      }
+    }
+    if (aCw !== bCcw && isCcw(p1, aCw, p2) && isCcw(p2, p1, bCcw)) {
+      if (isCcw(p2, aCw, bCcw)) {
+        add(p1, aCw, p2);
+        add(p2, aCw, bCcw);
+        handledRidgeSides.add(`${p1},${aCw},${p2}`);
+        handledRidgeSides.add(`${p2},${p1},${bCcw}`);
+      } else if (isCcw(p1, aCw, bCcw)) {
+        add(p2, p1, bCcw);
+        add(p1, aCw, bCcw);
+        handledRidgeSides.add(`${p1},${aCw},${p2}`);
+        handledRidgeSides.add(`${p2},${p1},${bCcw}`);
+      }
+    }
+  }
   for (const [peak, rim] of rims) {
     if (rim.length === 2) {
       const n = cross(subtract(vertices[rim[0]], vertices[peak]), subtract(vertices[rim[1]], vertices[peak]));
@@ -48,11 +96,10 @@ export function mountainFanTriangles(mesh: Mesh): number[][] {
       }
       continue;
     }
-    const [x, y] = vertices[peak];
     for (let i = 0; i < rim.length; i++) {
       const a = rim[i], b = rim[(i + 1) % rim.length];
-      const [ax, ay] = vertices[a], [bx, by] = vertices[b];
-      if ((ax - x) * (by - y) > (ay - y) * (bx - x)) add(peak, a, b);
+      if (handledRidgeSides.has(`${peak},${a},${b}`)) continue;
+      if (isCcw(peak, a, b)) add(peak, a, b);
       else if (rims.has(b)) {
         const nrim = rims.get(b)!;
         add(peak, a, nrim[(nrim.indexOf(peak) + 1) % nrim.length]);
@@ -234,13 +281,18 @@ export class SolidScene {
 
   point(p: CameraPoint,color: string) { this.vertex(this.dots,p,color); }
 
-  mesh(mesh: Mesh, points: CameraPoint[], color: string, explicitFaces?: number[][]) {
+  line(a: CameraPoint, b: CameraPoint, color: string, light = 1) {
+    this.vertex(this.lines, a, color, light);
+    this.vertex(this.lines, b, color, light);
+  }
+
+  mesh(mesh: Mesh, points: CameraPoint[], color: string, explicitFaces?: number[][], sunDir: Vertex = [0.35, 0.4, 0.85]) {
     const tris = explicitFaces && explicitFaces.length > 0 ? explicitFaces : meshTriangles(mesh);
     for (const tri of tris) {
       const [a,b,c]=tri.map(i => mesh.vertices[i]);
       if (!a || !b || !c) continue;
       const n=cross(subtract(b,a),subtract(c,a));
-      const light=.48+.45*Math.abs(dot(n,[.35,.4,.85])) / Math.max(1,Math.hypot(...n));
+      const light=.48+.45*Math.abs(dot(n,sunDir)) / Math.max(1,Math.hypot(...n));
       for (const i of tri) this.vertex(this.triangles,points[i],color,light);
     }
     for (const [a,b] of mesh.edges) {
