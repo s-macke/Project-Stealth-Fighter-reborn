@@ -16,6 +16,9 @@ beforeAll(async () => {
   ({ stepFlightPhysics } = await import('../src/sim/flightPhysics.ts'));
   const models = await asset('world_objects');
   const { models: aircraft } = await asset('aircraft');
+  const c64Charset = await asset('c64_charset');
+  const lhSprites = await asset('lh_sprites');
+  const palettes = await asset('palettes');
   assets = {
     theaters: await asset('theaters'),
     missionConfigs: await asset('mission_configs'),
@@ -25,6 +28,11 @@ beforeAll(async () => {
     weapons: await asset('weapons'),
     aircraft,
     aircraftById: new Map(aircraft.map(a => [a.aircraft_id, a])),
+    c64Charset,
+    lhSprites,
+    lhCentroids: lhSprites.sprites.map(() => [12, 10.5]),
+    palettes,
+    worldLodThresholds: (await asset('math_tables')).world_lod_thresholds,
     worldObjectByAddr: models.theaters.map(t => new Map(t.objects.map(o => [o.addr, o]))),
   };
 });
@@ -711,4 +719,70 @@ test('airReleaseCue auto-acquires forward bandit when lockedEnemyId is null and 
   hostileGround.onKeyDown({ code: 'KeyA', key: 'a', repeat: false, preventDefault() {} });
   assert.equal(hostileGround.state.endOutcomeCode, 1);
   assert.equal(hostileGround.state.endReason, 'MISSION ABORTED ON HOSTILE GROUND');
+});
+
+test('C64 HUD selects lh[2/3/5/6] reticles, clamps off-axis targets, flashes WEAPON RELEASED, and announces photo area', async () => {
+  const { selectHudReticleSprite, projectHudTargetClamped, render3DViewport } = await import('../src/sim/renderer3d.ts');
+  const { fireActiveBayWeapon, stepCombatAndStealth } = await import('../src/sim/combatAndStealth.ts');
+  const s = airborne({ x: 4000, y: 4000, z: 600, heading: 0, pitch: 0, roll: 0, airspeed: 35 });
+
+  // Weapon-specific lh reticle sprite mapping ($EB85)
+  s.selectedWeaponType = 'gun';
+  assert.equal(selectHudReticleSprite(s, assets), 6);
+  s.selectedWeaponType = 'missile';
+  s.bays[0] = { weaponId: 0, ammo: 2 }; // AIM-9M
+  s.enemies = [{ active: true, id: 7, aircraftId: 6, name: 'MiG-29', x: 4000, y: 5200, z: 600, heading: 0, pitch: 0, roll: 0, speed: 30 }];
+  assert.equal(selectHudReticleSprite(s, assets), 3); // locked & in range -> lh[3]
+  s.enemies[0].y = 12000; // out of range -> acquisition circle lh[2]
+  assert.equal(selectHudReticleSprite(s, assets), 2);
+  s.bays[0] = { weaponId: 5, ammo: 2 }; // AGM-65 Maverick -> A/G box lh[5]
+  assert.equal(selectHudReticleSprite(s, assets), 5);
+  const camId = assets.weapons.find(w => w.category === 'camera').id;
+  s.bays[0] = { weaponId: camId, ammo: 1 }; // Camera -> framing brackets (4)
+  assert.equal(selectHudReticleSprite(s, assets), 4);
+
+  // Off-axis and behind-aircraft target clamping ($9774)
+  const cam = {
+    pos: { x: 4000, y: 4000, z: 600 },
+    right: { x: 1, y: 0, z: 0 },
+    forward: { x: 0, y: 1, z: 0 },
+    up: { x: 0, y: 0, z: 1 },
+    vw: 320, vh: 104, cx: 160, cy: 52, focal: 160,
+  };
+  const front = projectHudTargetClamped(cam, 4000, 5000, 600, 1);
+  assert.equal(front.clamped, false);
+  assert.ok(Math.abs(front.sx - 160) < 1 && Math.abs(front.sy - 52) < 1);
+  const leftRear = projectHudTargetClamped(cam, 3000, 3500, 600, 1);
+  assert.equal(leftRear.clamped, true);
+  assert.equal(leftRear.sx, 43); // clamped to left HUD margin
+
+  // WEAPON RELEASED flash & photo area entry/exit notices (hd strings)
+  s.bays[0] = { weaponId: 0, ammo: 2 };
+  s.enemies[0].y = 5000;
+  fireActiveBayWeapon(assets, s);
+  assert.ok(s.weaponReleasedTimer > 1.0);
+  s.mission = { ...mission, isRecon: true, areaBox: { x_hi_min: 20, x_hi_max: 24, y_hi_min: 20, y_hi_max: 24 } };
+  s.x = 21 * 256; s.y = 21 * 256;
+  stepCombatAndStealth(assets, s, 0.05, false);
+  assert.equal(s.hudMessage, 'NOW OVER PHOTO AREA');
+  s.x = 30 * 256;
+  stepCombatAndStealth(assets, s, 0.05, false);
+  assert.equal(s.hudMessage, 'LEAVING PHOTO AREA');
+
+  // Full render3DViewport smoke pass across front HUD (tapes, reticles, PITCH/ROLL/RNG/FILM/TARG)
+  let fillRects = 0;
+  const ctx = new Proxy({ fillStyle: '', strokeStyle: '', lineWidth: 1, globalAlpha: 1 }, {
+    get(target, prop) {
+      if (prop in target) return target[prop];
+      if (prop === 'fillRect') return () => { fillRects++; };
+      return () => {};
+    },
+  });
+  s.bays[0] = { weaponId: camId, ammo: 1 }; // Camera HUD path
+  render3DViewport(ctx, assets, s, 640, 400, 'c64');
+  s.selectedWeaponType = 'gun';
+  s.lockedTargetKind = 'air';
+  s.lockedEnemyId = 7;
+  render3DViewport(ctx, assets, s, 640, 400, 'c64');
+  assert.ok(fillRects > 200, `Expected HUD glyphs and sprites to render, got ${fillRects} fillRects`);
 });

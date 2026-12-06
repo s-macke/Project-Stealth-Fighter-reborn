@@ -529,15 +529,6 @@ export function render3DViewport(
     .filter((item) => item.c.z > 16 && item.c.z < maxEntityDist)
     .sort((a, b) => b.c.z - a.c.z);
 
-  const activeBayWdef = assets.weapons[state.bays[state.activeBay]?.weaponId];
-  const hudAirTargetId =
-    state.lockedTargetKind === 'air' && state.lockedEnemyId !== null
-      ? state.lockedEnemyId
-      : activeBayWdef?.category === 'air_to_air'
-        ? airReleaseCue(state, activeBayWdef).targetId
-        : null;
-
-  let airLock: { sx: number; sy: number } | null = null;
   for (const { e: enemy, edx, edy, edz, c: centerCam } of sortedEnemies) {
     const clampedId = Math.max(2, enemy.aircraftId);
     const model = assets.aircraftById.get(clampedId);
@@ -583,16 +574,9 @@ export function render3DViewport(
         ctx.fillRect(sp.sx - scale, sp.sy - scale, scale * 2.2, scale * 2.2);
       }
     }
-
-    // Air target lock box ONLY in front HUD view (IS_ENTITY_IN_HUD_BOX $974B),
-    // matching both manual locks and AAM auto-acquire so SHOOT! always boxes its target.
-    if (state.cameraView === 'front' && hudAirTargetId !== null && enemy.id === hudAirTargetId) {
-      airLock = projectCam(cam, centerCam);
-    }
   }
 
   activeSolid?.composite(ctx);
-  if (airLock) drawLhSprite(ctx, assets, 0, airLock.sx, airLock.sy, C64_PALETTE[10], scale * .85);
 
   // 4. Render Projectiles (missiles, bombs, 3D cannon tracer streaks) sorted back-to-front
   const sortedProj = state.projectiles
@@ -863,23 +847,11 @@ function drawBombingCcipAndCameraCue(
           : onTarget
             ? 'CCIP: ON TARGET - DROP!'
             : 'CCIP: IN ENVELOPE';
-    ctx.fillStyle = 'rgba(0,0,0,0.52)';
-    ctx.fillRect(cx - 56 * scale, 16 * scale, 112 * scale, 8 * scale);
-    drawC64Text(
-      ctx,
-      assets.c64Charset,
-      ccipStatus,
-      cx,
-      17.2 * scale,
-      pipperColor,
-      scale * 0.62,
-      scale * 0.62,
-      'center'
-    );
+    drawHudShadowText(ctx, assets, ccipStatus, cx, 16 * scale, pipperColor, scale * 0.62, 'center');
     return;
   }
 
-  // 2. Recon Camera Alignment Cue (matches combatAndStealth.ts exact $CF86-$CF89 camera check!)
+  // 2. Recon Camera Alignment Cue + Persistent C64 FILM / TARG Counters (`sb.asm:$BA68-$BAC2`)
   if (wdef.category === 'camera') {
     const { inZone, altOk, ready } = reconCameraConditions(state);
 
@@ -906,6 +878,12 @@ function drawBombingCcipAndCameraCue(
     ctx.lineTo(cx + bw, cy + bh - tick);
     ctx.stroke();
 
+    // Persistent C64 top-row FILM:XXX and TARG:XXX counters (`sb.asm:$BA7B-$BAC2`)
+    const filmStr = `FILM:${String(state.cameraFilm).padStart(3, '0')}`;
+    const targStr = `TARG:${String(state.reconTargetFilm).padStart(3, '0')}`;
+    drawHudShadowText(ctx, assets, filmStr, 92 * scale, 16 * scale, C64_PALETTE[7], scale * 0.64, 'center');
+    drawHudShadowText(ctx, assets, targStr, 228 * scale, 16 * scale, ready ? C64_PALETTE[13] : C64_PALETTE[3], scale * 0.64, 'center');
+
     const camText = state.cameraFilm === 0 ? 'CAM: OUT OF FILM' : ready
       ? 'CAM READY - HOLD SPACE'
       : !inZone
@@ -913,19 +891,7 @@ function drawBombingCcipAndCameraCue(
         : !altOk
           ? 'CAM: ALT 12740-15290 FT'
           : 'CAM: LEVEL WINGS (<20°)';
-    ctx.fillStyle = 'rgba(0,0,0,0.55)';
-    ctx.fillRect(cx - 58 * scale, 16 * scale, 116 * scale, 8 * scale);
-    drawC64Text(
-      ctx,
-      assets.c64Charset,
-      camText,
-      cx,
-      17.2 * scale,
-      col,
-      scale * 0.62,
-      scale * 0.62,
-      'center'
-    );
+    drawHudShadowText(ctx, assets, camText, cx, 23.5 * scale, col, scale * 0.6, 'center');
     return;
   }
 
@@ -941,19 +907,9 @@ function drawBombingCcipAndCameraCue(
         : C64_PALETTE[13]
       : C64_PALETTE[15];
 
-    ctx.fillStyle = 'rgba(0,0,0,0.52)';
-    ctx.fillRect(cx - 58 * scale, 16 * scale, 116 * scale, 8 * scale);
-    drawC64Text(
-      ctx,
-      assets.c64Charset,
-      cueText,
-      cx,
-      17.2 * scale,
-      cueCol,
-      scale * 0.62,
-      scale * 0.62,
-      'center'
-    );
+    if (state.weaponReleasedTimer <= 0) {
+      drawHudShadowText(ctx, assets, cueText, cx, 16 * scale, cueCol, scale * 0.62, 'center');
+    }
   }
 }
 
@@ -990,8 +946,9 @@ function drawIlsApproachHud(
   const idealZ = GROUND_Z + Math.max(0, Math.abs(dy) - rw.half_y) * 0.11;
   const gsNorm = Math.max(-1, Math.min(1, (idealZ - state.z) / 180)); // + = climb/glideslope above, - = descend
 
-  const boxX = vw - 66 * scale;
-  const boxY = 61 * scale;
+  // Place ILS panel cleanly to the left of the right-hand scrolling altitude tape
+  const boxX = vw - 103 * scale;
+  const boxY = 55 * scale;
   const boxW = 62 * scale;
   const boxH = 29 * scale;
   ctx.fillStyle = 'rgba(0,0,0,0.58)';
@@ -1074,6 +1031,328 @@ function drawIlsApproachHud(
   );
 }
 
+function drawHudShadowText(
+  ctx: CanvasRenderingContext2D,
+  assets: GameAssets,
+  text: string,
+  x: number,
+  y: number,
+  color: string,
+  size: number,
+  align: 'left' | 'center' | 'right' = 'left'
+): void {
+  const off = Math.max(0.75, size * 0.9);
+  drawC64Text(ctx, assets.c64Charset, text, x + off, y + off, '#000000', size, size, align);
+  drawC64Text(ctx, assets.c64Charset, text, x, y, color, size, size, align);
+}
+
+/**
+ * Selects the authentic C64 `lh` HUD reticle sprite index (`sb.asm:$8CC6` / `$EB85 = [0..6]`):
+ *  - `6`: 20mm M61 Vulcan cannon gunsight circle with 4 outer ticks
+ *  - `3`: A/A locked-on pipper circle (`SHOOT!`)
+ *  - `2`: A/A acquisition search circle
+ *  - `5`: A/G precision crosshair box with 4 outer ticks
+ *  - `4`: none / hidden (camera framing brackets or empty bay)
+ */
+export function selectHudReticleSprite(state: FlightSimState, assets: GameAssets): number {
+  if (state.selectedWeaponType === 'gun') return 6;
+  const bay = state.bays[state.activeBay];
+  const wdef = bay && bay.weaponId >= 0 ? assets.weapons[bay.weaponId] : undefined;
+  if (!wdef) return 6;
+  if (wdef.category === 'camera' || wdef.category === 'fuel_tank') return 4;
+  if (wdef.category === 'air_to_air') {
+    return airReleaseCue(state, wdef).ready ? 3 : 2;
+  }
+  return 5;
+}
+
+/**
+ * Projects a world target into the front HUD window `[42..278, 16..86]` with authentic C64
+ * edge clamping (`CLAMP_HUD_TARGET_BOX_X`, `sb.asm:$9774`) when the target is outside the FOV.
+ */
+export function projectHudTargetClamped(
+  cam: CameraBasis,
+  wx: number,
+  wy: number,
+  wz: number,
+  scale: number
+): { sx: number; sy: number; clamped: boolean; dirX: number; dirY: number; rangeNm: number } {
+  const c = worldToCam(cam, wx, wy, wz);
+  const rangeNm = Math.hypot(c.x, c.y, c.z) / 650;
+  const minX = 43 * scale;
+  const maxX = cam.vw - 43 * scale;
+  const minY = 17 * scale;
+  const maxY = cam.vh - 18 * scale;
+
+  if (c.z > 16) {
+    const sp = projectCam(cam, c);
+    if (sp && sp.sx >= minX && sp.sx <= maxX && sp.sy >= minY && sp.sy <= maxY) {
+      return { sx: sp.sx, sy: sp.sy, clamped: false, dirX: 0, dirY: 0, rangeNm };
+    }
+  }
+
+  // Clamp along screen-space direction from boresight center (handles targets behind camera too)
+  let dx = c.x;
+  let dy = -c.y; // +y camera is up -> -y screen
+  if (c.z <= 16 && Math.hypot(dx, dy) < 1) {
+    dx = 1;
+    dy = 0;
+  }
+  const halfW = (maxX - minX) * 0.5;
+  const halfH = (maxY - minY) * 0.5;
+  const boxCx = (minX + maxX) * 0.5;
+  const boxCy = (minY + maxY) * 0.5;
+  const len = Math.max(1e-4, Math.hypot(dx, dy));
+  const ux = dx / len;
+  const uy = dy / len;
+  const tX = Math.abs(ux) > 1e-4 ? halfW / Math.abs(ux) : 1e9;
+  const tY = Math.abs(uy) > 1e-4 ? halfH / Math.abs(uy) : 1e9;
+  const t = Math.min(tX, tY);
+  return {
+    sx: Math.max(minX, Math.min(maxX, boxCx + ux * t)),
+    sy: Math.max(minY, Math.min(maxY, boxCy + uy * t)),
+    clamped: true,
+    dirX: ux,
+    dirY: uy,
+    rangeNm,
+  };
+}
+
+/** Top horizontal scrolling C64 compass ribbon (`sb.asm:$BF70-$BFC2`, `LOAD_COMPASS_GLYPH` `$C141`). */
+function drawCompassRibbon(
+  ctx: CanvasRenderingContext2D,
+  assets: GameAssets,
+  state: FlightSimState,
+  cx: number,
+  scale: number,
+  hudColor: string
+): void {
+  const left = 84 * scale;
+  const width = 152 * scale;
+  const top = 1.5 * scale;
+  const pxPerDeg = 1.25 * scale;
+  const hdgDeg = ((state.heading * 180) / Math.PI + 360) % 360;
+  const cardinals = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(left, top, width, 12.5 * scale);
+  ctx.clip();
+
+  // Horizontal baseline rule
+  ctx.strokeStyle = hudColor;
+  ctx.lineWidth = Math.max(1, scale * 0.75);
+  ctx.beginPath();
+  ctx.moveTo(left, 11 * scale);
+  ctx.lineTo(left + width, 11 * scale);
+  ctx.stroke();
+
+  // Scrolling degree ticks (every 15 deg) + 8-point cardinal labels (every 45 deg)
+  const startStep = Math.floor((hdgDeg - 65) / 15);
+  const endStep = Math.ceil((hdgDeg + 65) / 15);
+  for (let step = startStep; step <= endStep; step++) {
+    const deg = step * 15;
+    const x = cx + (deg - hdgDeg) * pxPerDeg;
+    const normDeg = ((deg % 360) + 360) % 360;
+    const isCardinal = normDeg % 45 === 0;
+    const tickH = isCardinal ? 3.2 * scale : 1.8 * scale;
+    ctx.strokeStyle = isCardinal ? C64_PALETTE[3] : hudColor;
+    ctx.beginPath();
+    ctx.moveTo(x, 11 * scale - tickH);
+    ctx.lineTo(x, 11 * scale);
+    ctx.stroke();
+    if (isCardinal) {
+      const label = cardinals[(normDeg / 45) & 7];
+      drawHudShadowText(ctx, assets, label, x, 2.2 * scale, C64_PALETTE[3], scale * 0.62, 'center');
+    } else if (normDeg % 30 === 0) {
+      const num = String(Math.round(normDeg / 10)).padStart(2, '0');
+      drawHudShadowText(ctx, assets, num, x, 3.2 * scale, hudColor, scale * 0.5, 'center');
+    }
+  }
+
+  // Waypoint steering bug riding along the ribbon
+  const wpBrg = wrapAngle(
+    Math.atan2(wrappedDelta(state.waypointX, state.x), wrappedDelta(state.waypointY, state.y))
+  );
+  const wpErrDeg = (shortestAngleDiff(wpBrg, state.heading) * 180) / Math.PI;
+  const bugX = cx + Math.max(-width * 0.47, Math.min(width * 0.47, wpErrDeg * pxPerDeg));
+  ctx.fillStyle = C64_PALETTE[7];
+  ctx.beginPath();
+  ctx.moveTo(bugX, 10.6 * scale);
+  ctx.lineTo(bugX - 2.6 * scale, 13.8 * scale);
+  ctx.lineTo(bugX + 2.6 * scale, 13.8 * scale);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.restore();
+
+  // Fixed center lubber tick + compact digital heading readout
+  ctx.strokeStyle = C64_PALETTE[7];
+  ctx.lineWidth = Math.max(1, scale * 0.85);
+  ctx.beginPath();
+  ctx.moveTo(cx, 11 * scale);
+  ctx.lineTo(cx, 14.5 * scale);
+  ctx.stroke();
+}
+
+/** Left vertical scrolling C64 Airspeed Tape (`sb.asm:$BF20-$BF6F`). */
+function drawAirspeedTape(
+  ctx: CanvasRenderingContext2D,
+  assets: GameAssets,
+  state: FlightSimState,
+  scale: number,
+  hudColor: string,
+  warnColor: string
+): void {
+  const knots = Math.max(0, state.airspeed * 10);
+  const axisX = 34 * scale;
+  const top = 18 * scale;
+  const height = 62 * scale;
+  const midY = top + height * 0.5;
+  const pxPerKt = 0.18 * scale; // 18 px per 100 kts
+  const col = state.stallWarning ? warnColor : hudColor;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(1 * scale, top, 36 * scale, height);
+  ctx.clip();
+
+  // Vertical tape rail
+  ctx.strokeStyle = col;
+  ctx.lineWidth = Math.max(1, scale * 0.75);
+  ctx.beginPath();
+  ctx.moveTo(axisX, top);
+  ctx.lineTo(axisX, top + height);
+  ctx.stroke();
+
+  // Scrolling ticks every 50 kts, labels every 100 kts
+  const minStep = Math.max(0, Math.floor((knots - 200) / 50));
+  const maxStep = Math.ceil((knots + 200) / 50);
+  for (let step = minStep; step <= maxStep; step++) {
+    const k = step * 50;
+    const y = midY - (k - knots) * pxPerKt;
+    const isMajor = k % 100 === 0;
+    ctx.strokeStyle = col;
+    ctx.beginPath();
+    ctx.moveTo(axisX - (isMajor ? 4 : 2.2) * scale, y);
+    ctx.lineTo(axisX, y);
+    ctx.stroke();
+    if (isMajor && Math.abs(y - midY) > 6.5 * scale) {
+      drawHudShadowText(
+        ctx,
+        assets,
+        String(k).padStart(3, '0'),
+        axisX - 5.5 * scale,
+        y - 2.6 * scale,
+        col,
+        scale * 0.56,
+        'right'
+      );
+    }
+  }
+  ctx.restore();
+
+  // Fixed center index caret + crisp digital airspeed readout
+  ctx.fillStyle = 'rgba(0,0,0,0.68)';
+  ctx.fillRect(3 * scale, midY - 4.5 * scale, 28 * scale, 9 * scale);
+  ctx.strokeStyle = col;
+  ctx.lineWidth = Math.max(1, scale * 0.75);
+  ctx.strokeRect(3 * scale, midY - 4.5 * scale, 28 * scale, 9 * scale);
+  ctx.beginPath();
+  ctx.moveTo(31 * scale, midY - 2.5 * scale);
+  ctx.lineTo(35.5 * scale, midY);
+  ctx.lineTo(31 * scale, midY + 2.5 * scale);
+  ctx.stroke();
+  drawC64Text(
+    ctx,
+    assets.c64Charset,
+    String(Math.round(knots)).padStart(3, '0'),
+    29 * scale,
+    midY - 2.8 * scale,
+    col,
+    scale * 0.68,
+    scale * 0.68,
+    'right'
+  );
+}
+
+/** Right vertical scrolling C64 Dual-Scale Altitude Tape (`sb.asm:$BEBB-$BF01`). */
+function drawAltitudeTape(
+  ctx: CanvasRenderingContext2D,
+  assets: GameAssets,
+  state: FlightSimState,
+  vw: number,
+  scale: number,
+  hudColor: string,
+  warnColor: string
+): void {
+  const altFt = Math.max(0, altitudeFeet(state.z));
+  const axisX = vw - 35 * scale;
+  const top = 18 * scale;
+  const height = 62 * scale;
+  const midY = top + height * 0.5;
+  const lowScale = altFt < 2000;
+  const minorStep = lowScale ? 100 : 500;
+  const majorStep = lowScale ? 200 : 1000;
+  const pxPerFt = (lowScale ? 0.08 : 0.016) * scale; // 16px per major tick
+  const col = state.lowAltWarning ? warnColor : hudColor;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(axisX - 2 * scale, top, 36 * scale, height);
+  ctx.clip();
+
+  // Vertical tape rail
+  ctx.strokeStyle = col;
+  ctx.lineWidth = Math.max(1, scale * 0.75);
+  ctx.beginPath();
+  ctx.moveTo(axisX, top);
+  ctx.lineTo(axisX, top + height);
+  ctx.stroke();
+
+  const spanFt = (height * 0.55) / pxPerFt;
+  const minIdx = Math.max(0, Math.floor((altFt - spanFt) / minorStep));
+  const maxIdx = Math.ceil((altFt + spanFt) / minorStep);
+  for (let idx = minIdx; idx <= maxIdx; idx++) {
+    const ft = idx * minorStep;
+    const y = midY - (ft - altFt) * pxPerFt;
+    const isMajor = ft % majorStep === 0;
+    ctx.strokeStyle = col;
+    ctx.beginPath();
+    ctx.moveTo(axisX, y);
+    ctx.lineTo(axisX + (isMajor ? 4 : 2.2) * scale, y);
+    ctx.stroke();
+    if (isMajor && Math.abs(y - midY) > 6.5 * scale) {
+      const label = lowScale ? String(ft).padStart(4, ' ') : `${Math.round(ft / 1000)}K`;
+      drawHudShadowText(ctx, assets, label, axisX + 5.5 * scale, y - 2.6 * scale, col, scale * 0.54, 'left');
+    }
+  }
+  ctx.restore();
+
+  // Fixed center index caret + crisp digital altitude readout
+  ctx.fillStyle = 'rgba(0,0,0,0.68)';
+  ctx.fillRect(axisX + 3.5 * scale, midY - 4.5 * scale, 30 * scale, 9 * scale);
+  ctx.strokeStyle = col;
+  ctx.lineWidth = Math.max(1, scale * 0.75);
+  ctx.strokeRect(axisX + 3.5 * scale, midY - 4.5 * scale, 30 * scale, 9 * scale);
+  ctx.beginPath();
+  ctx.moveTo(axisX + 3.5 * scale, midY - 2.5 * scale);
+  ctx.lineTo(axisX - 1 * scale, midY);
+  ctx.lineTo(axisX + 3.5 * scale, midY + 2.5 * scale);
+  ctx.stroke();
+  drawC64Text(
+    ctx,
+    assets.c64Charset,
+    String(altFt).padStart(5, ' '),
+    vw - 3 * scale,
+    midY - 2.8 * scale,
+    col,
+    scale * 0.62,
+    scale * 0.62,
+    'right'
+  );
+}
+
 function drawHudOverlay(
   ctx: CanvasRenderingContext2D,
   assets: GameAssets,
@@ -1085,21 +1364,67 @@ function drawHudOverlay(
   const hudColor = C64_PALETTE[13];
   const warnColor = C64_PALETTE[10];
 
-  // Ground Target Lock Box projected onto 3D viewport (front view only)
-  if (state.lockedTargetKind === 'ground') {
-    const gt = findGroundTargetBySlot(state, state.lockedGroundSlot);
-    if (gt && gt.alive) {
-      const gc = worldToCam(cam, gt.x, gt.y, 12);
-      if (gc.z > 20 && gc.z < 12000) {
-        const sp = projectCam(cam, gc);
-        if (sp && sp.sx >= 12 * scale && sp.sx <= vw - 12 * scale && sp.sy >= 12 * scale && sp.sy <= vh - 8 * scale) {
-          drawLhSprite(ctx, assets, 1, sp.sx, sp.sy, C64_PALETTE[7], scale * 0.8);
+  const activeBay = state.bays[state.activeBay];
+  const activeWdef = activeBay && activeBay.weaponId >= 0 ? assets.weapons[activeBay.weaponId] : undefined;
+
+  // 1. Locked Air / Ground Target Box + Authentic C64 Edge Clamping (`CLAMP_HUD_TARGET_BOX_X` $9774)
+  //    and dedicated `RNG:XX.X` readout (`HUD_PRINT_TARGET_RANGE` $C420)
+  let lockedRangeNm: number | null = null;
+  const hudAirTargetId =
+    state.lockedTargetKind === 'air' && state.lockedEnemyId !== null
+      ? state.lockedEnemyId
+      : activeWdef?.category === 'air_to_air'
+        ? airReleaseCue(state, activeWdef).targetId
+        : null;
+
+  let lockedEnemy = hudAirTargetId !== null
+    ? state.enemies.find((e) => e.id === hudAirTargetId && e.active) ?? null
+    : null;
+  if (lockedEnemy) {
+    const proj = projectHudTargetClamped(cam, lockedEnemy.x, lockedEnemy.y, lockedEnemy.z, scale);
+    lockedRangeNm = proj.rangeNm;
+    const aamReady = activeWdef?.category === 'air_to_air' && airReleaseCue(state, activeWdef).ready;
+    const sprIdx = proj.clamped ? 0 : aamReady ? 1 : 0;
+    drawLhSprite(ctx, assets, sprIdx, proj.sx, proj.sy, proj.clamped ? C64_PALETTE[7] : C64_PALETTE[10], scale * 0.8);
+
+    // Cannon / close-in A/A lead-computing pipper (`mr.asm:$F9D8` `COMPUTE_MISSILE_LEAD_ANGLES`)
+    if (!proj.clamped && (state.selectedWeaponType === 'gun' || proj.rangeNm < 1.8)) {
+      const dist3d = proj.rangeNm * 650;
+      const eSpd = lockedEnemy.speed * SPEED_TO_WORLD_UNITS;
+      const tof = Math.min(2.0, dist3d / 620);
+      const lx = wrapWorldCoord(lockedEnemy.x + Math.sin(lockedEnemy.heading) * Math.cos(lockedEnemy.pitch) * eSpd * tof);
+      const ly = wrapWorldCoord(lockedEnemy.y + Math.cos(lockedEnemy.heading) * Math.cos(lockedEnemy.pitch) * eSpd * tof);
+      const lz = Math.max(GROUND_Z, lockedEnemy.z + Math.sin(lockedEnemy.pitch) * eSpd * tof);
+      const leadCam = worldToCam(cam, lx, ly, lz);
+      if (leadCam.z > 16) {
+        const lp = projectCam(cam, leadCam);
+        if (lp && lp.sx >= 42 * scale && lp.sx <= vw - 42 * scale && lp.sy >= 16 * scale && lp.sy <= vh - 16 * scale) {
+          ctx.strokeStyle = C64_PALETTE[3];
+          ctx.lineWidth = Math.max(1, scale * 0.7);
+          ctx.setLineDash([2 * scale, 2 * scale]);
+          ctx.beginPath();
+          ctx.moveTo(proj.sx, proj.sy);
+          ctx.lineTo(lp.sx, lp.sy);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.beginPath();
+          ctx.arc(lp.sx, lp.sy, 3.2 * scale, 0, Math.PI * 2);
+          ctx.stroke();
+          drawLhSprite(ctx, assets, 7, lp.sx, lp.sy, C64_PALETTE[7], scale * 0.7);
         }
       }
     }
+  } else if (state.lockedTargetKind === 'ground') {
+    const gt = findGroundTargetBySlot(state, state.lockedGroundSlot);
+    if (gt && gt.alive) {
+      const proj = projectHudTargetClamped(cam, gt.x, gt.y, 12, scale);
+      lockedRangeNm = proj.rangeNm;
+      const sprIdx = proj.clamped ? 0 : 1;
+      drawLhSprite(ctx, assets, sprIdx, proj.sx, proj.sy, C64_PALETTE[7], scale * 0.78);
+    }
   }
 
-  // Center F-19 Boresight Watermark
+  // 2. Center F-19 Boresight Watermark + Authentic C64 `lh[0..6]` Weapon Mode Reticle (`sb.asm:$8CC6`)
   ctx.strokeStyle = hudColor;
   ctx.lineWidth = Math.max(1, scale * 0.9);
   ctx.beginPath();
@@ -1110,8 +1435,24 @@ function drawHudOverlay(
   ctx.lineTo(cx + 8 * scale, cy);
   ctx.stroke();
 
-  // Exact tangent Pitch Ladder (+/-75 deg, dashed for negative pitch, locked 1:1 to 3D horizon!)
+  if (!state.onGround) {
+    const reticleIdx = selectHudReticleSprite(state, assets);
+    if (reticleIdx !== 4) {
+      const reticleCol =
+        reticleIdx === 3
+          ? C64_PALETTE[7]
+          : reticleIdx === 6
+            ? C64_PALETTE[3]
+            : hudColor;
+      drawLhSprite(ctx, assets, reticleIdx, cx, cy, reticleCol, scale * 0.85);
+    }
+  }
+
+  // 3. Exact tangent Pitch Ladder (+/-75 deg, clipped neatly between the scrolling tapes!)
   ctx.save();
+  ctx.beginPath();
+  ctx.rect(40 * scale, 16 * scale, vw - 80 * scale, vh - 30 * scale);
+  ctx.clip();
   ctx.translate(cx, cy);
   ctx.rotate(-state.roll);
   for (let deg = -75; deg <= 75; deg += 15) {
@@ -1120,7 +1461,7 @@ function drawHudOverlay(
     if (Math.abs(diff) > 1.25) continue;
     const py = cam.focal * Math.tan(diff);
     if (Math.abs(py) > vh * 0.45) continue;
-    const halfW = deg === 0 ? 30 * scale : 16 * scale;
+    const halfW = deg === 0 ? 28 * scale : 15 * scale;
     const gap = 8 * scale;
     ctx.strokeStyle = deg === 0 ? C64_PALETTE[3] : hudColor;
     ctx.setLineDash(deg < 0 ? [3 * scale, 2 * scale] : []);
@@ -1134,193 +1475,110 @@ function drawHudOverlay(
   ctx.setLineDash([]);
   ctx.restore();
 
-  // Unguided Bombing CCIP Pipper, Recon Camera Cue & ILS Approach Guidance
+  // 4. Unguided Bombing CCIP Pipper, Recon Camera Cue + Persistent FILM/TARG & ILS Approach Guidance
   drawBombingCcipAndCameraCue(ctx, assets, state, cam, scale);
   drawIlsApproachHud(ctx, assets, state, cam, scale);
 
-  // Top Heading Compass Tape
-  const hdgDeg = Math.round((state.heading * 180) / Math.PI) % 360;
-  const hdgStr = String(hdgDeg === 0 ? 360 : hdgDeg).padStart(3, '0');
-  ctx.fillStyle = 'rgba(0,0,0,0.52)';
-  ctx.fillRect(cx - 52 * scale, 2 * scale, 104 * scale, 10.5 * scale);
+  // 5. Three Authentic C64 Scrolling Aviation Tapes: Compass Ribbon, Airspeed Tape, Altitude Tape
+  drawCompassRibbon(ctx, assets, state, cx, scale, hudColor);
+  drawAirspeedTape(ctx, assets, state, scale, hudColor, warnColor);
+  drawAltitudeTape(ctx, assets, state, vw, scale, hudColor, warnColor);
 
-  // Waypoint bearing bug on compass tape
-  const wpBrg = wrapAngle(
-    Math.atan2(wrappedDelta(state.waypointX, state.x), wrappedDelta(state.waypointY, state.y))
-  );
-  const wpErr = shortestAngleDiff(wpBrg, state.heading);
-  const bugX = cx + Math.max(-46, Math.min(46, (wpErr / (Math.PI / 3)) * 46)) * scale;
-  ctx.fillStyle = C64_PALETTE[7];
-  ctx.beginPath();
-  ctx.moveTo(bugX, 11.5 * scale);
-  ctx.lineTo(bugX - 3 * scale, 15 * scale);
-  ctx.lineTo(bugX + 3 * scale, 15 * scale);
-  ctx.closePath();
-  ctx.fill();
-
-  drawC64Text(
-    ctx,
-    assets.c64Charset,
-    `HDG ${hdgStr}° W${state.waypointIdx + 1}`,
-    cx,
-    4 * scale,
-    hudColor,
-    scale * 0.78,
-    scale * 0.78,
-    'center'
-  );
-
-  // Left HUD Readout: Airspeed (kts), Throttle / Afterburner, Selected Bay Weapon
-  const knots = Math.round(state.airspeed * 10);
-  const altFt = altitudeFeet(state.z);
+  // 6. Compact Top-Left (Throttle/AB + Active Weapon) & Top-Right (Waypoint + Airspace) Corner Readouts
   const thrPct = state.engineRunning ? Math.round((Math.min(32, state.engineState) / 32) * 100) : 0;
   const abStage = state.engineRunning && state.engineState >= 32.5 ? Math.min(3, Math.ceil(state.engineState - 32)) : 0;
-
-  ctx.fillStyle = 'rgba(0,0,0,0.52)';
-  ctx.fillRect(4 * scale, 30 * scale, 64 * scale, 27 * scale);
-  drawC64Text(
+  const thrText = !state.engineRunning ? 'ENG OFF' : abStage > 0 ? `AB STG${abStage}` : `THR ${String(thrPct).padStart(3, ' ')}%`;
+  drawHudShadowText(
     ctx,
-    assets.c64Charset,
-    `SPD ${String(knots).padStart(3, '0')}`,
-    7 * scale,
-    33 * scale,
-    state.stallWarning ? warnColor : hudColor,
-    scale * 0.72,
-    scale * 0.72,
-    'left'
-  );
-  drawC64Text(
-    ctx,
-    assets.c64Charset,
-    !state.engineRunning ? 'ENG  OFF' : abStage > 0 ? `AB  STG${abStage}` : `THR ${String(thrPct).padStart(3, ' ')}%`,
-    7 * scale,
-    41 * scale,
+    assets,
+    thrText,
+    4 * scale,
+    2.5 * scale,
     !state.engineRunning ? warnColor : abStage > 0 ? C64_PALETTE[7] : hudColor,
-    scale * 0.72,
-    scale * 0.72,
+    scale * 0.62,
     'left'
   );
-  const activeBay = state.bays[state.activeBay];
-  const wName = activeBay && activeBay.weaponId >= 0 ? assets.weapons[activeBay.weaponId]?.hud_name ?? 'EMPTY' : 'EMPTY';
-  drawC64Text(
-    ctx,
-    assets.c64Charset,
-    `${wName.slice(0, 8)}:${activeBay?.ammo ?? 0}`,
-    7 * scale,
-    49 * scale,
-    C64_PALETTE[3],
-    scale * 0.68,
-    scale * 0.68,
-    'left'
-  );
+  const wLabel =
+    state.selectedWeaponType === 'gun'
+      ? `20MM:${state.cannonAmmo}`
+      : activeWdef
+        ? `${activeWdef.hud_name.slice(0, 7)}:${activeBay?.ammo ?? 0}`
+        : 'BAY EMPTY';
+  drawHudShadowText(ctx, assets, wLabel, 4 * scale, 10 * scale, C64_PALETTE[3], scale * 0.58, 'left');
 
-  // Right HUD Readout: Altitude (ft), Waypoint Range & Status
   const wpDistNm = (
     Math.hypot(wrappedDelta(state.waypointX, state.x), wrappedDelta(state.waypointY, state.y)) / 650
   ).toFixed(1);
-  ctx.fillStyle = 'rgba(0,0,0,0.52)';
-  ctx.fillRect(vw - 68 * scale, 30 * scale, 64 * scale, 27 * scale);
-  drawC64Text(
+  drawHudShadowText(ctx, assets, `W${state.waypointIdx + 1} ${wpDistNm}NM`, vw - 4 * scale, 2.5 * scale, C64_PALETTE[7], scale * 0.62, 'right');
+  drawHudShadowText(
     ctx,
-    assets.c64Charset,
-    `ALT ${String(altFt).padStart(5, ' ')}`,
-    vw - 7 * scale,
-    33 * scale,
-    state.lowAltWarning ? warnColor : hudColor,
-    scale * 0.72,
-    scale * 0.72,
-    'right'
-  );
-  drawC64Text(
-    ctx,
-    assets.c64Charset,
-    `W${state.waypointIdx + 1} ${wpDistNm}NM`,
-    vw - 7 * scale,
-    41 * scale,
-    C64_PALETTE[7],
-    scale * 0.72,
-    scale * 0.72,
-    'right'
-  );
-  drawC64Text(
-    ctx,
-    assets.c64Charset,
+    assets,
     state.autopilot ? 'AUTO-PLT' : state.inFriendlyAirspace ? 'FRIENDLY' : 'HOSTILE',
-    vw - 7 * scale,
-    49 * scale,
+    vw - 4 * scale,
+    10 * scale,
     state.autopilot ? C64_PALETTE[3] : state.inFriendlyAirspace ? hudColor : warnColor,
-    scale * 0.72,
-    scale * 0.72,
+    scale * 0.58,
     'right'
   );
 
-  // Critical Warnings (nested blink checks prevent lower-priority warnings strobing during blink off-phase!)
+  // 7. Authentic C64 "WEAPON RELEASED" Flash (`sb.asm:$BA2F-$BA46`, `hd:$59BC`)
+  if (state.weaponReleasedTimer > 0 && activeWdef?.category !== 'camera') {
+    drawHudShadowText(ctx, assets, 'WEAPON RELEASED', cx, 16 * scale, C64_PALETTE[7], scale * 0.68, 'center');
+  }
+
+  // 8. Critical Warnings (nested blink prevents lower-priority warnings strobing during blink off-phase!)
+  const warnY = activeWdef?.category === 'camera' ? 31 * scale : 24 * scale;
   if (state.incomingMissileWarning) {
     if (Math.floor(state.uiClockSec * 7) % 2 === 0) {
-      drawC64Text(
-        ctx,
-        assets.c64Charset,
-        '!! MISSILE INBOUND - ECM/IRJ/DECOY !!',
-        cx,
-        25 * scale,
-        warnColor,
-        scale * 0.68,
-        scale * 0.68,
-        'center'
-      );
+      drawHudShadowText(ctx, assets, '!! MISSILE INBOUND - ECM/IRJ/DECOY !!', cx, warnY, warnColor, scale * 0.64, 'center');
     }
   } else if (state.stallWarning) {
-    drawC64Text(
-      ctx,
-      assets.c64Charset,
-      'STALL WARNING - ADD THROTTLE!',
-      cx,
-      25 * scale,
-      warnColor,
-      scale * 0.68,
-      scale * 0.68,
-      'center'
-    );
+    drawHudShadowText(ctx, assets, 'STALL WARNING - ADD THROTTLE!', cx, warnY, warnColor, scale * 0.64, 'center');
   } else if (state.lowAltWarning) {
-    drawC64Text(
-      ctx,
-      assets.c64Charset,
-      'PULL UP! LOW ALTITUDE',
-      cx,
-      25 * scale,
-      warnColor,
-      scale * 0.68,
-      scale * 0.68,
-      'center'
-    );
+    drawHudShadowText(ctx, assets, 'PULL UP! LOW ALTITUDE', cx, warnY, warnColor, scale * 0.64, 'center');
   } else if (state.timeCompression === 4) {
+    drawHudShadowText(ctx, assets, 'TIME COMPRESSION 4X', cx, warnY, C64_PALETTE[7], scale * 0.64, 'center');
+  }
+
+  // 9. Transient Status Banner (framed cleanly between the tapes above the PITCH/ROLL strip)
+  if (state.hudMessageTimer > 0 && state.hudMessage) {
+    ctx.fillStyle = 'rgba(0,0,0,0.72)';
+    ctx.fillRect(42 * scale, vh - 21 * scale, vw - 84 * scale, 9 * scale);
     drawC64Text(
       ctx,
       assets.c64Charset,
-      'TIME COMPRESSION 4X',
+      state.hudMessage.slice(0, 44),
       cx,
-      25 * scale,
+      vh - 19.5 * scale,
       C64_PALETTE[7],
-      scale * 0.68,
-      scale * 0.68,
+      scale * 0.6,
+      scale * 0.6,
       'center'
     );
   }
 
-  // Bottom Viewport Status Banner
-  if (state.hudMessageTimer > 0 && state.hudMessage) {
-    ctx.fillStyle = 'rgba(0,0,0,0.74)';
-    ctx.fillRect(4 * scale, vh - 12 * scale, vw - 8 * scale, 10 * scale);
-    drawC64Text(
+  // 10. Authentic C64 Bottom Viewport Strip: `RNG:XX.X` ($C420), `PITCH:+XX°`, `ROLL:+XX°` ($BA00-$BA67)
+  const pitchDeg = Math.round((state.pitch * 180) / Math.PI);
+  const rollDeg = Math.round((state.roll * 180) / Math.PI);
+  const fmtSigned = (deg: number, width: number) =>
+    `${deg >= 0 ? '+' : '-'}${String(Math.abs(deg)).padStart(width, '0')}°`;
+
+  if (lockedRangeNm !== null) {
+    drawHudShadowText(
       ctx,
-      assets.c64Charset,
-      state.hudMessage.slice(0, 56),
-      cx,
-      vh - 10 * scale,
+      assets,
+      `RNG:${lockedRangeNm.toFixed(1).padStart(4, '0')}`,
+      4 * scale,
+      vh - 9 * scale,
       C64_PALETTE[7],
-      scale * 0.68,
-      scale * 0.68,
-      'center'
+      scale * 0.62,
+      'left'
     );
   }
+  drawHudShadowText(ctx, assets, `PITCH:${fmtSigned(pitchDeg, 2)}`, 114 * scale, vh - 9 * scale, hudColor, scale * 0.62, 'center');
+  drawHudShadowText(ctx, assets, `ROLL:${fmtSigned(rollDeg, 3)}`, 206 * scale, vh - 9 * scale, hudColor, scale * 0.62, 'center');
+
+  const hdgDeg = Math.round(((state.heading * 180) / Math.PI + 360) % 360) % 360;
+  const hdgStr = String(hdgDeg === 0 ? 360 : hdgDeg).padStart(3, '0');
+  drawHudShadowText(ctx, assets, `HDG:${hdgStr}°`, vw - 4 * scale, vh - 9 * scale, C64_PALETTE[3], scale * 0.62, 'right');
 }

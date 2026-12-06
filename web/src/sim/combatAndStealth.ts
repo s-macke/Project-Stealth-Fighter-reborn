@@ -70,7 +70,22 @@ export function stepCombatAndStealth(
   cb?: CombatCallbacks
 ): void {
   if (state.paused || state.ended) return;
-  const dt = Math.min(Math.max(rawDt, 0.001), 0.05) * state.timeCompression;
+  const realDt = Math.min(Math.max(rawDt, 0.001), 0.05);
+  const dt = realDt * state.timeCompression;
+  if (state.weaponReleasedTimer > 0) {
+    state.weaponReleasedTimer = Math.max(0, state.weaponReleasedTimer - realDt);
+  }
+
+  // Track C64 IN_RECON_AREA ($05FF, mr.asm:$F9DB) transitions for authentic hd photo-area alerts
+  if (state.mission.isRecon && state.mission.areaBox && !state.onGround) {
+    const nowInZone = reconCameraConditions(state).inZone;
+    if (nowInZone !== state.inReconArea) {
+      state.inReconArea = nowInZone;
+      state.hudMessage = nowInZone ? 'NOW OVER PHOTO AREA' : 'LEAVING PHOTO AREA';
+      state.hudMessageTimer = 2.6;
+      pushRadioLog(state, nowInZone ? 'OVER PHOTO AREA' : 'LEFT PHOTO AREA');
+    }
+  }
 
   // 1. Step ECM / IRJ overheat-cooldown & timed Decoy (mr.asm:$F457-$F4DA)
   const tickRate = 7.0;
@@ -1040,6 +1055,7 @@ export function fireActiveBayWeapon(
   // Open bay doors now that release is valid
   state.bayDoorsOpen = true;
   state.bayDoorTimer = 2.6;
+  state.weaponReleasedTimer = 1.2;
   bay.ammo -= 1;
   cb?.onWeaponFire?.(isBomb ? 'bomb' : 'missile');
 

@@ -257,6 +257,10 @@ export interface FlightSimState {
   uiClockSec: number;
   hudMessage: string;
   hudMessageTimer: number;
+  /** Brief "WEAPON RELEASED" HUD flash timer (sb.asm:$BA2F-$BA46, real seconds) */
+  weaponReleasedTimer: number;
+  /** Tracks C64 IN_RECON_AREA ($05FF) transitions for "NOW OVER / LEAVING PHOTO AREA" */
+  inReconArea: boolean;
   stallWarning: boolean;
   stallWarningTimer: number;
   lowAltWarning: boolean;
@@ -578,6 +582,8 @@ export function createInitialFlightState(
       ? 'CARRIER DECK READY — ADVANCE THROTTLE (0/+) FOR CATAPULT LAUNCH'
       : 'RUNWAY READY — ADVANCE THROTTLE (0/+) TO TAKE OFF',
     hudMessageTimer: 6.5,
+    weaponReleasedTimer: 0,
+    inReconArea: false,
     stallWarning: false,
     stallWarningTimer: 0,
     lowAltWarning: false,
