@@ -1,3 +1,4 @@
+import { SolidScene } from './sim/solidScene';
 /**
  * Main entry point for the 60 FPS C64 Project: Stealth Fighter Web Port.
  *
@@ -35,6 +36,8 @@ class StealthFighterApp {
   private audio = new SidAudioEngine();
   private assets: GameAssets | null = null;
   private hiRes = true;
+  private solidScene?: SolidScene;
+  private solidEnabled = false;
   private drawDistance: DrawDistanceMode = 'full';
 
   private mode: ActiveMode = 'loading';
@@ -83,6 +86,18 @@ class StealthFighterApp {
       this.audio.playBeep(760, 0.05);
     });
 
+    const btnSolid = document.getElementById('btn-solid') as HTMLButtonElement;
+    btnSolid.onclick = () => {
+      try {
+        this.solidScene ??= new SolidScene();
+        this.solidEnabled = !this.solidEnabled;
+        btnSolid.textContent = this.solidEnabled ? '3D: SOLID' : '3D: WIRE';
+        btnSolid.setAttribute('aria-pressed', String(this.solidEnabled));
+      } catch {
+        btnSolid.textContent = '3D: WIRE (WEBGL UNAVAILABLE)';
+        btnSolid.disabled = true;
+      }
+    };
     const btnDist = document.getElementById('btn-dist')!;
     const cycleDist = () => {
       const order: DrawDistanceMode[] = ['full', 'extended', 'c64'];
@@ -320,7 +335,7 @@ class StealthFighterApp {
       this.preFlight.renderCanvas(this.ctx, w, h);
     } else if (this.mode === 'flight' && this.flightScreen) {
       const fs = this.flightScreen;
-      fs.updateAndRender(this.ctx, w, h, dt, this.drawDistance);
+      fs.updateAndRender(this.ctx, w, h, dt, this.drawDistance, this.solidEnabled ? this.solidScene : undefined);
       if (this.mode === 'flight' && this.flightScreen === fs) {
         this.statusLeft.textContent = fs.getTelemetrySummary();
       }

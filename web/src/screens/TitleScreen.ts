@@ -44,9 +44,13 @@ export class TitleScreen {
     this.overlay.classList.add('interactive');
     this.overlay.innerHTML = `
       <div class="c64-hint" style="cursor:pointer" id="title-start-hint">
-        [SPACE / ENTER] START CAREER &nbsp;|&nbsp; [F] QUICK FLIGHT &nbsp;|&nbsp; [TAB] NEXT INTRO SCREEN
+        [SPACE / ENTER] START CAREER &nbsp;|&nbsp; [F] QUICK FLIGHT &nbsp;|&nbsp; [TAB] NEXT INTRO SCREEN &nbsp;|&nbsp; <button id="title-music">[L] PLAY MUSIC</button>
       </div>
     `;
+    this.overlay.querySelector('#title-music')?.addEventListener('click', (event) => {
+      event.stopPropagation();
+      this.playMusic();
+    });
     const go = () => {
       this.audio.unlock();
       this.audio.playBeep(820, 0.06);
@@ -60,13 +64,21 @@ export class TitleScreen {
     this.overlay.onclick = go;
   }
 
+  private playMusic(): void {
+    this.audio.startTitleMusic(this.assets.titleScore);
+    const button = this.overlay.querySelector<HTMLButtonElement>('#title-music');
+    if (button) button.hidden = true;
+  }
+
   public unmount(): void {
+    this.audio.stopTitleMusic();
     this.overlay.onclick = null;
     this.overlay.innerHTML = '';
     this.overlay.classList.remove('interactive');
   }
 
   public onKeyDown(e: KeyboardEvent): void {
+    if ((e.key === 'Enter' || e.key === ' ') && (e.target as HTMLElement)?.id === 'title-music') return;
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
       this.audio.unlock();
@@ -76,7 +88,10 @@ export class TitleScreen {
       e.preventDefault();
       this.audio.unlock();
       this.onQuickFlight();
+    } else if (e.key.toLowerCase() === 'l') {
+      this.playMusic();
     } else if (e.key === 'Tab') {
+      this.playMusic();
       e.preventDefault();
       const order: TitleScreen['phase'][] = ['blueprint', 'logo', 'parallax', 'copyright'];
       this.phase = order[(order.indexOf(this.phase) + 1) % order.length];
@@ -158,7 +173,7 @@ export class TitleScreen {
     dt: number
   ): void {
     this.elapsed += dt;
-    this.scrollX = (this.scrollX + 38 * dt) % 320;
+    this.scrollX = (this.scrollX + 38 * dt) % 640;
     this.moonX -= 5 * dt;
     if (this.moonX < -28) this.moonX = 330;
 
@@ -206,7 +221,14 @@ export class TitleScreen {
         const cx = ((((c.x0 - this.elapsed * c.speed) % 380) + 380) % 380) - 48;
         ctx.drawImage(cImg, cx * sx, c.y * sy, 48 * sx, 21 * sy);
       }
-      if (terrainImg) ctx.drawImage(terrainImg, this.scrollX, 0, 320, 80, 0, topH, w, botH);
+      if (terrainImg) {
+        const offset = Math.floor(this.scrollX);
+        const first = Math.min(320, terrainImg.width - offset);
+        ctx.drawImage(terrainImg, offset, 0, first, 80, 0, topH, first * sx, botH);
+        if (first < 320) {
+          ctx.drawImage(terrainImg, 0, 0, 320 - first, 80, first * sx, topH, w - first * sx, botH);
+        }
+      }
       if (logoImg) ctx.drawImage(logoImg, 0, topH, w, botH);
     } else {
       const img = this.assets.images['cr'];

@@ -1,11 +1,10 @@
 ; File:   build/unpacked/boot_loader_0801.prg (PRG header=$0801, base=$0801-$2000)
+; BASIC:  line 1990 calls SYS 2064 ($0810)
 ; Mode:   flow-based recursive descent (group: boot_loader_0801.prg)
-; Stats:  27 instructions, 65 B code (1.1%), 6078 B data/unreached
+; Stats:  26 instructions, 62 B code (1.0%), 6081 B data/unreached
 
-L_0801:
-  $0801: 0E 08 C6  ASL $C608             
-  $0804:  .byte $07, $9E, $20, $28, $32, $30, $36, $34 ; |.. (2064|
-  $080C:  .byte $29, $00, $00, $00                     ; |)...|
+  $0801:  .byte $0E, $08, $C6, $07, $9E, $20, $28, $32 ; |..... (2|
+  $0809:  .byte $30, $36, $34, $29, $00, $00, $00      ; |064)...|
 L_0810:
   $0810: A9 00     LDA #$00              
   $0812: 8D 20 D0  STA VIC_BORDER        

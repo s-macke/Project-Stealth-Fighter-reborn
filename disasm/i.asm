@@ -493,7 +493,7 @@ L_4C54:
   $4C7B: 85 D7     STA VIEW_ANGLE_OFFSET 
   $4C7D: 85 E1     STA $E1               
   $4C7F: 85 E2     STA $E2               
-  $4C81: 85 E9     STA $E9               
+  $4C81: 85 E9     STA FLAPS_STATE       
   $4C83: 85 58     STA $58               
   $4C85: 85 C5     STA $C5               
   $4C87: 85 9E     STA $9E               

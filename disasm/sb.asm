@@ -3042,7 +3042,7 @@ L_9D53:
   $9D55: 85 88     STA TARGET_MODE_STATE 
   $9D57: D0 03     BNE L_9D5C            
 L_9D59:
-  $9D59: 20 5F FD  JSR MR_GET_BAY_DRAG   
+  $9D59: 20 5F FD  JSR RESET_TARGET_MODE_PHASE
 L_9D5C:
   $9D5C: AE 05 98  LDX D_9805            
   $9D5F: F0 03     BEQ L_9D64            
@@ -4464,17 +4464,17 @@ L_A846:
   $A849: B9 56 F0  LDA $F056,Y           
   $A84C: 29 04     AND #$04              
   $A84E: F0 51     BEQ L_A8A1            
-  $A850: AD 30 7A  LDA $7A30             
-  $A853: 0D 31 7A  ORA $7A31             
+  $A850: AD 30 7A  LDA CAMERA_FILM_LO    
+  $A853: 0D 31 7A  ORA CAMERA_FILM_HI    
   $A856: F0 46     BEQ L_A89E            
   $A858: 38        SEC                   
-  $A859: AD 30 7A  LDA $7A30             
+  $A859: AD 30 7A  LDA CAMERA_FILM_LO    
   $A85C: E9 0A     SBC #$0A              
-  $A85E: 8D 30 7A  STA $7A30             
+  $A85E: 8D 30 7A  STA CAMERA_FILM_LO    
   $A861: B0 03     BCS L_A866            
-  $A863: CE 31 7A  DEC $7A31             
+  $A863: CE 31 7A  DEC CAMERA_FILM_HI    
 L_A866:
-  $A866: AD FF 05  LDA $05FF             
+  $A866: AD FF 05  LDA IN_RECON_AREA     
   $A869: F0 33     BEQ L_A89E            
   $A86B: AD 35 82  LDA PLAYER_Z_HI       
   $A86E: C9 05     CMP #$05              
@@ -4498,11 +4498,11 @@ L_A88C:
   $A88E: 90 0E     BCC L_A89E            
 L_A890:
   $A890: 18        CLC                   
-  $A891: AD 8A F1  LDA $F18A             
+  $A891: AD 8A F1  LDA RECON_TARGET_FILM_LO
   $A894: 69 0A     ADC #$0A              
-  $A896: 8D 8A F1  STA $F18A             
+  $A896: 8D 8A F1  STA RECON_TARGET_FILM_LO
   $A899: 90 03     BCC L_A89E            
-  $A89B: EE 8B F1  INC $F18B             
+  $A89B: EE 8B F1  INC RECON_TARGET_FILM_HI
 L_A89E:
   $A89E: 4C ED A8  JMP L_A8ED            
 L_A8A1:
@@ -6443,7 +6443,7 @@ UPDATE_COCKPIT_INSTRUMENTS:
   $B835: 20 57 C3  JSR HUD_DISABLE_SIGN_AND_NORMAL
   $B838: AD 51 81  LDA SPEED_BRAKE_STATE 
   $B83B: 8D F2 83  STA $83F2             
-  $B83E: A5 E9     LDA $E9               
+  $B83E: A5 E9     LDA FLAPS_STATE       
   $B840: 8D F3 83  STA $83F3             
   $B843: A0 03     LDY #$03              
 L_B845:
@@ -6748,17 +6748,17 @@ L_BA49:
   $BA7F: A9 0B     LDA #$0B              
   $BA81: 85 15     STA $15               
   $BA83: A0 83     LDY #$83              
-  $BA85: AD 30 7A  LDA $7A30             
+  $BA85: AD 30 7A  LDA CAMERA_FILM_LO    
   $BA88: 85 0B     STA $0B               
-  $BA8A: AD 31 7A  LDA $7A31             
+  $BA8A: AD 31 7A  LDA CAMERA_FILM_HI    
   $BA8D: 85 0C     STA $0C               
   $BA8F: 20 65 C3  JSR HUD_PRINT_SIGNED_DECIMAL
   $BA92: A9 1D     LDA #$1D              
   $BA94: 85 15     STA $15               
   $BA96: A0 83     LDY #$83              
-  $BA98: AD 8A F1  LDA $F18A             
+  $BA98: AD 8A F1  LDA RECON_TARGET_FILM_LO
   $BA9B: 85 0B     STA $0B               
-  $BA9D: AD 8B F1  LDA $F18B             
+  $BA9D: AD 8B F1  LDA RECON_TARGET_FILM_HI
   $BAA0: 85 0C     STA $0C               
   $BAA2: 20 65 C3  JSR HUD_PRINT_SIGNED_DECIMAL
   $BAA5: A9 07     LDA #$07              
@@ -6980,7 +6980,7 @@ L_BC6C:
 L_BC8B:
   $BC8B: AD 85 F1  LDA $F185             
   $BC8E: 10 4F     BPL L_BCDF            
-  $BC90: AD FF 05  LDA $05FF             
+  $BC90: AD FF 05  LDA IN_RECON_AREA     
   $BC93: CD D7 B7  CMP D_B7D7            
   $BC96: F0 47     BEQ L_BCDF            
   $BC98: 8D D7 B7  STA D_B7D7            
@@ -6989,7 +6989,7 @@ L_BC8B:
   $BCA0: 85 22     STA $22               
   $BCA2: A9 1A     LDA #$1A              
   $BCA4: 85 15     STA $15               
-  $BCA6: AD FF 05  LDA $05FF             
+  $BCA6: AD FF 05  LDA IN_RECON_AREA     
   $BCA9: F0 06     BEQ L_BCB1            
   $BCAB: A9 D4     LDA #$D4              
   $BCAD: A2 5A     LDX #$5A               ; 'Z'

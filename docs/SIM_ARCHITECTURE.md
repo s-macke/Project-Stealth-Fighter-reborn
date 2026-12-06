@@ -25,13 +25,13 @@ Verified subsystem architecture and per-frame execution flow for the C64 *Projec
      - **Slot `3` (`UPDATE_PLAYER_FLIGHT` `$2DCA`)**: Player F-19 aerodynamics:
        - Roll/pitch input & autopilot heading (`COMPUTE_AUTOPILOT_BEARING` `$7AC0`), coordinated turn rate from `cos(PLAYER_ROLL)`.
        - `UPDATE_ENGINE_AND_FUEL` (`$2FDD`): Engine thrust & 16-bit `FUEL_LO/HI` consumption (flameout at 0).
-       - `UPDATE_DRAG_AND_AIRSPEED` (`$3037`): Drag from `LANDING_GEAR_STATE`, `FLAPS_STATE`, `SPEED_BRAKE_STATE`, bay drag (`MR_GET_BAY_DRAG` `$FD5F`), fuel weight, and gravity pitch term `sin(PLAYER_PITCH)`.
+       - `UPDATE_DRAG_AND_AIRSPEED` (`$3037`) accounts for landing gear, flaps, speed brake, bay doors, loaded bays, fuel weight, and pitch.
        - `INTEGRATE_AIRCRAFT_POS` (`$3170`): Integrates 3D `(X, Y, Z)` velocity via `MATH_COS_MUL16` / `MATH_SIN_MUL16`.
-       - `UPDATE_GROUND_ROLL_AND_ALT` (`$32C9`): Ground contact & altitude clamping -> falls into `CHECK_RUNWAY_LANDING` (`$33B5`) when `Z <= 0`.
+       - `UPDATE_GROUND_ROLL_AND_ALT` (`$32C9`): Ground contact & altitude clamping -> falls into `CHECK_RUNWAY_LANDING` (`$33B5`) when player `Z == 6`.
 
 5. **Runway, Carrier & Terrain Landing Check (`CHECK_RUNWAY_LANDING` `$33B5`)**:
    - Scans all 12 theater runways/carriers (`RUNWAY_FLAGS` `$83A1`, `RUNWAY_COORD_LO/HI` `$83AD`/`$83C5`, `RUNWAY_HALF_SIZES` `$83DD`) via `CHECK_COORD_IN_RUNWAY_BOUNDS` (`$353C`).
-   - On-runway touchdown validates flaps (`FLAPS_STATE`) and touchdown airspeed; off-runway touchdown checks `TILE_WATER_CRASH_TBL[CURRENT_TILE_ID]` (`$84DF`): nonzero (water/rough) crashes immediately and transitions to `SIM_END_AND_LOAD_END` (`$2A87`), while `0` (flat open ground) permits rough-field landing below safe speed (`TOUCHDOWN_LEVEL_AIRCRAFT` `$3586`).
+   - On-runway touchdown checks landing gear and touchdown airspeed in Easy and Realistic modes; off-runway touchdown checks `TILE_WATER_CRASH_TBL[CURRENT_TILE_ID]` (`$84DF`): nonzero (water/rough) crashes immediately and transitions to `SIM_END_AND_LOAD_END` (`$2A87`), while `0` (flat open ground) permits rough-field landing below safe speed (`TOUCHDOWN_LEVEL_AIRCRAFT` `$3586`).
 
 6. **Radar, Stealth RCS, SAMs & Interceptor Spawner (`UPDATE_RADAR_AND_SAMS` `$3BD7`)**:
    - Iterates over active theater radar/SAM sites (`$F06B` count): computes 3D range/elevation via `MATH_NORM_ABS16_VEC` (`$FBAA`), then evaluates the **log-domain stealth detection equation** (`$3D26–$3D65`) using `LOG2_TABLE` (`$0900`) and `EXP2_TABLE_LO/HI` (`$0A00`/`$0B00`).

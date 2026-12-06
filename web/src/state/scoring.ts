@@ -3,6 +3,7 @@
  * and Officers' Club branching rules from `disasm/ng.asm` ($A160-$A97D, $BABC-$BDF3).
  */
 
+import { REQUIRED_RECON_FILM } from './types';
 import type {
   DebriefEvaluation,
   FlightOutcomeReport,
@@ -44,7 +45,10 @@ export function evaluateDebriefing(
   const { region, tension, category, enemyQuality, landingMode } = mission.config;
   const x = Math.max(0, Math.min(2, tension));
 
-  const primaryPts = report.primaryDestroyed ? PRIMARY_PTS[x] : 0;
+  const missionSuccess = mission.isRecon
+    ? report.pilotStatus === 0 && report.outcomeCode === 0 && report.returnedReconFilm >= REQUIRED_RECON_FILM
+    : report.primaryDestroyed;
+  const primaryPts = missionSuccess ? PRIMARY_PTS[x] : 0;
   const airPts = report.airKills * AIR_KILL_PTS[x];
   const groundPts = report.groundKills * GROUND_KILL_PTS[x];
   const friendlyDed = report.friendlyHits * FRIENDLY_PENALTY[x];
@@ -86,9 +90,6 @@ export function evaluateDebriefing(
 
   // CRITICAL verified ng.asm:$A262: final >> 3 (/ 8) into internal career/medal score scale!
   score = Math.floor(score / 8);
-
-  // Mission success flag (D_A97E, ng.asm:$A160-$A19C)
-  const missionSuccess = report.primaryDestroyed;
 
   // Pilot outcome screen (DH / TS / RC): skipped entirely in Training (ng.asm:$A364)
   let outcomeScreen: 'dh' | 'ts' | 'rc' | null = null;
@@ -163,7 +164,7 @@ export function evaluateDebriefing(
       : `Ten ${tMult}/8 · Reg ${rMult}/8 · Cat ${cMult}/8 · Qual ${qMult}/8 · Land ${lMult}/8 · Out ${oMult}/8 · Dist ${fMult}/8 · ÷8`;
 
   const scoreBreakdown: { label: string; value: string }[] = [
-    { label: 'Primary Objective', value: report.primaryDestroyed ? `+${primaryPts}` : '0 (MISSED)' },
+    { label: 'Primary Objective', value: missionSuccess ? `+${primaryPts}` : '0 (MISSED)' },
     { label: `Air-to-Air Kills (${report.airKills})`, value: `+${airPts}` },
     { label: `Secondary / Ground Kills (${report.groundKills})`, value: `+${groundPts}` },
     ...(report.friendlyHits > 0
@@ -207,12 +208,11 @@ export function applyDebriefToPilot(
     pilot.rank = evalResult.newRank;
   }
 
-  if (mission.config.region === 0) {
-    // Training accidents never kill the pilot (ng.asm:$A622/$A706)
-    pilot.status = 0;
-  } else if (evalResult.report.pilotStatus !== 0) {
+  if (mission.config.region !== 0 && evalResult.report.pilotStatus !== 0) {
     pilot.status = 1; // KIA
   } else if (pilot.missionsCompleted >= 99) {
     pilot.status = 2; // Retired
+  } else {
+    pilot.status = 0;
   }
 }

@@ -27,7 +27,7 @@ Loaded by `s` (`$0900`) via its load table at `$0C08` (`S_LOAD_TABLE`). The flig
 | `$0063` / `$0064` | `FUEL_LO` / `FUEL_HI` | 16-bit remaining fuel counter |
 | `$0071` | `VSYNC_WAIT_FLAG` | Raster-IRQ synchronization flag polled each frame in `SIM_MAIN_LOOP` (`$26FE`) |
 | `$0083` | `MFD_MODE` | Active Multi-Function Display page/mode |
-| `$0088` | `BAY_DOOR_STATE` | Internal weapons bay door state (toggled by `KEY_TOGGLE_BAY_DOORS` `$28D7`) |
+| `$0088` | `TARGET_MODE_STATE` | Targeting mode and phase. `$28E5–$28F0` toggles the two groups (below 5 and 5 or above). Bay selection initializes the mode at `$296B–$2978`. |
 | `$0089` | `FIRE_TRIGGER` | Weapon release trigger latch (set by `KEY_FIRE_WEAPON` `$297E`) |
 | `$00A5`–`$00AA` | *(trig/mul scratch)* | Input operand `$A9/$AA` (signed 16-bit), angle `$A8`, result `$A6/$A7` for `m.asm` math routines (`$3897–$39CA`) |
 | `$00D4` / `$00D5` | `HUD_STR_PTR_LO` / `HUD_STR_PTR_HI` | Pointer to null-terminated string printed by `HUD_PRINT_STR` / `VIEWPORT_PRINT_STR` |
@@ -37,6 +37,7 @@ Loaded by `s` (`$0900`) via its load table at `$0C08` (`S_LOAD_TABLE`). The flig
 | `$00DA` | `FRAME_COUNTER` | Incremented simulation frame tick counter |
 | `$00DC` | `AIRBORNE_FLAG` | `0` = on ground, nonzero = airborne (cleared by `TOUCHDOWN_LEVEL_AIRCRAFT` `$3586`) |
 | `$00DD` | `ENTITY_LOOP_IDX` | Active aircraft slot index (`0..2` = enemies, `3` = player) in `SIM_UPDATE_ENEMIES` |
+| `$00E9` | `FLAPS_STATE` | `KEY_TOGGLE_FLAPS` (`$28AE`) toggles 0/4. The value reduces the stall threshold at `$2F88` and contributes lift at `$32F4`. |
 | `$00F8` | `ECM_STATE` | Radar ECM jammer active state (`KEY_TOGGLE_ECM` `$2A38`) |
 | `$00F9` | `IR_JAMMER_STATE` | Infrared jammer active state (`KEY_TOGGLE_IR_JAMMER` `$2A54`) |
 | `$00FA` | `DECOY_TRIGGER` | Chaff/flare decoy deployment trigger (`KEY_DEPLOY_DECOY` `$2A70`) |
@@ -82,7 +83,7 @@ Loaded by `s` (`$0900`) via its load table at `$0C08` (`S_LOAD_TABLE`). The flig
 | `$8131–$8136` | `CAM_X_LO/HI`, `CAM_Y_LO/HI`, `CAM_Z_LO/HI` | 16-bit camera world coordinates (copied from `PLAYER_*` at start of `SIM_MAIN_LOOP`) |
 | `$8137–$8139` | `CAM_YAW`, `CAM_PITCH`, `CAM_ROLL` | Camera orientation angles (`CAM_YAW = PLAYER_HDG_HI + VIEW_ANGLE_OFFSET`) |
 | `$8145` | `ENGINE_STATE` | Engine on/off / thrust state (`KEY_TOGGLE_ENGINES` `$29C6`) |
-| `$8151` | `LANDING_GEAR_STATE` | Landing gear up/down state (`KEY_TOGGLE_GEAR` `$2878`) |
+| `$8151` | `SPEED_BRAKE_STATE` | `KEY_TOGGLE_SPEED_BRAKE` (`$2878`) switches the player brake between 0 and 1. Carrier arrest can also set it to 6 at `$34A4`. |
 | `$8155` | `AIRSPEED` | Current aircraft airspeed |
 | `$8159` / `$8185` | `PLAYER_X_LO` / `PLAYER_X_HI` | Player 16-bit world X coordinate (parallel entity array stride) |
 | `$81B1` / `$81DD` | `PLAYER_Y_LO` / `PLAYER_Y_HI` | Player 16-bit world Y coordinate |
@@ -94,10 +95,18 @@ Loaded by `s` (`$0900`) via its load table at `$0C08` (`S_LOAD_TABLE`). The flig
 | `$83EC` | `ACTIVE_WEAPON` | Currently selected weapon / bay (`0` = 20mm M61 cannon, `1–4` = bays) |
 | `$83ED` | `HUD_REDRAW_FLAG` | Requests HUD refresh |
 | `$83EE` / `$83EF` | `CANNON_AMMO_LO` / `CANNON_AMMO_HI` | 20mm M61 Vulcan cannon remaining rounds |
-| `$83F0` | `SPEED_BRAKE_STATE` | Speed brake deployed (`$06`) / retracted (`$00`) (`KEY_TOGGLE_SPEED_BRAKE` `$FD3A`) |
-| `$83F1` | `FLAPS_STATE` | Flaps deployed/retracted (`KEY_TOGGLE_FLAPS` `$28B5`) |
+| `$83F0` | `BAY_DOOR_STATE` | Bay doors open (6) or closed (0). `$FD3A` handles manual operation. Selecting a bay weapon opens the doors at `$9D35–$9D3C`. |
+| `$83F1` | `LANDING_GEAR_STATE` | `KEY_TOGGLE_GEAR` (`$28B5`) retracts or extends the gear. While extended, `$F405–$F416` sets its drag to 4 or 8 according to airspeed. |
 | `$83F7` | `VIEW_FRONT_FLAG` | Forward cockpit view active flag (`KEY_VIEW_FRONT` `$29AF`) |
 | `$83FB` | `PAUSE_FLAG` | Simulation paused flag (`KEY_PAUSE` `$2A32`) |
+
+### Recon camera and debrief state
+
+| Address | Meaning |
+|---|---|
+| `$7A30/$7A31` | `CAMERA_FILM_LO/HI`, shared film supply initialized to 500 by the first word of `n`. The camera subtracts 10 units per exposure at `sb:$A850–$A863`. |
+| `$05FF` | `IN_RECON_AREA`, set by `mr:$F9DB–$F9FC` when the high bytes of both player coordinates lie inside the mission box. The upper bounds are exclusive. |
+| `$F18A/$F18B` in flight, `$CF8A/$CF8B` in debrief | `RECON_TARGET_FILM_LO/HI`, film exposed on target. `sb:$A866–$A89B` credits 10 units inside the box with Z high byte 5 and signed pitch and roll bytes each in −14..13. `ng:$A182–$A196` awards recon success to a surviving pilot with outcome 0 and at least 300 units. |
 
 ### 1.4 Key Flight Simulator Subroutines
 

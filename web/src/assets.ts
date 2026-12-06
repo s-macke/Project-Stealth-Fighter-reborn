@@ -1,3 +1,4 @@
+import type { TitleScore } from './audio/titleMusic';
 /**
  * Typed asset definitions & loader for all C64 assets deterministically exported
  * by `tools/export_web_assets.py` into `public/assets/`.
@@ -92,10 +93,17 @@ export interface WorldObjectDef {
   index: number;
   addr: string;
   slug: string;
-  header_byte: number;
+  header_byte: string;
   target_index: number;
   name: string;
+  lod_slots: (
+    | { kind: 'hidden' }
+    | { kind: 'point'; color: number }
+    | { kind: 'mesh'; mesh_index: number }
+  )[];
   lods: WorldObjectLod[];
+  obstacle_roofs?: [number, number, number, number, number][];
+  mountain_faces?: [number, number, number][]; // indices into LOD 0
   /** Precomputed 3D bounding radius for frustum & near-Z culling */
   boundingRadius?: number;
 }
@@ -178,6 +186,7 @@ export interface SamStat {
 export interface EnemiesFile {
   aircraft_stats_4392: EnemyAircraftStat[];
   sam_stats_43FA: SamStat[];
+  ground_systems_4435: number[][];
   ai_profiles: { file: string; bytes: number[] }[];
 }
 
@@ -194,6 +203,7 @@ export interface TheaterConfig {
   friendly_airspace_boxes: FriendlyBox[];
   staging_block_87bytes?: number[];
   sam_site_indices_31bytes?: number[];
+  ground_site_roles: number[];
   theater_extra_8bytes?: number[];
 }
 
@@ -215,6 +225,7 @@ export interface CockpitLampDef {
 }
 
 export interface MathTablesFile {
+  world_lod_thresholds: number[][];
   cockpit_lamps: CockpitLampDef[];
 }
 
@@ -362,6 +373,7 @@ export interface DebriefDataFile {
 }
 
 export interface GameAssets {
+  titleScore: TitleScore;
   theaters: TheaterData[];
   worldObjects: WorldTheaterObjects[];
   /** Lookup map per theater: model_addr ("$1E72") -> WorldObjectDef */
@@ -374,6 +386,7 @@ export interface GameAssets {
   missions: BrMissionsFile;
   debriefData: DebriefDataFile;
   cockpitLamps: CockpitLampDef[];
+  worldLodThresholds: number[][];
   c64Charset: C64CharsetFile;
   lhSprites: LhSpritesFile;
   /** Precomputed active-pixel centroid (cx, cy) for each of the 62 lh sprites */
@@ -514,6 +527,7 @@ export async function loadAllAssets(
     c64Charset,
     lhSprites,
     d3Blueprint,
+    titleScore,
     palettesFile,
   ] = await Promise.all([
     fetchJson<TheaterData[]>('assets/data/theaters.json'),
@@ -528,6 +542,7 @@ export async function loadAllAssets(
     fetchJson<C64CharsetFile>('assets/data/c64_charset.json'),
     fetchJson<LhSpritesFile>('assets/data/lh_sprites.json'),
     fetchJson<D3BlueprintFile>('assets/data/d3_blueprint.json'),
+    fetchJson<TitleScore>('assets/data/ms_sid_frames.json'),
     fetchJson<PalettesFile>('assets/data/palettes.json'),
   ]);
 
@@ -559,6 +574,7 @@ export async function loadAllAssets(
 
   return {
     theaters,
+    titleScore,
     worldObjects: worldObjectsFile.theaters,
     worldObjectByAddr,
     aircraft: aircraftFile.models,
@@ -569,6 +585,7 @@ export async function loadAllAssets(
     missions,
     debriefData,
     cockpitLamps: mathTables.cockpit_lamps,
+    worldLodThresholds: mathTables.world_lod_thresholds,
     c64Charset,
     lhSprites,
     lhCentroids,

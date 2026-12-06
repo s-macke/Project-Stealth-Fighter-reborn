@@ -269,6 +269,12 @@ def decode_math_tables(extract_dir: Path) -> dict[str, Any]:
     tan_lo_err = max(abs(tan_tbl[i] - round(256.0 * math.tan(i * 2.0 * math.pi / 256.0))) for i in range(32))
     tan_hi_err = max(abs(tan_tbl[i] - round(math.tan(i * 2.0 * math.pi / 256.0))) for i in range(32, 64))
 
+    # sb $A1AA/$A1B3/$A1BC compare against these columns in the resident cd image.
+    cd = (extract_dir / "cd").read_bytes()[2:]
+    world_lod_thresholds = [
+        list(cd[addr - 0xE8CC : addr - 0xE8CC + 16]) for addr in (0xEBD0, 0xEBE0, 0xEBF0)
+    ]
+
     # 3. ld (1536 bytes: loaded at $6000, copied by SIM_INIT $4B72 to $0200-$07FF)
     ld = (extract_dir / "ld").read_bytes()[2:]
     ld_constants = {
@@ -349,6 +355,7 @@ def decode_math_tables(extract_dir: Path) -> dict[str, Any]:
             "note": "Pages $0200-$07CF are runtime 3D tile-grid scratch arrays (X/Y/Z lo/hi); tails hold constant tables.",
             "constant_tables": ld_constants,
         },
+        "world_lod_thresholds": world_lod_thresholds,
         "cockpit_lamps": cockpit_lamps,
     }
 

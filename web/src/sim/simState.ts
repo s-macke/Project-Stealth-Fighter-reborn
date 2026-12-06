@@ -4,6 +4,7 @@
  */
 
 import type { GameAssets, TheaterData } from '../assets';
+import { buildMountainTerrain } from './mountainTerrain';
 import type { GeneratedMission } from '../state/types';
 
 export interface BaySlotState {
@@ -63,7 +64,8 @@ export interface EnemyAircraftEntity {
 
 export interface ProjectileEntity {
   id: number;
-  kind: 'player_missile' | 'player_bomb' | 'player_cannon' | 'enemy_sam' | 'enemy_aam';
+  kind: 'player_missile' | 'player_bomb' | 'player_cannon' | 'enemy_sam' | 'enemy_aam' | 'enemy_cannon';
+  smoke?: { x: number; y: number; z: number }[];
   weaponName: string;
   weaponId: number;
   x: number;
@@ -122,7 +124,10 @@ export interface GroundTargetState {
   /** Per-site radar gain ($E8CC,X) */
   radarGain: number;
   isSamSite: boolean;
+  emitting: boolean;
   samType: number;
+  samName: string;
+  samSpeed: number;
   samMaxRange: number;
   samMaxAlt: number;
   samIsIr: boolean;
@@ -134,6 +139,9 @@ export type LeftMfdMode = 'map_near' | 'map_far' | 'minimap';
 export type RightMfdMode = 'E' | 'W' | 'S' | 'R' | 'I';
 
 export interface SimInputState {
+  analogRoll?: number;
+  analogPitch?: number;
+  analogThrottle?: number;
   pitchUp: boolean;
   pitchDown: boolean;
   rollLeft: boolean;
@@ -146,6 +154,7 @@ export interface SimInputState {
 export interface FlightSimState {
   mission: GeneratedMission;
   theater: TheaterData;
+  mountainTerrain: ReturnType<typeof buildMountainTerrain>;
   /** Mutable 32x32 copy of WORLD_ALIVE_MASK ($1200-$15FF) */
   aliveMask: number[][];
   terrainMaskZones: TerrainMaskZone[];
@@ -253,6 +262,8 @@ export interface FlightSimState {
   bingoFuel: boolean;
 
   // Combat / mission counters (exact C64 $CF32/$CF33/$CF34/$CF35)
+  cameraFilm: number;
+  reconTargetFilm: number;
   primaryDestroyed: boolean;
   groundKills: number; // non-primary hostile ground targets ($CF34)
   airKills: number; // hostile aircraft ($CF33)
@@ -322,95 +333,7 @@ export function selectWaypoint(state: FlightSimState, idx: 0 | 1 | 2 | 3): void 
   state.waypointLabel = wp.label;
 }
 
-export function createInitialFlightState(
-  assets: GameAssets,
-  mission: GeneratedMission
-): FlightSimState {
-  const theater = assets.theaters[mission.config.region] ?? assets.theaters[0];
-  const theaterCfg = assets.missionConfigs.theater_configs[mission.config.region];
-  const aliveMask = theater.alive_mask.map((row) => [...row]);
-  const terrainMaskZones = parseTerrainMaskZones(theaterCfg?.staging_block_87bytes);
-  const samSiteIndices = new Set<number>(
-    (theaterCfg?.sam_site_indices_31bytes ?? []).filter((v) => v > 0 && v < 40)
-  );
-  const samStats = assets.enemies.sam_stats_43FA;
-
-  // Build mutable ground target list from j0-j4
-  const groundTargets: GroundTargetState[] = theater.targets.map((t) => {
-    const tile = theater.tiles[t.tile_id];
-    const fallbackType = theater.target_types[(t.slot % Math.max(1, theater.target_types.length - 1)) + 1];
-    let name = fallbackType?.name ?? 'SITE';
-    let isSamSite = samSiteIndices.has(t.slot);
-
-    if (tile) {
-      for (const p of [...tile.pass1_objects, ...tile.pass2_objects]) {
-        const obj = assets.worldObjectByAddr[mission.config.region]?.get(p.model_addr.toUpperCase());
-        if (obj && obj.target_index >= 2) {
-          name = obj.name;
-          const up = obj.name.toUpperCase();
-          if (up.includes('SAM') || up.includes('RADAR') || up.includes('SA-')) {
-            isSamSite = true;
-          }
-          break;
-        }
-      }
-    }
-    if (!isSamSite && t.is_hostile_flag && (t.armor_class === 2 || t.armor_class === 4)) {
-      isSamSite = true;
-    }
-
-    // Bind verified C64 SAM stats (`sam_stats_43FA`, entries 1..8)
-    const samType = isSamSite ? 1 + ((t.slot + mission.config.tension) % Math.max(1, samStats.length - 1)) : 0;
-    const sStat = samStats[samType];
-    const samMaxRange = sStat && sStat.max_range > 0 ? Math.max(2400, sStat.max_range * 420) : 4800;
-    const samMaxAlt = sStat && sStat.min_alt_or_ceiling > 0 ? Math.max(350, sStat.min_alt_or_ceiling * 64) : 1800;
-    const samIsIr = Boolean(sStat && (sStat.guidance_flags & 0x20) !== 0);
-
-    return {
-      slot: t.slot,
-      x: t.x,
-      y: t.y,
-      worldCol: t.world_col,
-      worldRow: t.world_row,
-      tileId: t.tile_id,
-      maskBitIndex: t.mask_bit_index,
-      alive: t.alive_initially,
-      isHostile: t.is_hostile_flag,
-      hitboxHalfX: Math.max(32, t.hitbox_half_x),
-      hitboxHalfY: Math.max(32, t.hitbox_half_y),
-      armorClass: t.armor_class,
-      scoreLink: t.score_or_link,
-      name,
-      lockLevel: 0,
-      radarGain: [4, 6, 8, 10][Math.min(3, mission.config.tension + (mission.config.enemyQuality >= 2 ? 1 : 0))],
-      isSamSite,
-      samType,
-      samMaxRange,
-      samMaxAlt,
-      samIsIr,
-      maskZoneIdx: terrainMaskZones.length > 0 ? t.slot % terrainMaskZones.length : -1,
-    };
-  });
-
-  // Load 4 internal weapons bays from mission.bayWeapons (Fuel tanks stay in bay until transferred!)
-  const bays = mission.bayWeapons.map((wid) => {
-    const wdef = assets.weapons[wid];
-    if (!wdef) return { weaponId: -1, ammo: 0 };
-    return { weaponId: wid, ammo: wdef.ammo_per_bay };
-  }) as [BaySlotState, BaySlotState, BaySlotState, BaySlotState];
-
-  const firstWpn = bays[0].weaponId >= 0 ? assets.weapons[bays[0].weaponId] : null;
-  const initWpnType: FlightSimState['selectedWeaponType'] = !firstWpn
-    ? 'gun'
-    : firstWpn.category === 'air_to_air' || firstWpn.category === 'guided_air_to_ground'
-      ? 'missile'
-      : firstWpn.category === 'bomb_unguided'
-        ? 'bomb'
-        : 'special';
-
-  // Verified in.asm:$3CD4: base fuel = $9600 (38,400), cap $F600 (62,976)
-  const baseFuel = 0x9600;
-
+export function missionWaypoints(mission: GeneratedMission): FlightSimState['waypoints'] {
   const wpPrimary: InsWaypoint = {
     x: mission.primaryX,
     y: mission.primaryY,
@@ -439,16 +362,115 @@ export function createInitialFlightState(
     -1,
     'STEALTH EGRESS'
   );
-  const waypoints: [InsWaypoint, InsWaypoint, InsWaypoint, InsWaypoint] = [
+  const waypoints: FlightSimState['waypoints'] = [
     wpPrimary,
     wpHome,
     wpIngress,
     wpEgress,
   ];
+  mission.plannedWaypoints?.forEach((point, index) => {
+    if (point) Object.assign(waypoints[index], point, { label: `EDITED WP #${index + 1}` });
+  });
+  return waypoints;
+}
+
+export function missionGroundTargets(assets: GameAssets, mission: GeneratedMission, zoneCount = 0): GroundTargetState[] {
+  const theater = assets.theaters[mission.config.region];
+  const theaterCfg = assets.missionConfigs.theater_configs[mission.config.region];
+  const siteTable = theaterCfg.sam_site_indices_31bytes ?? [];
+  // Element zero is the count, then three aircraft and the ground entity IDs (slot + 4).
+  const groundIds = siteTable.slice(4, 1 + siteTable[0]);
+  const profile = assets.missions.defense_profiles[mission.config.region][mission.config.tension * 3 + mission.config.enemyQuality];
+
+  return theater.targets.map((t) => {
+    const tile = theater.tiles[t.tile_id];
+    let name = 'SITE';
+    if (tile) {
+      for (const pass of [tile.pass1_objects, tile.pass2_objects]) {
+        const placement = pass[t.mask_bit_index];
+        const obj = placement && assets.worldObjectByAddr[mission.config.region].get(placement.model_addr);
+        if (obj && obj.target_index >= 2) {
+          name = obj.name;
+          break;
+        }
+      }
+    }
+    const index = groundIds.indexOf(t.slot + 4);
+    const role = index >= 0 ? theaterCfg.ground_site_roles[index] : 0;
+    const profileSlot = role & 7;
+    const samType = profileSlot ? profile.sam_system_ids[profileSlot - 1] : 0;
+    const record = assets.enemies.ground_systems_4435[samType];
+    const isSamSite = role !== 0;
+    const samMaxRange = record[1] * 1024;
+    const samMaxAlt = (record[6] + 1) * 256 - 1;
+    const samIsIr = (record[5] & 0x20) !== 0;
+
+    return {
+      slot: t.slot,
+      x: t.x,
+      y: t.y,
+      worldCol: t.world_col,
+      worldRow: t.world_row,
+      tileId: t.tile_id,
+      maskBitIndex: t.mask_bit_index,
+      alive: t.alive_initially,
+      isHostile: t.is_hostile_flag,
+      hitboxHalfX: Math.max(32, t.hitbox_half_x),
+      hitboxHalfY: Math.max(32, t.hitbox_half_y),
+      armorClass: t.armor_class,
+      scoreLink: t.score_or_link,
+      name,
+      lockLevel: 0,
+      radarGain: [4, 6, 8, 10][Math.min(3, mission.config.tension + (mission.config.enemyQuality >= 2 ? 1 : 0))],
+      isSamSite,
+      emitting: false,
+      samType,
+      samName: assets.missions.sam_names[samType],
+      samSpeed: record[2],
+      samMaxRange,
+      samMaxAlt,
+      samIsIr,
+      maskZoneIdx: zoneCount > 0 ? t.slot % zoneCount : -1,
+    };
+  });
+
+}
+
+export function createInitialFlightState(
+  assets: GameAssets,
+  mission: GeneratedMission
+): FlightSimState {
+  const theater = assets.theaters[mission.config.region] ?? assets.theaters[0];
+  const theaterCfg = assets.missionConfigs.theater_configs[mission.config.region];
+  const aliveMask = theater.alive_mask.map((row) => [...row]);
+  const terrainMaskZones = parseTerrainMaskZones(theaterCfg?.staging_block_87bytes);
+  const groundTargets = missionGroundTargets(assets, mission, terrainMaskZones.length);
+
+  // Load 4 internal weapons bays from mission.bayWeapons (Fuel tanks stay in bay until transferred!)
+  const bays = mission.bayWeapons.map((wid) => {
+    const wdef = assets.weapons[wid];
+    if (!wdef) return { weaponId: -1, ammo: 0 };
+    return { weaponId: wid, ammo: wdef.ammo_per_bay };
+  }) as [BaySlotState, BaySlotState, BaySlotState, BaySlotState];
+
+  const firstWpn = bays[0].weaponId >= 0 ? assets.weapons[bays[0].weaponId] : null;
+  const initWpnType: FlightSimState['selectedWeaponType'] = !firstWpn
+    ? 'gun'
+    : firstWpn.category === 'air_to_air' || firstWpn.category === 'guided_air_to_ground'
+      ? 'missile'
+      : firstWpn.category === 'bomb_unguided'
+        ? 'bomb'
+        : 'special';
+
+  // Verified in.asm:$3CD4: base fuel = $9600 (38,400), cap $F600 (62,976)
+  const baseFuel = 0x9600;
+
+  const waypoints = missionWaypoints(mission);
 
   return {
     mission,
     theater,
+    mountainTerrain: buildMountainTerrain(theater, assets.worldObjectByAddr[theater.region_id]),
     aliveMask,
     terrainMaskZones,
 
@@ -517,9 +539,9 @@ export function createInitialFlightState(
     lockedEnemyId: null,
     waypoints,
     waypointIdx: 0,
-    waypointX: wpPrimary.x,
-    waypointY: wpPrimary.y,
-    waypointLabel: wpPrimary.label,
+    waypointX: waypoints[0].x,
+    waypointY: waypoints[0].y,
+    waypointLabel: waypoints[0].label,
 
     groundTargets,
     enemies: [],
@@ -551,6 +573,8 @@ export function createInitialFlightState(
     rwrToneCooldown: 0,
     bingoFuel: false,
 
+    cameraFilm: 500, // n $7A30/$7A31, shared by all camera bays
+    reconTargetFilm: 0,
     primaryDestroyed: false,
     groundKills: 0,
     airKills: 0,

@@ -4,7 +4,7 @@
  * Verified fixes against `disasm/sb.asm` ($9090-$B6E8) & `disasm/m.asm` ($35B7):
  *  - Exact body-basis permutation for front/left/right/rear views (0 error at any pitch/roll)
  *  - Exact C64 Day/Night 3D palettes from `in.asm:$3FB4-$4004` (`palettes.json`)
- *  - Correct `w0`-`w4` LOD order (`lods[0]` closest/highest detail -> `lods[last]` farthest)
+ *  - Four original world-object detail slots in C64 mode
  *  - Per-object `boundingRadius` near-Z & frustum culling (no carrier/runway/mountain pop-out)
  *  - Consistent water vs land quads (`is_water_or_crash`, so carriers always float on water)
  *  - Two-pass tile rendering (Pass 1 then Pass 2, sorted back-to-front), `(aliveByte & 0x06)` gate,
@@ -16,7 +16,7 @@
 import type { GameAssets, TheaterRunway, WorldObjectDef, WorldObjectLod } from '../assets';
 import { C64_PALETTE, resolveTheaterPalette } from '../palette';
 import { drawC64Text } from './c64Font';
-import { findGroundTargetBySlot, getWeaponRangeSpec, wrappedDelta } from './combatAndStealth';
+import { findGroundTargetBySlot, groundReleaseCue, getWeaponRangeSpec, reconCameraConditions, wrappedDelta } from './combatAndStealth';
 import {
   GROUND_Z,
   SPEED_TO_WORLD_UNITS,
@@ -28,6 +28,8 @@ import {
   wrapWorldCoord,
 } from './flightPhysics';
 import type { FlightSimState } from './simState';
+
+import type { SolidScene } from './solidScene';
 
 export type DrawDistanceMode = 'c64' | 'extended' | 'full';
 
@@ -252,10 +254,10 @@ function drawWorldObject(
   drawPalette: [string, string, string, string],
   isNight: boolean,
   scale: number,
-  maxDist: number
+  maxDist: number,
+  c64Thresholds: number[] | null,
+  solid?: SolidScene
 ): void {
-  if (objDef.lods.length === 0) return;
-
   const odz = oz - cam.pos.z;
   const centerCam = deltaToCam(cam, odx, ody, odz);
   const radius = objDef.boundingRadius ?? 256;
@@ -265,16 +267,34 @@ function drawWorldObject(
   const maxLateral = Math.max(radius, centerCam.z * diagSlope + radius);
   if (Math.abs(centerCam.x) > maxLateral || Math.abs(centerCam.y) > maxLateral) return;
 
-  // VERIFIED C64 `w0`-`w4` LOD ORDER (sb.asm:$A1A7-$A1C7):
-  // lods[0] = CLOSEST / HIGHEST detail; lods[last] = FARTHEST / LOWEST detail!
-  const dist = Math.max(0, centerCam.z);
-  let lodIdx = 0;
-  if (dist > 3600 && objDef.lods.length > 2) {
-    lodIdx = objDef.lods.length - 1;
-  } else if (dist > 1900 && objDef.lods.length > 1) {
-    lodIdx = Math.min(1, objDef.lods.length - 1);
+  let chosenLod: WorldObjectLod;
+  if (c64Thresholds) {
+    // sb $A176–$A1C7 compares the high byte of |depth| + (|x| + |y|)/4.
+    const distance = Math.abs(centerCam.z) + (Math.abs(centerCam.x) + Math.abs(centerCam.y)) / 4;
+    const distanceHi = Math.floor(distance / 256);
+    const band = c64Thresholds.findIndex(threshold => distanceHi < threshold);
+    const slot = objDef.lod_slots[band === -1 ? 3 : band];
+    if (slot.kind === 'hidden') return;
+    if (slot.kind === 'point') {
+      if (solid) { solid.point(centerCam, drawPalette[slot.color & 3]); return; }
+      const projected = projectCam(cam, centerCam);
+      if (projected) {
+        ctx.fillStyle = drawPalette[slot.color & 3];
+        ctx.fillRect(projected.sx, projected.sy, 2 * scale, scale);
+      }
+      return;
+    }
+    chosenLod = objDef.lods[slot.mesh_index];
+  } else {
+    // The longer draw distances retain visible meshes beyond the original dot/cull ranges.
+    const count = objDef.lods.length;
+    if (!count) return;
+    let meshIndex = 0;
+    if (centerCam.z > 3600) meshIndex = count - 1;
+    else if (count === 4 && centerCam.z > 2750) meshIndex = 2;
+    else if (centerCam.z > 1900) meshIndex = Math.min(1, count - 1);
+    chosenLod = objDef.lods[meshIndex];
   }
-  const chosenLod: WorldObjectLod = objDef.lods[lodIdx];
 
   const color = drawPalette[chosenLod.draw_color & 3] ?? C64_PALETTE[1];
   // Use unwrapped relative deltas so objects near the +/-32768 torus seam NEVER tear across the screen!
@@ -282,6 +302,11 @@ function drawWorldObject(
     deltaToCam(cam, odx + v[0], ody + v[1], odz + v[2])
   );
 
+  if (solid) {
+    solid.mesh(chosenLod, camVerts, color);
+    for (const i of chosenLod.points) solid.point(camVerts[i], color);
+    return;
+  }
   ctx.strokeStyle = color;
   if (chosenLod.edges.length > 0) {
     ctx.beginPath();
@@ -317,7 +342,8 @@ export function render3DViewport(
   state: FlightSimState,
   canvasW: number,
   canvasH: number,
-  drawDistance: DrawDistanceMode = 'extended'
+  drawDistance: DrawDistanceMode = 'extended',
+  solid?: SolidScene
 ): void {
   const scale = canvasW / 320;
   const vw = canvasW;
@@ -332,6 +358,7 @@ export function render3DViewport(
   const isNight = state.mission.isNight;
   const pal = resolveTheaterPalette(assets.palettes[region], region, isNight);
   const cam = buildCameraBasis(state, vw, vh);
+  solid?.begin(vw, vh, cam.focal);
 
   // Keep base horizon backdrop fixed to the theater's dominant surface (North Cape is >50% ocean;
   // Libya / Persian Gulf / Central Europe are majority land) so crossing a coast NEVER flashes the horizon!
@@ -398,7 +425,7 @@ export function render3DViewport(
     const tileDef = state.theater.tiles[t.tid];
     if (!tileDef) continue;
     const tileIsWater = tileDef.is_water_or_crash;
-    if (tileIsWater === baseIsWater) continue;
+    if (!solid && tileIsWater === baseIsWater) continue;
 
     const corners = [
       deltaToCam(cam, t.dx - tileHalf, t.dy - tileHalf, groundDz),
@@ -406,6 +433,7 @@ export function render3DViewport(
       deltaToCam(cam, t.dx + tileHalf, t.dy + tileHalf, groundDz),
       deltaToCam(cam, t.dx - tileHalf, t.dy + tileHalf, groundDz),
     ];
+    if (solid) { solid.ground(corners, tileIsWater ? pal.water : pal.ground); continue; }
     const clipped: Vec3[] = [];
     for (let i = 0; i < 4; i++) {
       const a = corners[i];
@@ -438,6 +466,10 @@ export function render3DViewport(
 
   // 2b. Two-Pass World 3D Objects (Pass 1 across all tiles, then Pass 2 across all tiles; sb.asm:$9984-$99F4)
   const objMap = assets.worldObjectByAddr[region];
+  const altitudeBand = Math.min(15, Math.max(0, Math.floor(state.z / 256)));
+  const c64Thresholds = drawDistance === 'c64'
+    ? assets.worldLodThresholds.map(row => row[altitudeBand])
+    : null;
   ctx.lineWidth = Math.max(1, scale * 0.9);
 
   for (const pass of [1, 2] as const) {
@@ -466,14 +498,14 @@ export function render3DViewport(
         if (!isAlive) {
           // Real 3D crater substitution from DESTROYED_MODEL_LO/HI ($1AD9/$1AE8);
           // sentinel $0102/$0000 means object disappears completely (e.g., sunk ship)
-          const typeIdx = objDef.header_byte >> 3;
+          const typeIdx = objDef.target_index;
           const craterAddr = state.theater.target_types[typeIdx]?.destroyed_model_addr;
           const craterObj = craterAddr ? objMap?.get(craterAddr.toUpperCase()) : undefined;
           if (!craterObj) continue;
           objDef = craterObj;
         }
 
-        drawWorldObject(ctx, cam, objDef, odx, ody, oz, pal.draw, isNight, scale, maxDist);
+        drawWorldObject(ctx, cam, objDef, odx, ody, oz, pal.draw, isNight, scale, maxDist, c64Thresholds, solid);
       }
     }
   }
@@ -491,6 +523,7 @@ export function render3DViewport(
     .filter((item) => item.c.z > 16 && item.c.z < maxEntityDist)
     .sort((a, b) => b.c.z - a.c.z);
 
+  let airLock: { sx: number; sy: number } | null = null;
   for (const { e: enemy, edx, edy, edz, c: centerCam } of sortedEnemies) {
     const clampedId = Math.max(2, enemy.aircraftId);
     const model = assets.aircraftById.get(clampedId);
@@ -513,16 +546,21 @@ export function render3DViewport(
         );
       });
 
-      ctx.strokeStyle = isNight ? C64_PALETTE[15] : C64_PALETTE[1];
-      ctx.lineWidth = Math.max(1.2, scale * 0.9);
-      ctx.beginPath();
-      for (const [i0, i1] of lod.edges) {
-        const seg = clipAndProjectSegment(cam, camVerts[i0], camVerts[i1]);
-        if (!seg) continue;
-        ctx.moveTo(seg[0].sx, seg[0].sy);
-        ctx.lineTo(seg[1].sx, seg[1].sy);
+      if (solid) solid.mesh(lod, camVerts, C64_PALETTE[1]);
+      else {
+        ctx.strokeStyle = isNight ? C64_PALETTE[15] : C64_PALETTE[1];
+        ctx.lineWidth = Math.max(1.2, scale * 0.9);
+        ctx.beginPath();
+        for (const [i0, i1] of lod.edges) {
+          const seg = clipAndProjectSegment(cam, camVerts[i0], camVerts[i1]);
+          if (!seg) continue;
+          ctx.moveTo(seg[0].sx, seg[0].sy);
+          ctx.lineTo(seg[1].sx, seg[1].sy);
+        }
+        ctx.stroke();
       }
-      ctx.stroke();
+    } else if (solid) {
+      solid.point(centerCam, C64_PALETTE[1]);
     } else {
       const sp = projectCam(cam, centerCam);
       if (sp) {
@@ -537,12 +575,12 @@ export function render3DViewport(
       state.lockedTargetKind === 'air' &&
       state.lockedEnemyId === enemy.id
     ) {
-      const spCenter = projectCam(cam, centerCam);
-      if (spCenter) {
-        drawLhSprite(ctx, assets, 0, spCenter.sx, spCenter.sy, C64_PALETTE[10], scale * 0.85);
-      }
+      airLock = projectCam(cam, centerCam);
     }
   }
+
+  solid?.composite(ctx);
+  if (airLock) drawLhSprite(ctx, assets, 0, airLock.sx, airLock.sy, C64_PALETTE[10], scale * .85);
 
   // 4. Render Projectiles (missiles, bombs, 3D cannon tracer streaks) sorted back-to-front
   const sortedProj = state.projectiles
@@ -552,11 +590,31 @@ export function render3DViewport(
       const pdz = p.z - cam.pos.z;
       return { p, pdx, pdy, pdz, c: deltaToCam(cam, pdx, pdy, pdz) };
     })
-    .filter((item) => item.c.z > 10 && item.c.z < 8000)
+    .filter(item => item.c.z < 8200 && (item.c.z > 10 || item.p.smoke?.length))
     .sort((a, b) => b.c.z - a.c.z);
 
   for (const { p, pdx, pdy, pdz, c: pc } of sortedProj) {
-    if (p.kind === 'player_cannon') {
+    if (p.smoke?.length) {
+      ctx.save();
+      ctx.strokeStyle = C64_PALETTE[15];
+      let previous = pc;
+      for (let i = p.smoke.length - 1; i >= 0; i--) {
+        const sample = p.smoke[i];
+        const point = worldToCam(cam, sample.x, sample.y, sample.z);
+        const segment = clipAndProjectSegment(cam, previous, point);
+        if (segment) {
+          ctx.globalAlpha = 0.12 + 0.45 * (i + 1) / p.smoke.length;
+          ctx.lineWidth = scale * (1 + (p.smoke.length - i) / 8);
+          ctx.beginPath();
+          ctx.moveTo(segment[0].sx, segment[0].sy);
+          ctx.lineTo(segment[1].sx, segment[1].sy);
+          ctx.stroke();
+        }
+        previous = point;
+      }
+      ctx.restore();
+    }
+    if (p.kind === 'player_cannon' || p.kind === 'enemy_cannon') {
       const tailDt = 0.045;
       const tailCam = deltaToCam(cam, pdx - p.vx * tailDt, pdy - p.vy * tailDt, pdz - p.vz * tailDt);
       const seg = clipAndProjectSegment(cam, tailCam, pc);
@@ -811,20 +869,7 @@ function drawBombingCcipAndCameraCue(
 
   // 2. Recon Camera Alignment Cue (matches combatAndStealth.ts exact $CF86-$CF89 camera check!)
   if (wdef.category === 'camera') {
-    const gt = findGroundTargetBySlot(state, state.lockedGroundSlot);
-    const box = state.mission.areaBox;
-    const xHi = (Math.floor(state.x) >> 8) & 0xff;
-    const yHi = (Math.floor(state.y) >> 8) & 0xff;
-    const inAreaBox = Boolean(
-      box && xHi >= box.x_hi_min && xHi <= box.x_hi_max && yHi >= box.y_hi_min && yHi <= box.y_hi_max
-    );
-    const nearTarget = Boolean(
-      gt && gt.alive && Math.hypot(wrappedDelta(gt.x, state.x), wrappedDelta(gt.y, state.y)) <= 1600
-    );
-    const inZone = inAreaBox || nearTarget;
-    const altOk = state.z >= 120 && state.z <= 2500;
-    const levelOk = Math.abs(state.roll) < 0.35 && Math.abs(state.pitch) < 0.35;
-    const ready = inZone && altOk && levelOk;
+    const { inZone, altOk, ready } = reconCameraConditions(state);
 
     // Draw camera framing brackets around boresight
     const bw = 22 * scale;
@@ -849,12 +894,12 @@ function drawBombingCcipAndCameraCue(
     ctx.lineTo(cx + bw, cy + bh - tick);
     ctx.stroke();
 
-    const camText = ready
-      ? 'CAM READY - PRESS SPACE!'
+    const camText = state.cameraFilm === 0 ? 'CAM: OUT OF FILM' : ready
+      ? 'CAM READY - HOLD SPACE'
       : !inZone
         ? 'CAM: FLY TO RECON ZONE'
         : !altOk
-          ? 'CAM: ALT 1200-25000 FT'
+          ? 'CAM: ALT 12740-15290 FT'
           : 'CAM: LEVEL WINGS (<20°)';
     ctx.fillStyle = 'rgba(0,0,0,0.55)';
     ctx.fillRect(cx - 58 * scale, 16 * scale, 116 * scale, 8 * scale);
@@ -885,11 +930,6 @@ function drawBombingCcipAndCameraCue(
       if (locked) {
         tgtDist = Math.hypot(wrappedDelta(locked.x, state.x), wrappedDelta(locked.y, state.y));
       }
-    } else {
-      const gt = findGroundTargetBySlot(state, state.lockedGroundSlot);
-      if (gt && gt.alive) {
-        tgtDist = Math.hypot(wrappedDelta(gt.x, state.x), wrappedDelta(gt.y, state.y));
-      }
     }
 
     const altOk = state.z >= wdef.min_release_alt_CF5C && state.z <= wdef.max_release_alt_CF64;
@@ -897,7 +937,11 @@ function drawBombingCcipAndCameraCue(
     let cueText = `${wdef.hud_name.slice(0, 7)} MAX ${maxFireStr}NM`;
     let cueCol = C64_PALETTE[3];
 
-    if (tgtDist !== null) {
+    if (!isAam) {
+      const cue = groundReleaseCue(state, wdef);
+      cueText = cue.text;
+      cueCol = cue.ready ? C64_PALETTE[7] : C64_PALETTE[15];
+    } else if (tgtDist !== null) {
       const distNm = (tgtDist / 650).toFixed(1);
       if (!altOk) {
         cueText =

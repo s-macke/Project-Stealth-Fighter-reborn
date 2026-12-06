@@ -9,6 +9,7 @@ import type { BrAirbase, BrMissionRecord, GameAssets } from '../assets';
 import {
   LANDING_MODE_NAMES,
   QUALITY_NAMES,
+  REQUIRED_RECON_FILM,
   REGION_NAMES,
   TENSION_NAMES,
   type GeneratedMission,
@@ -141,7 +142,7 @@ export function generateMission(
   const exactGroundTarget =
     rec.target_slot >= 0 ? theater.targets.find((t) => t.slot === rec.target_slot) : undefined;
 
-  if (exactGroundTarget && exactGroundTarget.x !== 0) {
+  if (exactGroundTarget && exactGroundTarget.x !== 0 && !(rec.is_recon && hasAreaBox)) {
     primaryX = exactGroundTarget.x;
     primaryY = exactGroundTarget.y;
     const tile = theater.tiles[exactGroundTarget.tile_id];
@@ -214,6 +215,7 @@ export function generateMission(
   // Authentic Mission Briefing + Flight Plan (`st.asm:$34B6-$35DB`)
   const briefingLines = [
     rec.full_briefing,
+    ...(rec.is_recon ? [`WEB ALTIMETER: 12,740–15,290 ft in the photo area. Hold Space with the camera selected. Return to base with ${REQUIRED_RECON_FILM} units of target film.`] : []),
     `TAKEOFF: From ${tkBase.name}`,
     `LANDING: At ${ldBase.name}`,
     `TIME: This will be a ${isNight ? 'night' : 'day'} mission (${TENSION_NAMES[config.tension]} / ${LANDING_MODE_NAMES[config.landingMode]})`,

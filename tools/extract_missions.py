@@ -167,6 +167,10 @@ def decode_enemies(in_body: bytes, extract_dir: Path) -> dict[str, Any]:
     return {
         "aircraft_stats_4392": aircraft,
         "sam_stats_43FA": sams,
+        # in:$3BFD indexes $4435 (stride 7) with each of the four br system IDs.
+        "ground_systems_4435": [
+            list(_rd(in_body, IN_BASE, 0x4436 + i * 7, 7)) for i in range(17)
+        ],
         "ai_profiles": ai_profiles,
     }
 
@@ -220,6 +224,7 @@ def decode_mission_configs(in_body: bytes) -> dict[str, Any]:
             "friendly_airspace_boxes": boxes,
             "staging_block_87bytes": list(rec),
             "sam_site_indices_31bytes": sam_table,
+            "ground_site_roles": list(_rd(in_body, IN_BASE, 0x42B5 + r * 27, 27)) if r < 5 else [],
             "theater_extra_8bytes": extra_8b,
         })
 

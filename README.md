@@ -13,7 +13,7 @@ Reverse-engineering project and Web port of MicroProse's 1987 Commodore 64 steal
 ```text
 .
 ├── AGENTS.md                 # Guidelines & technical context for AI coding agents
-├── README.md                 # Project overview and roadmap
+├── README.md                 # Project overview and quick start
 ├── data/
 │   ├── disk/
 │   │   └── F-19_Stealth_Fighter_1987_Microprose.d81   # Source 800 KB 1581 disk image
@@ -22,6 +22,7 @@ Reverse-engineering project and Web port of MicroProse's 1987 Commodore 64 steal
 │   ├── *.asm                 # Flow-based annotated 6502 disassemblies for all code modules
 │   └── symbols/              # Verified per-group symbol maps (side2, side1, debrief, title)
 ├── docs/
+│   ├── ROADMAP.md            # Port status, component map and review findings
 │   ├── FILE_INVENTORY.md     # Complete catalog of all 100 files, RLE format & memory map
 │   ├── GAME_FLOW.md          # Complete boot-to-debriefing state machine, menus & career paths
 │   ├── GAMEPLAY_FORMULAS.md  # Exact physics, landing, stealth/RCS, weapons, scoring & SID specs
@@ -29,14 +30,30 @@ Reverse-engineering project and Web port of MicroProse's 1987 Commodore 64 steal
 │   ├── THEATER_FORMAT.md     # Binary specification for world tilemaps, placements & math tables
 │   ├── MEMORY_MAP.md         # Verified runtime zero-page, RAM state & subroutine reference
 │   └── SIM_ARCHITECTURE.md   # Flight simulator loop, 3D pipeline, physics, stealth & audio specs
+├── web/                      # TypeScript browser port (Canvas and Web Audio)
 └── tools/
     ├── rle.py                # MicroProse RLE decompressor & stealth fighter boot unpacker
     ├── render_vic.py         # Pure-Python VIC-II graphics renderer (PNG exporter, incl. lh)
     ├── disasm6502.py         # C64-aware flow-based (recursive-descent) MOS 6502 disassembler
     ├── extract_3d.py         # 3D enemy aircraft (za-zm) & world objects (w0-w4) extractor
     ├── extract_world.py      # Theater tilemaps, 3D placements, lamps, tactical PNGs & math tables
+    ├── export_web_assets.py  # Generate browser-ready assets from original files
     └── extract_missions.py   # 18 weapons, enemy/SAM stats, difficulty & airspace config extractor
 ```
+
+## Run the Web Port
+
+Run these commands from the repository root with Node.js, npm, and Python 3 installed.
+
+```bash
+cd web
+npm ci
+npm run dev
+```
+
+Open the local URL printed by Vite. Both `npm run dev` and `npm run build` generate the required assets from `data/extract/`. To serve the production build locally, run `npm run build` followed by `npm run preview`.
+
+Run `npm test` from `web/` for the gameplay regressions. The command regenerates the C64 assets and runs the Vitest suite.
 
 ## Quick Start (Reverse-Engineering Tools)
 
@@ -49,7 +66,7 @@ python3 tools/rle.py --all --unpack-boot --out build/unpacked
 # Render all 43 VIC-II screens, bitmaps, charsets, sprites & mini-maps to PNG
 python3 tools/render_vic.py --all --out build/images
 
-# Extract all 13 3D enemy aircraft models & 112 theater ground objects to JSON, OBJ & wireframe PNGs
+# Extract all 13 3D enemy aircraft models & 122 theater ground objects to JSON, OBJ & wireframe PNGs
 python3 tools/extract_3d.py --all --out build/models --render build/images/models
 
 # Extract all 5 theater tilemaps, target/runway placements, math tables & 512x512 tactical map PNGs
@@ -59,6 +76,9 @@ python3 tools/extract_world.py --all --out build/world --render build/images/map
 python3 tools/disasm6502.py --list-modules
 python3 tools/disasm6502.py --module s
 python3 tools/disasm6502.py --all-modules --out-dir disasm
+
+# Regenerate the boot stub listing after unpacking the boot PRG
+python3 tools/disasm6502.py build/unpacked/boot_loader_0801.prg --end 0x084E -o disasm/boot_loader_0801.asm
 ```
 
 ## Original Game Architecture (Summary)
@@ -79,4 +99,4 @@ See [docs/FILE_INVENTORY.md](docs/FILE_INVENTORY.md) for the complete file-by-fi
 - [x] Build reusable tooling (`tools/`) for RLE unpacking, VIC-II bitmap/charset/sprite rendering, and C64-aware MOS 6502 disassembly
 - [x] Decode theater map formats (`w0`–`w4`, `m0`–`m4`, `j0`–`j4`, `f0`–`f4`), 3D geometry (`za`–`zm`, `w0`–`w4`), and math lookup tables (`lt`, `mt`, `ld`)
 - [x] Disassemble and document flight physics, 3D renderer, stealth/radar model, and weapons/AI (`m`, `sb`, `i`, `n`, `mr`)
-- [ ] Implement Web port (Canvas/WebGL renderer, Web Audio, pre-flight/briefing/debriefing UI, flight simulator)
+- [x] Build the browser port with pre-flight, flight simulation, and debriefing. See the [port roadmap](docs/ROADMAP.md) for the nine implemented steps, C64 comparisons and verification details.

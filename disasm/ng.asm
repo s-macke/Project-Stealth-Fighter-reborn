@@ -213,9 +213,9 @@ L_A182:
   $A185: D0 1B     BNE L_A1A2            
   $A187: AD 3A CF  LDA PILOT_STATUS      
   $A18A: D0 16     BNE L_A1A2            
-  $A18C: AD 8A CF  LDA $CF8A             
+  $A18C: AD 8A CF  LDA RECON_TARGET_FILM_LO
   $A18F: C9 2C     CMP #$2C               ; ','
-  $A191: AD 8B CF  LDA $CF8B             
+  $A191: AD 8B CF  LDA RECON_TARGET_FILM_HI
   $A194: E9 01     SBC #$01              
   $A196: 90 0A     BCC L_A1A2            
 L_A198:

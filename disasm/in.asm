@@ -509,8 +509,8 @@ L_3CD4:
   $3D31: 8E 39 CF  STX $CF39             
   $3D34: 8E 53 CF  STX $CF53             
   $3D37: 8E 54 CF  STX $CF54             
-  $3D3A: 8E 8A CF  STX $CF8A             
-  $3D3D: 8E 8B CF  STX $CF8B             
+  $3D3A: 8E 8A CF  STX RECON_TARGET_FILM_LO
+  $3D3D: 8E 8B CF  STX RECON_TARGET_FILM_HI
   $3D40: 8E 35 CE  STX $CE35             
   $3D43: E8        INX                   
   $3D44: 8E 36 CE  STX $CE36             

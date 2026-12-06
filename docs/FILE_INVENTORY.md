@@ -102,7 +102,7 @@ flowchart TD
 
 | File | Size | PRG Addr | Runtime Addr | Format | Role & Notes |
 | :--- | ---: | :---: | :---: | :--- | :--- |
-| `ms` | 1,629 B | `$0800` | `$0800` | 6502 SID driver + data | Title & menu SID music player and compositions (by Ken Lagace). Entry jump table at `$0800`. |
+| `ms` | 1,629 B | `$0800` | `$0800` | 6502 SID driver + data | Title & menu SID music player and compositions (by Ken Lagace). Entry jump table at `$0800`. The Web exporter runs init (`$0800`), selects A (`$0806`), ticks `$0803`, and switches to B (`$0809`) on the same driver state as directed by `tt`. |
 | `tt` | 4,155 B | `$2000` | `$2000` | 6502 code | Title sequence controller; loads `lg`, `mm`, and `tn` via inline loader `JSR $C7AE`. |
 | `d3` | 2,092 B | `$2000` | `$8100` | 6502 code + vectors | F-19 Stealth Fighter 2D vector blueprint intro drawer (`$8100–$882A`, loaded by boot), drawing onto the `wd` `"PROJECT: STEALTH FIGHTER / CLASSIFIED"` frame. |
 | `cr` | 729 B | `$8000` | — | RLE → 8,000 B (`$1F40`) | Full-screen hi-res bitmap (`320×200`) showing the top-down silhouette of the F-19 Stealth Fighter. Loaded by boot. |

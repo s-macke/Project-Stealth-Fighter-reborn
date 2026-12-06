@@ -28,6 +28,7 @@ sys.path.insert(0, str(TOOLS_DIR))
 import extract_3d  # noqa: E402
 import extract_missions  # noqa: E402
 import extract_world  # noqa: E402
+import sid_frames  # noqa: E402
 import render_vic  # noqa: E402
 
 
@@ -501,6 +502,7 @@ def main(argv: list[str] | None = None) -> int:
         old_cp.unlink()
 
     print("[5/5] Exporting title parallax layers, d3 F-19 blueprint, C64 charsets & 62 lh HUD/effect sprites...")
+    sid_frames.export_music(extract_dir, data_dir / "ms_sid_frames.json")
     export_title_parallax_layers(extract_dir, img_dir / "title")
     export_d3_blueprint_json(extract_dir, data_dir / "d3_blueprint.json")
     export_c64_charset_json(extract_dir, data_dir / "c64_charset.json")

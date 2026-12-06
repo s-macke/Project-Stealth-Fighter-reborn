@@ -19,7 +19,7 @@ import { findGroundTargetBySlot, wrappedDelta } from './combatAndStealth';
 import { altitudeFeet } from './flightPhysics';
 import type { FlightSimState } from './simState';
 
-function worldToMapPx(wx: number, wy: number): { mx: number; my: number } {
+export function worldToMapPx(wx: number, wy: number): { mx: number; my: number } {
   const fx = (((wx + 0x400) & 0xffff) * 512) / 65536;
   const fy = 511 - ((((wy + 0x400) & 0xffff) * 512) / 65536);
   return { mx: fx, my: fy };

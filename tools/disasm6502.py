@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import struct
 import sys
 from collections import deque
@@ -242,6 +243,21 @@ class FlowResult:
     indirect_jumps: list[int] = field(default_factory=list)
     discovered_vectors: dict[int, list[int]] = field(default_factory=dict)
     seeds_used: list[int] = field(default_factory=list)
+
+
+def basic_sys_entry(body: bytes, base: int) -> int | None:
+    """Recognize a one-line BASIC SYS stub pointing into the same program."""
+    if base != 0x0801 or len(body) < 8:
+        return None
+    next_line = int.from_bytes(body[:2], "little") - base
+    if next_line < 6 or body[next_line - 1:next_line + 2] != b"\0\0\0":
+        return None
+    statement = body[4:next_line - 1].strip(b" ")
+    match = re.fullmatch(rb"\x9e *(?:([0-9]{1,5})|\( *([0-9]{1,5}) *\))", statement)
+    if not match:
+        return None
+    entry = int(match.group(1) or match.group(2))
+    return entry if base + next_line + 2 <= entry < base + len(body) else None
 
 
 def parse_hex(s: str) -> int:
@@ -816,6 +832,7 @@ def main(argv: list[str] | None = None) -> int:
     peer_segments: list[tuple[int, bytes]] = []
     group_members: list[str] = []
     seeds: list[int] = []
+    dranges = parse_ranges(args.data_ranges)
     symbol_paths: list[Path] = []
     inline_loader_targets: set[int] = set(INLINE_LOADER_TARGETS)
 
@@ -870,7 +887,11 @@ def main(argv: list[str] | None = None) -> int:
                 f"; File:   {in_path} (PRG header=${prg_hdr:04X}, "
                 f"base=${base:04X}-${base + len(body):04X})\n"
             )
-        seeds.append(base)
+        entry = None if args.raw else basic_sys_entry(body, base)
+        seeds.append(entry if entry is not None else base)
+        if entry is not None:
+            header += f"; BASIC:  line {int.from_bytes(body[2:4], 'little')} calls SYS {entry} (${entry:04X})\n"
+            dranges.append((base, int.from_bytes(body[:2], "little") + 1))
         group_members.append(in_path.name)
     else:
         parser.print_help()
@@ -885,7 +906,6 @@ def main(argv: list[str] | None = None) -> int:
         header += f"; Symbols: {sym_desc}\n"
     start_addr = parse_hex(args.start) if args.start else None
     end_addr = parse_hex(args.end) if args.end else None
-    dranges = parse_ranges(args.data_ranges)
 
     if args.linear:
         listing = header + "; Mode:   linear sweep\n\n" + emit_listing(

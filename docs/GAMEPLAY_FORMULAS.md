@@ -61,11 +61,13 @@ Indexed by landing difficulty `Y = $F15A` (`0` = No Crashes, `1` = Easy Landings
 | Pitch Range (`PLAYER_PITCH`, 256=360°) | `D_35A9[Y]..D_35A7[Y]` | `-7..+31` (`-9.8°..+43.6°`) | `-1..+16` (`-1.4°..+22.5°`) |
 | Roll Range (`PLAYER_ROLL`, 256=360°) | `D_35AD[Y]..D_35AB[Y]` | `-32..+32` (`±45°`) | `-12..+12` (`±16.9°`) |
 
-- **Off-runway touchdown (`$341F–$3436`)**: Looks up `TILE_WATER_CRASH_TBL[CURRENT_TILE_ID]` (`$84DF`). If `!= 0` (water/rough), crashes immediately; if `0` (flat open ground), succeeds only if `AIRSPEED < L_35A5[Y]`.
+- Off the runway, Easy and Realistic first check `TILE_WATER_CRASH_TBL[CURRENT_TILE_ID]` at `$341F–$3425`. A nonzero flag causes a crash. On passable ground, `$342A–$342D` accepts airspeed strictly below 3 on Easy or 5 on Realistic (bytes at `$35A6` and `$35A7`).
 
 ---
 
 ## 3. Stealth / RCS & Radar/SAM Detection (`m.asm` `$3BD7–$3F57`)
+
+The cockpit meter in `sb` adds 3 for open bay doors (`$83F0`), 3 for extended gear (`$83F1`), and 6 for targeting mode `$88 < 5` (`$B960–$B979`). After the damage, jammer, altitude, and engine modifiers, it caps the sum at 9 and stores the one-based display level in `$C6` (`$B9BD–$B9C5`).
 
 For each active radar/SAM site `X` (`0..$F06B-1`):
 1. **Terrain Masking (`$3C5B–$3C80`)**: If site has a mask zone `Y = $F0E6[X] >= 0`, `PLAYER_Z_HI < $F124[Y]`, and `(PLAYER_X_HI, PLAYER_Y_HI)` is inside `[$F104[Y]..$F10C[Y], $F114[Y]..$F11C[Y]]`, player is terrain-masked -> **undetected**.
@@ -182,3 +184,7 @@ For Web Audio synthesis in the browser port:
   - Radar lock (`$7BEC`): sustained 96-frame sawtooth (`$21`, `FREQHI=$37` ~858 Hz).
   - Low/High cockpit pings (`$7BF9`/`$7BFD`): soft triangle wave (`$11`, `FREQHI=$20`/`$60`).
 - **Title Music (`ms` `$0800–$080C`)**: Standard 50/60 Hz IRQ-driven SID player (`SID_INIT` `$0800`, `SID_PLAY` `$0803`, `SID_SILENCE` `$080C`).
+
+### Ground-system selection in the Web port
+
+The four system IDs prepared by `br:$5E41–$5E4F` index seven-byte rows at `in:$4436` (header at `$4435`). The loader at `$3BFD–$3C3A` copies all seven bytes. The third byte reaches the projectile motion calculation through `mr:$F3B9–$F3BC` and `$F603`. The Web port scales this byte by its existing movement factor. The theater entity list at `in:$4219` starts with a count and three aircraft IDs. Ground IDs follow, offset by four from target slots. Each corresponding byte at `$42B5` selects one of the four mission systems with its low three bits (`in:$3B48–$3B61`). A zero selector supplies no launcher.

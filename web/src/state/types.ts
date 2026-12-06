@@ -87,6 +87,7 @@ export interface MissionSetupConfig {
 }
 
 export interface GeneratedMission {
+  plannedWaypoints?: Array<{ x: number; y: number } | null>;
   /** Authentic C64 `br` mission database ID (1..138) */
   missionId: number;
   /** Authentic C64 `br` mission type (0..22) */
@@ -130,7 +131,10 @@ export interface GeneratedMission {
   briefingLines: string[];
 }
 
+export const REQUIRED_RECON_FILM = 300; // ng $A18C–$A196
+
 export interface FlightOutcomeReport {
+  returnedReconFilm: number;
   /** 0 = Safe Base Landing, 1 = Friendly Land Rescue, 2 = Sea Rescue, 3 = Captured/POW */
   outcomeCode: number;
   /** 0 = Alive, 1 = Crash, 2 = Shot Down, 3 = Eject Failure */
@@ -187,11 +191,12 @@ export function createDefaultPilot(callsign = 'MAVERICK'): PilotRecord {
 /** Explicit manual Save/Recall slot matching C64 Option 2 / Option 3 ("STEALTH PILOT") */
 const MANUAL_SAVE_KEY = 'f19_stealth_fighter_saved_pilot_v1';
 
-export function savePilotToStorage(pilot: PilotRecord): void {
+export function savePilotToStorage(pilot: PilotRecord): boolean {
   try {
     localStorage.setItem(MANUAL_SAVE_KEY, JSON.stringify(pilot));
+    return true;
   } catch {
-    // ignore quota/private-mode errors
+    return false;
   }
 }
 

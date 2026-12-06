@@ -5,9 +5,9 @@
 ; Mode:   flow-based recursive descent (group: n, s, m, i, sb, mr)
 ; Stats:  713 instructions, 1440 B code (96.9%), 46 B data/unreached
 
-D_7A30:
+CAMERA_FILM_LO:
   $7A30:  .byte $F4                                    ; |.|
-D_7A31:
+CAMERA_FILM_HI:
   $7A31:  .byte $01                                    ; |.|
 SOUND_MUTED_FLAG:
   $7A32:  .byte $00, $00                               ; |..|

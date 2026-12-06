@@ -3,6 +3,8 @@
  * and Ground Destruction Engine verified against `disasm/m.asm`, `sb.asm`, and `mr.asm`.
  */
 
+import { mountainContact } from './mountainTerrain';
+import { REQUIRED_RECON_FILM } from '../state/types';
 import type { GameAssets, WeaponDef } from '../assets';
 import {
   GROUND_Z,
@@ -27,6 +29,7 @@ const RANGE_ATTEN_TBL = [17, 27, 17, 13, 10, 8, 6, 4, 3, 2, 1, 1, 1, 1, 1] as co
 export interface CombatCallbacks {
   onWeaponFire?: (kind: 'cannon' | 'missile' | 'bomb' | 'camera' | 'fuel') => void;
   onExplosion?: () => void;
+  onRadarSearch?: () => void;
   onSamAlert?: (urgent: boolean) => void;
   onHitPlayer?: () => void;
 }
@@ -113,9 +116,9 @@ export function stepCombatAndStealth(
 
   // 2. Exact C64 Stealth RCS visibility meter (sb.asm:$B960-$B9C5: Y = 0..9 -> $C6 = Y+1 = 1..10)
   let y = 0;
-  if (state.speedBrake) y += 3;
-  if (state.flapsDown) y += 3;
-  if (state.bayDoorsOpen) y += 6;
+  if (state.bayDoorsOpen) y += 3;
+  if (state.gearDown) y += 3;
+  if (state.targetMode === 'aa') y += 6;
   if (state.damageFlightCtrl || state.damageBayDoors || state.damageJammers || state.fuelLeak > 0) {
     y += 1;
   }
@@ -149,6 +152,7 @@ export function stepCombatAndStealth(
   const playerZHi = (Math.floor(state.z) >> 8) & 0xff;
 
   // C64 m.asm:$3C40-$3C45 skips the entire radar/SAM/airborne-radar loop inside friendly airspace!
+  for (const site of state.groundTargets) site.emitting = false;
   if (!state.inFriendlyAirspace && !state.onGround) {
     for (const site of state.groundTargets) {
       if (!site.alive || !site.isHostile || !site.isSamSite) continue;
@@ -182,6 +186,7 @@ export function stepCombatAndStealth(
         continue;
       }
 
+      site.emitting = !site.samIsIr;
       state.radarChecksInRange += dt;
 
       // Exact C64 log-domain return score: (gain * rcsScale / 32) * rangeAtten vs threshold
@@ -204,6 +209,7 @@ export function stepCombatAndStealth(
 
         // SAM Launch check with shared global cooldown ($5609) & missile cap ($F0A9)
         if (
+          site.samType !== 0 &&
           site.lockLevel >= 90 &&
           state.globalSamCooldown <= 0 &&
           activeEnemyMissiles < maxActiveMissiles &&
@@ -219,7 +225,7 @@ export function stepCombatAndStealth(
             ? 'WARNING! IR SAM LAUNCH — IRJ (I) / FLARES (V)!'
             : 'WARNING! RADAR SAM LAUNCH — ECM (E) / DECOY (Y)!';
           state.hudMessageTimer = 3.5;
-          pushRadioLog(state, 'SAM LAUNCH WARN!');
+          pushRadioLog(state, `${site.samName} LAUNCH!`);
           cb?.onSamAlert?.(true);
         }
       } else {
@@ -286,9 +292,10 @@ export function stepCombatAndStealth(
   state.incomingMissileWarning = incomingThreat;
   if (incomingThreat) highestAlert = 3;
 
-  if (highestAlert >= 2 && state.rwrAlertLevel < 2 && state.rwrToneCooldown <= 0) {
+  if (highestAlert === 1 && state.rwrAlertLevel === 0) cb?.onRadarSearch?.();
+  if (highestAlert === 2 && state.rwrAlertLevel < 2 && state.rwrToneCooldown <= 0) {
     state.rwrToneCooldown = 1.2;
-    cb?.onSamAlert?.(highestAlert === 3);
+    cb?.onSamAlert?.(false);
   }
   state.rwrAlertLevel = highestAlert;
   state.rwrThreatBearing = closestThreatBearing;
@@ -356,11 +363,11 @@ function spawnEnemySam(state: FlightSimState, site: GroundTargetState): void {
   const dx = wrappedDelta(state.x, site.x);
   const dy = wrappedDelta(state.y, site.y);
   const hdg = wrapAngle(Math.atan2(dx, dy));
-  const speed = 78 * SPEED_TO_WORLD_UNITS;
+  const speed = site.samSpeed * SPEED_TO_WORLD_UNITS;
   state.projectiles.push({
     id: state.nextEntityId++,
     kind: 'enemy_sam',
-    weaponName: site.samIsIr ? 'SA-9/13 IR SAM' : 'SA-6/SA-10 SAM',
+    weaponName: site.samName,
     weaponId: -1,
     x: site.x,
     y: site.y,
@@ -495,6 +502,29 @@ function computeEnemyAspectOctant(
   return { octEnemy, bearingByte };
 }
 
+export function lookupAiAttitude(aiBytes: number[], intercept: boolean, octEnemy: number,
+  bearingByte: number, tgtHdg: number, tgtRoll: number) {
+  const targetHdgByte = Math.round((wrapAngle(tgtHdg) / TWO_PI) * 256) & 0xff;
+  const targetRollByte = Math.round((wrapAngle(tgtRoll) / TWO_PI) * 256) & 0xff;
+
+  // Low 3 bits: target aspect octant relative to enemy (`m.asm:$2C84-$2CBE`) with bank-lead shift
+  let octTarget = ((bearingByte - targetHdgByte + 0x10) & 0xff) >> 5;
+  if (targetRollByte < 0x80) {
+    if (targetRollByte >= 0x30) octTarget = (octTarget + 1) & 7;
+  } else if (targetRollByte < 0xd1) {
+    octTarget = (octTarget - 1) & 7;
+  }
+
+  const idx = (octEnemy << 3) | octTarget;
+
+  // Intercept (`ENEMY_ACTIVE_FLAGS & $02`) uses $8010/$8050; Patrol uses $80B1/$80F1
+  const rollTableOff = intercept ? 0 : 161;
+  const pitchTableOff = intercept ? 64 : 225;
+
+  return { roll: toSignedByte(aiBytes[rollTableOff + idx]), pitch: toSignedByte(aiBytes[pitchTableOff + idx]) };
+
+}
+
 function stepEnemyAircraft(
   assets: GameAssets,
   state: FlightSimState,
@@ -553,25 +583,9 @@ function stepEnemyAircraft(
     const { octEnemy, bearingByte } = computeEnemyAspectOctant(enemy.heading, enemy.roll, tgtDx, tgtDy);
     enemy.lastOctEnemy = octEnemy;
 
-    const targetHdgByte = Math.round((wrapAngle(tgtHdg) / TWO_PI) * 256) & 0xff;
-    const targetRollByte = Math.round((wrapAngle(tgtRoll) / TWO_PI) * 256) & 0xff;
-
-    // Low 3 bits: target aspect octant relative to enemy (`m.asm:$2C84-$2CBE`) with bank-lead shift
-    let octTarget = ((bearingByte - targetHdgByte + 0x10) & 0xff) >> 5;
-    if (targetRollByte < 0x80) {
-      if (targetRollByte >= 0x30) octTarget = (octTarget + 1) & 7;
-    } else if (targetRollByte < 0xd1) {
-      octTarget = (octTarget - 1) & 7;
-    }
-
-    const idx = (octEnemy << 3) | octTarget;
-
-    // Intercept (`ENEMY_ACTIVE_FLAGS & $02`) uses $8010/$8050; Patrol uses $80B1/$80F1
-    const rollTableOff = enemy.interceptMode ? 0 : 161;
-    const pitchTableOff = enemy.interceptMode ? 64 : 225;
-
-    let desiredRollByte = toSignedByte(aiBytes[rollTableOff + idx]);
-    let desiredPitchByte = toSignedByte(aiBytes[pitchTableOff + idx]);
+    let { roll: desiredRollByte, pitch: desiredPitchByte } = lookupAiAttitude(
+      aiBytes, enemy.interceptMode, octEnemy, bearingByte, tgtHdg, tgtRoll
+    );
 
     // When patrolling undetected without an active intercept track, orbit CAP cleanly
     if (!enemy.interceptMode) {
@@ -690,6 +704,23 @@ function stepEnemyAircraft(
   const { octEnemy: liveOctEnemy } = computeEnemyAspectOctant(enemy.heading, enemy.roll, liveDx, liveDy);
   const hasFireLock = enemy.lockLevel >= 85 || (liveDist <= 1800 && enemy.lockLevel >= 40);
 
+  // Short-range arcade burst. The tracer travels along the fighter's current view direction.
+  if (enemy.isFighter && enemy.fireCooldown <= 0 && !state.onGround && !state.inFriendlyAirspace &&
+      state.mission.config.region > 0 && liveDist < 0.8 * 650 && liveOctEnemy === 0 &&
+      Math.abs(state.z - enemy.z) < 70) {
+    const speed = 500;
+    state.projectiles.push({
+      id: state.nextEntityId++, kind: 'enemy_cannon', weaponName: enemy.name + ' GUNS', weaponId: -1,
+      x: enemy.x, y: enemy.y, z: enemy.z, heading: enemy.heading, speed,
+      vx: Math.sin(enemy.heading) * Math.cos(enemy.pitch) * speed,
+      vy: Math.cos(enemy.heading) * Math.cos(enemy.pitch) * speed, vz: Math.sin(enemy.pitch) * speed,
+      ttl: 1.1, targetEnemyId: null, targetGroundSlot: null, isGuided: false,
+      armorHitMask: 0, minReleaseAlt: 0, maxReleaseAlt: 0, releaseAlt: enemy.z, homingType: 'none',
+    });
+    enemy.fireCooldown = 1.5;
+    return false;
+  }
+
   if (
     enemy.isFighter &&
     enemy.aamRangeBucket > 0 &&
@@ -782,6 +813,60 @@ export function getWeaponRangeSpec(wdef: WeaponDef): WeaponRangeSpec | null {
   };
 }
 
+function matchesGroundSeeker(weapon: WeaponDef, target: GroundTargetState): boolean {
+  if (!target.alive || !target.isHostile) return false;
+  switch (weapon.id) {
+    case 2: return target.emitting;
+    case 3:
+    case 4: return /CARRIER|DESTROYER|MISSILE BOAT|OIL TERMINAL|OFFSHORE/.test(target.name.toUpperCase());
+    default: return true;
+  }
+}
+
+/** Shared arcade reticle decision for the HUD and release. Distances use wrapped game coordinates. */
+export function groundReleaseCue(state: FlightSimState, weapon: WeaponDef) {
+  const target = findGroundTargetBySlot(state, state.lockedGroundSlot);
+  const range = getWeaponRangeSpec(weapon);
+  if (!range || state.lockedTargetKind !== 'ground' || !target || !matchesGroundSeeker(weapon, target)) {
+    return { ready: false, text: 'NO MATCHING TARGET' };
+  }
+  const dx = wrappedDelta(target.x, state.x);
+  const dy = wrappedDelta(target.y, state.y);
+  const dz = GROUND_Z - state.z;
+  const distance = Math.hypot(dx, dy, dz);
+  const forward = Math.cos(state.pitch) * (Math.sin(state.heading) * dx + Math.cos(state.heading) * dy)
+    + Math.sin(state.pitch) * dz;
+  // Same arcade cone width used by the port's air-target search.
+  if (distance === 0 || forward < Math.cos(0.7) * distance) return { ready: false, text: 'OUTSIDE RETICLE' };
+  if (state.z < weapon.min_release_alt_CF5C || state.z > weapon.max_release_alt_CF64) {
+    return { ready: false, text: 'OUTSIDE RELEASE ALT' };
+  }
+  const illuminated = weapon.id === 6 || weapon.id === 11;
+  if (distance > range.lockRangeUnits || (illuminated && distance > 2.1 * 650)) {
+    return { ready: false, text: 'OUT OF LOCK RANGE' };
+  }
+  if (illuminated && mountainContact(state, dx, dy, dz, GROUND_Z)) {
+    return { ready: false, text: 'TARGET MASKED' };
+  }
+  const nm = (distance / 650).toFixed(1);
+  if (distance > range.fireRangeUnits) return { ready: false, text: `LOCK ${nm}NM - OUT OF RANGE` };
+  return { ready: true, text: `SHOOT! ${nm}NM` };
+}
+
+/** Camera conditions from mr $F9DB and sb $A866. */
+export function reconCameraConditions(state: FlightSimState) {
+  const box = state.mission.areaBox;
+  const x = (Math.floor(state.x) >> 8) & 255;
+  const y = (Math.floor(state.y) >> 8) & 255;
+  const inZone = !!box && x >= box.x_hi_min && x < box.x_hi_max && y >= box.y_hi_min && y < box.y_hi_max;
+  const altOk = state.z >= 0x500 && state.z < 0x600;
+  const nearLevel = (angle: number) => {
+    const byte = Math.round(angle * 128 / Math.PI) & 255;
+    return byte < 14 || byte >= 242;
+  };
+  return { inZone, altOk, ready: inZone && altOk && nearLevel(state.roll) && nearLevel(state.pitch) };
+}
+
 export function fireActiveBayWeapon(
   assets: GameAssets,
   state: FlightSimState,
@@ -817,33 +902,22 @@ export function fireActiveBayWeapon(
     return;
   }
 
-  // Special: 135mm/IR Recon Camera (validate exact C64 $CF86-$CF89 areaBox or target BEFORE opening bay doors!)
   if (wdef.category === 'camera') {
-    const tgt = findGroundTargetBySlot(state, state.lockedGroundSlot);
-    const box = state.mission.areaBox;
-    const xHi = (Math.floor(state.x) >> 8) & 0xff;
-    const yHi = (Math.floor(state.y) >> 8) & 0xff;
-    const inAreaBox = Boolean(
-      box && xHi >= box.x_hi_min && xHi <= box.x_hi_max && yHi >= box.y_hi_min && yHi <= box.y_hi_max
-    );
-    const nearTarget = Boolean(
-      tgt && tgt.alive && Math.hypot(wrappedDelta(tgt.x, state.x), wrappedDelta(tgt.y, state.y)) <= 1600
-    );
-    const levelEnough = Math.abs(state.roll) < 0.35 && Math.abs(state.pitch) < 0.35;
-    if ((!inAreaBox && !nearTarget) || state.z < 120 || state.z > 2500 || !levelEnough) {
-      state.hudMessage = 'CAMERA: FLY LEVEL (<20°) OVER TARGET AREA AT 1,200–25,000 FT';
-      state.hudMessageTimer = 2.8;
+    if (state.cameraFilm === 0) {
+      state.hudMessage = 'CAMERA OUT OF FILM';
+      state.hudMessageTimer = 2;
       return;
     }
+    const before = state.reconTargetFilm;
+    state.cameraFilm -= 10;
+    if (reconCameraConditions(state).ready) state.reconTargetFilm += 10;
     state.bayDoorsOpen = true;
-    state.bayDoorTimer = 2.0;
-    bay.ammo -= 1;
-    const label = tgt?.name ?? state.mission.primaryTargetName;
-    state.hudMessage = `RECON PHOTO CAPTURED: ${label}! RTB TO ${state.mission.landingBaseName}`;
-    state.hudMessageTimer = 4.5;
-    pushRadioLog(state, `PHOTO: ${label.slice(0, 10)}`);
-    if (inAreaBox || tgt?.slot === state.mission.primaryTargetSlot) {
-      state.primaryDestroyed = true;
+    state.bayDoorTimer = 2;
+    state.hudMessage = `FILM: ${state.cameraFilm}  TARGET: ${state.reconTargetFilm}/${REQUIRED_RECON_FILM}`;
+    state.hudMessageTimer = 2;
+    if (state.mission.isRecon && before < REQUIRED_RECON_FILM && state.reconTargetFilm >= REQUIRED_RECON_FILM) {
+      pushRadioLog(state, 'RECON FILM READY');
+      state.hudMessage = `RECON FILM READY — RETURN TO ${state.mission.landingBaseName}`;
       state.waypointIdx = 1;
       state.waypointX = state.mission.landingX;
       state.waypointY = state.mission.landingY;
@@ -874,6 +948,15 @@ export function fireActiveBayWeapon(
     state.hudMessage = 'BOMB ALREADY IN FLIGHT';
     state.hudMessageTimer = 1.8;
     return;
+  }
+
+  if (wdef.category === 'guided_air_to_ground') {
+    const cue = groundReleaseCue(state, wdef);
+    if (!cue.ready) {
+      state.hudMessage = cue.text;
+      state.hudMessageTimer = 2;
+      return;
+    }
   }
 
   // Open bay doors now that release is valid
@@ -1070,9 +1153,25 @@ function stepProjectiles(
       }
     }
 
+    if (p.kind === 'player_missile' || p.kind === 'enemy_sam' || p.kind === 'enemy_aam') {
+      const trail = p.smoke ??= [];
+      const last = trail[trail.length - 1];
+      if (!last || Math.hypot(wrappedDelta(p.x, last.x), wrappedDelta(p.y, last.y), p.z - last.z) >= 16) {
+        trail.push({ x: p.x, y: p.y, z: p.z });
+        if (trail.length > 12) trail.shift();
+      }
+    }
+
     p.x = wrapWorldCoord(p.x + p.vx * dt);
     p.y = wrapWorldCoord(p.y + p.vy * dt);
     p.z += p.vz * dt;
+
+    if (p.kind === 'enemy_cannon') {
+      const dist = Math.hypot(wrappedDelta(state.x, p.x), wrappedDelta(state.y, p.y), state.z - p.z);
+      if (dist < 32) applyPlayerDamage(assets, state, 6, p.weaponName, cb);
+      else if (p.z > GROUND_Z) remaining.push(p);
+      continue;
+    }
 
     // Check enemy missile hit on player (with C64 hard-bank 90° evasion roll, mr.asm:$FA4D!)
     if (p.kind === 'enemy_sam' || p.kind === 'enemy_aam') {
@@ -1271,8 +1370,9 @@ function applyPlayerDamage(
   state.hudMessageTimer = 4.0;
 }
 
-export function cycleLockedTarget(state: FlightSimState): void {
-  if (state.targetMode === 'aa' && state.enemies.length > 0) {
+export function cycleLockedTarget(state: FlightSimState, weapon?: WeaponDef): void {
+  const guidedGround = weapon?.category === 'guided_air_to_ground';
+  if (!guidedGround && state.targetMode === 'aa' && state.enemies.length > 0) {
     const curIdx = state.enemies.findIndex((e) => e.id === state.lockedEnemyId);
     const next = state.enemies[(curIdx + 1) % state.enemies.length];
     state.lockedTargetKind = 'air';
@@ -1285,7 +1385,7 @@ export function cycleLockedTarget(state: FlightSimState): void {
     return;
   }
 
-  if (state.enemies.length > 0 && state.lockedTargetKind !== 'air') {
+  if (!guidedGround && state.enemies.length > 0 && state.lockedTargetKind !== 'air') {
     const e = state.enemies[0];
     state.lockedTargetKind = 'air';
     state.lockedEnemyId = e.id;
@@ -1297,7 +1397,15 @@ export function cycleLockedTarget(state: FlightSimState): void {
     return;
   }
 
-  const aliveHostiles = state.groundTargets.filter((t) => t.alive && t.isHostile);
+  const aliveHostiles = state.groundTargets.filter(t => guidedGround ? matchesGroundSeeker(weapon, t) : t.alive && t.isHostile);
+  if (guidedGround && !aliveHostiles.length) {
+    state.lockedGroundSlot = -1;
+    state.lockedEnemyId = null;
+    state.lockedTargetKind = 'waypoint';
+    state.hudMessage = 'NO MATCHING TARGET';
+    state.hudMessageTimer = 2;
+    return;
+  }
   if (aliveHostiles.length === 0) {
     state.lockedTargetKind = 'waypoint';
     state.waypointIdx = 1;

@@ -15,6 +15,8 @@
 import type { GameAssets } from '../assets';
 import type { SidAudioEngine } from '../audio/sidAudio';
 import { getWeaponRangeSpec } from '../sim/combatAndStealth';
+import { worldToMapPx } from '../sim/cockpit';
+import { missionGroundTargets, missionWaypoints } from '../sim/simState';
 import { generateMission } from '../state/missionGen';
 import {
   LANDING_MODE_NAMES,
@@ -34,6 +36,8 @@ import {
 
 export type PreFlightView =
   | 'pilot_clipboard'
+  | 'planner'
+  | 'quiz'
   | 'mission_setup'
   | 'mission_brief'
   | 'intel_brief'
@@ -86,12 +90,19 @@ export class PreFlightScreens {
 
   public onKeyDown(e: KeyboardEvent): void {
     if (this.editingCallsign) return;
+    if (this.view === 'planner') {
+      if (e.key === 'Escape') {
+        this.view = 'mission_brief';
+        this.renderUi();
+      }
+      return;
+    }
     if (e.key === 'Escape') {
       if (
         this.view === 'mission_brief' ||
         this.view === 'intel_brief' ||
         this.view === 'arming' ||
-        this.view === 'mission_setup'
+        this.view === 'mission_setup' || this.view === 'quiz'
       ) {
         this.audio.playBeep(520, 0.05);
         this.view = 'pilot_clipboard';
@@ -108,12 +119,14 @@ export class PreFlightScreens {
         this.setupStep = 0;
         this.view = 'mission_setup';
         this.renderUi();
+      } else if (e.key === '5') {
+        this.view = 'quiz';
+        this.renderUi();
       } else if (e.key === '1') {
         this.editingCallsign = true;
         this.renderUi();
       } else if (e.key === '2') {
-        savePilotToStorage(this.getPilot());
-        this.statusFlash = `PILOT "${this.getPilot().callsign}" SAVED.`;
+        this.saveCurrentPilot();
         this.audio.playBeep(760, 0.06);
         this.renderUi();
       } else if (e.key === '3') {
@@ -194,9 +207,21 @@ export class PreFlightScreens {
   private renderUi(): void {
     if (this.view === 'pilot_clipboard') this.renderPilotClipboard();
     else if (this.view === 'mission_setup') this.renderMissionSetup();
+    else if (this.view === 'quiz') this.renderQuiz();
+    else if (this.view === 'planner') {
+      const mission = this.getMission();
+      if (mission) this.renderPlanner(mission);
+    }
     else if (this.view === 'mission_brief') this.renderBriefing(false);
     else if (this.view === 'intel_brief') this.renderBriefing(true);
     else if (this.view === 'arming') this.renderArming();
+  }
+
+  private saveCurrentPilot(): void {
+    const pilot = this.getPilot();
+    this.statusFlash = savePilotToStorage(pilot)
+      ? `PILOT "${pilot.callsign}" SAVED.`
+      : 'SAVE FAILED — BROWSER STORAGE UNAVAILABLE.';
   }
 
   private renderPilotClipboard(): void {
@@ -248,6 +273,7 @@ export class PreFlightScreens {
             <li class="c64-menu-item" data-act="save">
               <span>2. SAVE THIS PILOT</span><span>Explicit Save Slot</span>
             </li>
+            <li class="c64-menu-item" data-act="quiz"><span>5. AIRCRAFT IDENTIFICATION</span></li>
             <li class="c64-menu-item" data-act="recall">
               <span>3. RECALL SAVED PILOT</span><span>Load Saved Slot</span>
             </li>
@@ -296,12 +322,14 @@ export class PreFlightScreens {
           this.setupStep = 0;
           this.view = 'mission_setup';
           this.renderUi();
+        } else if (act === 'quiz') {
+          this.view = 'quiz';
+          this.renderUi();
         } else if (act === 'new') {
           this.editingCallsign = true;
           this.renderUi();
         } else if (act === 'save') {
-          savePilotToStorage(this.getPilot());
-          this.statusFlash = `PILOT "${this.getPilot().callsign}" SAVED.`;
+          this.saveCurrentPilot();
           this.renderUi();
         } else if (act === 'recall') {
           const loaded = loadPilotFromStorage();
@@ -461,6 +489,119 @@ export class PreFlightScreens {
     });
   }
 
+  private renderQuiz(): void {
+    const choices = [...this.assets.aircraft];
+    for (let i = choices.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [choices[i], choices[j]] = [choices[j], choices[i]];
+    }
+    choices.length = Math.min(4, choices.length);
+    const answer = choices[Math.floor(Math.random() * choices.length)];
+    this.overlay.innerHTML = `
+      <div class="c64-panel route-planner">
+        <canvas width="320" height="240" aria-label="Aircraft wireframe"></canvas>
+        <div><h2>AIRCRAFT IDENTIFICATION</h2><p>Select the aircraft.</p>
+          ${choices.map(c => `<button class="c64-btn" data-answer="${c.aircraft_id}">${escapeHtml(c.name)}</button>`).join(' ')}
+          <p role="status"></p><button id="quiz-next" class="c64-btn" hidden>NEXT AIRCRAFT</button>
+          <button id="quiz-done" class="c64-btn">RETURN TO ROSTER</button>
+        </div>
+      </div>`;
+    const ctx = this.overlay.querySelector('canvas')!.getContext('2d')!;
+    const mesh = answer.lods[1] ?? answer.lods[0];
+    const points = mesh.vertices.map(([x, y, z]) => [x * .9 + y * .44, y * .70 - z * .68 - x * .26]);
+    const extent = Math.max(.001, ...points.flatMap(([x,y]) => [Math.abs(x)/146, Math.abs(y)/106]));
+    ctx.strokeStyle = '#75cec8';
+    ctx.beginPath();
+    for (const [a,b] of mesh.edges) {
+      ctx.moveTo(160 + points[a][0]/extent, 120 - points[a][1]/extent);
+      ctx.lineTo(160 + points[b][0]/extent, 120 - points[b][1]/extent);
+    }
+    ctx.stroke();
+    const next = this.overlay.querySelector<HTMLButtonElement>('#quiz-next')!;
+    const buttons = this.overlay.querySelectorAll<HTMLButtonElement>('[data-answer]');
+    buttons.forEach(button => button.onclick = () => {
+      const correct = Number(button.dataset.answer) === answer.aircraft_id;
+      this.overlay.querySelector('[role=status]')!.textContent = correct ? 'Correct.' : `Aircraft identified as ${answer.name}.`;
+      buttons.forEach(b => b.disabled = true);
+      next.hidden = false;
+    });
+    next.onclick = () => this.renderQuiz();
+    this.overlay.querySelector('#quiz-done')?.addEventListener('click', () => {
+      this.view = 'pilot_clipboard';
+      this.renderUi();
+    });
+  }
+
+  private renderPlanner(mission: GeneratedMission): void {
+    this.overlay.innerHTML = `
+      <div class="c64-panel route-planner">
+        <canvas width="512" height="512" aria-label="Theater route map"></canvas>
+        <div><h2>INS FLIGHT PLAN</h2>
+          <p>Choose a waypoint, then click the map to move it.</p>
+          <div class="route-points"></div>
+          <p>Red rings: defenses<br>Blue squares: bases<br>Yellow cross: primary</p>
+          <button class="c64-btn" id="route-done">RETURN TO BRIEF</button>
+        </div>
+      </div>`;
+    const canvas = this.overlay.querySelector('canvas')!;
+    const ctx = canvas.getContext('2d')!;
+    const region = mission.config.region;
+    const defenses = missionGroundTargets(this.assets, mission).filter(s => s.alive && s.samType && s.isHostile);
+    let selected = 0;
+    const draw = () => {
+      ctx.drawImage(this.assets.images[`map_${region}`], 0, 0, 512, 512);
+      ctx.strokeStyle = '#ff655b';
+      for (const site of defenses) {
+        const { mx, my } = worldToMapPx(site.x, site.y);
+        for (const dx of [-512, 0, 512]) for (const dy of [-512, 0, 512]) {
+          ctx.beginPath();
+          ctx.arc(mx + dx, my + dy, site.samMaxRange / 128, 0, 2 * Math.PI);
+          ctx.stroke();
+        }
+      }
+      ctx.fillStyle = '#75ceff';
+      for (const base of this.assets.theaters[region].runways) {
+        const { mx, my } = worldToMapPx(base.x, base.y);
+        ctx.fillRect(mx - 3, my - 3, 6, 6);
+      }
+      const target = worldToMapPx(mission.primaryX, mission.primaryY);
+      ctx.fillStyle = '#ffdc40';
+      ctx.fillRect(target.mx - 7, target.my - 1, 15, 3);
+      ctx.fillRect(target.mx - 1, target.my - 7, 3, 15);
+      const points = missionWaypoints(mission);
+      const controls = this.overlay.querySelector('.route-points')!;
+      controls.replaceChildren();
+      points.forEach((point, index) => {
+        const button = document.createElement('button');
+        button.className = 'c64-btn';
+        button.textContent = `WP ${index + 1} · ${point.label}`;
+        button.setAttribute('aria-pressed', String(index === selected));
+        button.onclick = () => { selected = index; draw(); };
+        controls.append(button);
+        const { mx, my } = worldToMapPx(point.x, point.y);
+        ctx.fillStyle = index === selected ? '#fff' : '#9dffa6';
+        ctx.font = 'bold 15px monospace';
+        ctx.strokeStyle = '#000';
+        ctx.strokeText(String(index + 1), mx + 4, my - 4);
+        ctx.fillText(String(index + 1), mx + 4, my - 4);
+      });
+    };
+    canvas.onclick = event => {
+      const rect = canvas.getBoundingClientRect();
+      const pixel = (offset: number, extent: number) => Math.max(0, Math.min(511, Math.floor(offset * 512 / extent)));
+      const x = pixel(event.clientX - rect.left, rect.width);
+      const y = pixel(event.clientY - rect.top, rect.height);
+      mission.plannedWaypoints ??= [null, null, null, null];
+      mission.plannedWaypoints[selected] = { x: (x * 128 - 1024) & 65535, y: ((511-y) * 128 - 1024) & 65535 };
+      draw();
+    };
+    this.overlay.querySelector('#route-done')?.addEventListener('click', () => {
+      this.view = 'mission_brief';
+      this.renderUi();
+    });
+    draw();
+  }
+
   private renderBriefing(isIntel: boolean): void {
     const m = this.getMission();
     if (!m) return;
@@ -475,6 +616,7 @@ export class PreFlightScreens {
           ${lines.map((l) => `<div>&bull; ${escapeHtml(l)}</div>`).join('')}
         </div>
         <div class="c64-btn-row" style="justify-content:space-between;">
+          ${isIntel ? '' : '<button class="c64-btn" id="route-open">PLAN ROUTE</button>'}
           <button class="c64-btn" id="btn-reroll">REROLL MISSION</button>
           <button class="c64-btn primary" id="btn-to-arm">PROCEED TO ARM PLANE &rarr;</button>
         </div>
@@ -482,6 +624,10 @@ export class PreFlightScreens {
     `;
 
     this.bindMissionTabBar();
+    this.overlay.querySelector('#route-open')?.addEventListener('click', () => {
+      this.view = 'planner';
+      this.renderUi();
+    });
     this.overlay.querySelector('#btn-reroll')?.addEventListener('click', () => {
       this.audio.playBeep(760, 0.06);
       const next = generateMission(this.assets, m.config, m.missionId);

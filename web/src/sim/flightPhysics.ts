@@ -16,10 +16,11 @@
  */
 
 import type { GameAssets, TheaterRunway } from '../assets';
+import { mountainContact } from './mountainTerrain';
 import { isPointInFriendlyBox } from '../state/missionGen';
 import { selectWaypoint, type FlightSimState, type SimInputState } from './simState';
 
-const C64_TICKS_PER_SEC = 7.0;
+export const C64_TICKS_PER_SEC = 7.0;
 
 // World horizontal speed scale (1 tile = 2048 units; cruise 55 -> ~185 units/sec)
 export const SPEED_TO_WORLD_UNITS = 3.4;
@@ -124,6 +125,7 @@ export function computeRunwayHeadingError(
 export interface PhysicsCallbacks {
   onExplosion?: () => void;
   onAlert?: () => void;
+  onPullUp?: () => void;
   onTouchdown?: () => void;
 }
 
@@ -157,6 +159,7 @@ export function stepFlightPhysics(
   // 1. Real-time throttle input (0..35, decoupled from 4x warp)
   const throttleRate = 18;
   if (state.engineRunning) {
+    if (input.analogThrottle !== undefined) state.engineState = 6 + 29 * input.analogThrottle;
     if (input.throttleUp) {
       state.engineState = Math.min(35, state.engineState + throttleRate * realDt);
     }
@@ -182,7 +185,11 @@ function applyControls(state: FlightSimState, input: SimInputState, realDt: numb
   const controlAuth = state.damageFlightCtrl ? 0.58 : 1.0;
   const rollSpeed = 2.05 * controlAuth;
   const pitchSpeed = 1.15 * controlAuth;
-  const manualStick = input.rollLeft || input.rollRight || input.pitchUp || input.pitchDown;
+  const roll = input.rollLeft || input.rollRight
+    ? Number(input.rollRight) - Number(input.rollLeft) : input.analogRoll ?? 0;
+  const pitch = input.pitchUp || input.pitchDown
+    ? Number(input.pitchUp) - Number(input.pitchDown) : input.analogPitch ?? 0;
+  const manualStick = roll !== 0 || pitch !== 0;
 
   if (manualStick && state.autopilot) {
     state.autopilot = false;
@@ -193,12 +200,11 @@ function applyControls(state: FlightSimState, input: SimInputState, realDt: numb
     // Nosewheel steering only when rolling (m.asm:$2E1F-$2E22)
     if (state.airspeed > 0.8) {
       const steerRate = 0.65 * Math.min(1, state.airspeed / 10);
-      if (input.rollLeft) state.heading = wrapAngle(state.heading - steerRate * realDt);
-      if (input.rollRight) state.heading = wrapAngle(state.heading + steerRate * realDt);
+      state.heading = wrapAngle(state.heading + roll * steerRate * realDt);
     }
     // Liftoff / rotation
     const liftoffSpeed = state.flapsDown ? 13.5 : 16.5;
-    if (state.airspeed >= liftoffSpeed && (input.pitchUp || state.catapultActive)) {
+    if (state.airspeed >= liftoffSpeed && (pitch > .1 || state.catapultActive)) {
       state.onGround = false;
       state.hasTakenOff = true;
       state.catapultActive = false;
@@ -249,9 +255,8 @@ function applyControls(state: FlightSimState, input: SimInputState, realDt: numb
   }
 
   // Roll input
-  if (input.rollLeft) state.roll -= rollSpeed * realDt;
-  if (input.rollRight) state.roll += rollSpeed * realDt;
-  if (!input.rollLeft && !input.rollRight && Math.abs(state.roll) < 0.08) {
+  state.roll += roll * rollSpeed * realDt;
+  if (roll === 0 && Math.abs(state.roll) < 0.08) {
     state.roll *= Math.exp(-4.5 * realDt);
   }
   if (state.roll > Math.PI) state.roll -= Math.PI * 2;
@@ -259,19 +264,17 @@ function applyControls(state: FlightSimState, input: SimInputState, realDt: numb
 
   // Pitch input modulated by cos(roll) for authentic inverted flight & vertical loops (m.asm:$2EA9-$2F0D)
   const cosR = Math.cos(state.roll);
-  let pitchDelta = 0;
-  if (input.pitchUp) pitchDelta += pitchSpeed * cosR * realDt;
-  if (input.pitchDown) pitchDelta -= pitchSpeed * cosR * realDt;
+  const pitchDelta = pitch * pitchSpeed * cosR * realDt;
 
   state.pitch += pitchDelta;
 
   // Vertical loop wrap across +/-90 deg (m.asm:$2EDE-$2F0D flips roll by 180 deg & heading by 180 deg)
   const halfPi = Math.PI * 0.5;
-  if (state.pitch > halfPi - 0.02) {
+  if (state.pitch > halfPi) {
     state.pitch = Math.PI - state.pitch;
     state.heading = wrapAngle(state.heading + Math.PI);
     state.roll = state.roll > 0 ? state.roll - Math.PI : state.roll + Math.PI;
-  } else if (state.pitch < -(halfPi - 0.02)) {
+  } else if (state.pitch < -halfPi) {
     state.pitch = -Math.PI - state.pitch;
     state.heading = wrapAngle(state.heading + Math.PI);
     state.roll = state.roll > 0 ? state.roll - Math.PI : state.roll + Math.PI;
@@ -421,10 +424,30 @@ function stepSimulationSlice(
     vz = pitchClimb + (thrustLift + flapsLift - speedDeficitSink - stallSink) * 0.48;
   }
 
+  const dx = vx * dt;
+  const dy = vy * dt;
+  const dz = Math.min(CEILING_Z - state.z, vz * dt);
+  const hit = mountainContact(state, dx, dy, dz, GROUND_Z, true);
+  const travel = hit?.time ?? 1;
   state.vz = vz;
-  state.x = wrapWorldCoord(state.x + vx * dt);
-  state.y = wrapWorldCoord(state.y + vy * dt);
-  state.z = Math.min(CEILING_Z, state.z + vz * dt);
+  state.x = wrapWorldCoord(state.x + dx * travel);
+  state.y = wrapWorldCoord(state.y + dy * travel);
+  state.z += dz * travel;
+  if (hit) {
+    if (state.mission.config.landingMode === 0) {
+      state.z = hit.height + 18;
+      state.pitch = Math.max(state.pitch, 0.14);
+      state.vz = Math.max(0, vz);
+      state.roll = 0;
+      state.onGround = false;
+      state.hudMessage = `${hit.structure ?? 'MOUNTAIN'} — PULL UP!`;
+      state.hudMessageTimer = 2.5;
+      cb?.onPullUp?.();
+    } else {
+      triggerCrash(assets, state, `CRASHED INTO ${hit.structure ?? 'MOUNTAIN'}`, cb, 1, state.z);
+    }
+    return;
+  }
 
   // Update friendly airspace indicator ($03FF)
   state.inFriendlyAirspace = isPointInFriendlyBox(
@@ -436,6 +459,7 @@ function stepSimulationSlice(
 
   // Low-altitude GPWS warning with hysteresis + 0.75s minimum hold (no 1-frame 60 FPS flicker!)
   if (!state.onGround && !state.gearDown && state.z < 46 && state.vz < -10) {
+    if (!state.lowAltWarning) cb?.onPullUp?.();
     state.lowAltWarning = true;
     state.lowAltWarningTimer = 0.75;
   } else if (state.lowAltWarning) {
@@ -538,7 +562,7 @@ function handleTouchdown(
       state.roll = 0;
       state.hudMessage = 'ALTITUDE FLOOR — PULL UP!';
       state.hudMessageTimer = 2.5;
-      cb?.onAlert?.();
+      cb?.onPullUp?.();
     }
     return;
   }
@@ -604,8 +628,9 @@ function handleTouchdown(
     return;
   }
 
-  const maxOffFieldSpeed = landingMode === 1 ? 14 : 9;
-  if (state.airspeed < maxOffFieldSpeed && Math.abs(state.roll) <= maxRoll && state.vz >= maxDescent) {
+  // m:$342A indexes $35A5 by landing mode after checking the tile flag.
+  const maxOffFieldSpeed = landingMode === 1 ? 3 : 5;
+  if (state.airspeed < maxOffFieldSpeed) {
     state.z = GROUND_Z;
     state.onGround = true;
     state.pitch = 0;
@@ -624,9 +649,10 @@ export function triggerCrash(
   state: FlightSimState,
   reason: string,
   cb?: PhysicsCallbacks,
-  pilotStatus = 1
+  pilotStatus = 1,
+  impactZ = GROUND_Z
 ): void {
-  state.z = GROUND_Z;
+  state.z = impactZ;
   state.airspeed = 0;
   state.ended = true;
   // Exact C64 D_BC7E death cause codes: 1=impact, 2=fuel out, 3=missile, 4=runway crash, 5=failed eject

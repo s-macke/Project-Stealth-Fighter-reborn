@@ -198,7 +198,7 @@ MR_CHECK_BAY_AMMO:
   $F33A: A9 FF     LDA #$FF              
   $F33C: 8D EC 83  STA ACTIVE_WEAPON     
   $F33F: 8D 7B 5B  STA $5B7B             
-  $F342: 20 5F FD  JSR MR_GET_BAY_DRAG   
+  $F342: 20 5F FD  JSR RESET_TARGET_MODE_PHASE
   $F345: AC 04 98  LDY $9804             
   $F348: BE FF 97  LDX $97FF,Y           
   $F34B: 20 85 C4  JSR SET_COCKPIT_LAMP_OFF
@@ -1058,7 +1058,7 @@ L_F9D1:
   $F9D8: 20 64 CD  JSR COMPUTE_MISSILE_LEAD_ANGLES
 L_F9DB:
   $F9DB: A9 00     LDA #$00              
-  $F9DD: 8D FF 05  STA $05FF             
+  $F9DD: 8D FF 05  STA IN_RECON_AREA     
   $F9E0: AD 85 81  LDA PLAYER_X_HI       
   $F9E3: CD 86 F1  CMP $F186             
   $F9E6: 90 17     BCC L_F9FF            
@@ -1070,7 +1070,7 @@ L_F9DB:
   $F9F5: CD 89 F1  CMP $F189             
   $F9F8: B0 05     BCS L_F9FF            
   $F9FA: A9 01     LDA #$01              
-  $F9FC: 8D FF 05  STA $05FF             
+  $F9FC: 8D FF 05  STA IN_RECON_AREA     
 L_F9FF:
   $F9FF: 4C 95 C8  JMP $C895             
 L_FA02:
@@ -1498,7 +1498,7 @@ MATH_MUL_COS_PITCH:
   $FD32: AD 69 82  LDA PLAYER_PITCH      
   $FD35: 85 A8     STA $A8               
   $FD37: 4C C2 38  JMP MATH_COS_MUL16    
-KEY_TOGGLE_SPEED_BRAKE:
+KEY_TOGGLE_BAY_DOORS:
   $FD3A: AD FA 83  LDA $83FA             
   $FD3D: 29 0C     AND #$0C              
   $FD3F: D0 1D     BNE L_FD5E            
@@ -1510,13 +1510,13 @@ KEY_TOGGLE_SPEED_BRAKE:
 L_FD4E:
   $FD4E: A9 00     LDA #$00              
   $FD50: 8D F0 83  STA BAY_DOOR_STATE    
-  $FD53: 20 5F FD  JSR MR_GET_BAY_DRAG   
+  $FD53: 20 5F FD  JSR RESET_TARGET_MODE_PHASE
   $FD56: AC 04 98  LDY $9804             
   $FD59: F0 03     BEQ L_FD5E            
   $FD5B: 4C 96 29  JMP $2996             
 L_FD5E:
   $FD5E: 60        RTS                   
-MR_GET_BAY_DRAG:
+RESET_TARGET_MODE_PHASE:
   $FD5F: A5 88     LDA TARGET_MODE_STATE 
   $FD61: C9 05     CMP #$05              
   $FD63: B0 03     BCS L_FD68            

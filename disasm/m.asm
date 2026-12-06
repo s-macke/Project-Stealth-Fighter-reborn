@@ -250,7 +250,7 @@ KEY_CYCLE_MFD:
 L_2874:
   $2874: 20 0F CD  JSR UPDATE_MFD_DISPLAY
   $2877: 60        RTS                   
-KEY_TOGGLE_GEAR:
+KEY_TOGGLE_SPEED_BRAKE:
   $2878: AD 51 81  LDA SPEED_BRAKE_STATE 
   $287B: F0 14     BEQ L_2891            
   $287D: AD 35 82  LDA PLAYER_Z_HI       
@@ -281,12 +281,12 @@ KEY_TOGGLE_HUD_MODE:
   $28A8: 49 01     EOR #$01              
   $28AA: 8D FF 04  STA $04FF             
   $28AD: 60        RTS                   
-KEY_TOGGLE_COMPASS_MODE:
-  $28AE: A5 E9     LDA $E9               
-  $28B0: 49 04     EOR #$04              
-  $28B2: 85 E9     STA $E9               
-  $28B4: 60        RTS                   
 KEY_TOGGLE_FLAPS:
+  $28AE: A5 E9     LDA FLAPS_STATE       
+  $28B0: 49 04     EOR #$04              
+  $28B2: 85 E9     STA FLAPS_STATE       
+  $28B4: 60        RTS                   
+KEY_TOGGLE_GEAR:
   $28B5: AD 35 82  LDA PLAYER_Z_HI       
   $28B8: D0 07     BNE L_28C1            
   $28BA: AD 09 82  LDA PLAYER_Z_LO       
@@ -306,7 +306,7 @@ L_28D3:
   $28D3: 8D F1 83  STA LANDING_GEAR_STATE
 L_28D6:
   $28D6: 60        RTS                   
-KEY_TOGGLE_BAY_DOORS:
+KEY_TOGGLE_TARGET_MODE:
   $28D7: AD EC 83  LDA ACTIVE_WEAPON     
   $28DA: F0 09     BEQ L_28E5            
   $28DC: C9 FF     CMP #$FF              
@@ -1206,7 +1206,7 @@ L_2F7B:
   $2F83: A0 00     LDY #$00              
   $2F85: B1 07     LDA ($07),Y           
   $2F87: 38        SEC                   
-  $2F88: E5 E9     SBC $E9               
+  $2F88: E5 E9     SBC FLAPS_STATE       
   $2F8A: 8D 16 BE  STA $BE16             
   $2F8D: CD 55 81  CMP AIRSPEED          
   $2F90: 90 4B     BCC UPDATE_ENGINE_AND_FUEL
@@ -1458,7 +1458,7 @@ L_3131:
   $3140: 18        CLC                   
   $3141: 69 00     ADC #$00              
   $3143: 18        CLC                   
-  $3144: 65 E9     ADC $E9               
+  $3144: 65 E9     ADC FLAPS_STATE       
   $3146: 18        CLC                   
   $3147: 6D F1 83  ADC LANDING_GEAR_STATE
   $314A: 18        CLC                   
@@ -1680,7 +1680,7 @@ L_32DD:
 L_32F1:
   $32F1: 18        CLC                   
   $32F2: A5 4E     LDA $4E               
-  $32F4: 65 E9     ADC $E9               
+  $32F4: 65 E9     ADC FLAPS_STATE       
   $32F6: 85 4E     STA $4E               
   $32F8: 90 02     BCC L_32FC            
   $32FA: E6 50     INC $50               

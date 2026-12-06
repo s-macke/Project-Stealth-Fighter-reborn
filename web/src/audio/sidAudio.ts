@@ -1,3 +1,4 @@
+import { playTitleScore, type TitleScore } from './titleMusic';
 /**
  * Authentic 3-Voice C64 SID Web Audio Synthesizer verified against `disasm/sb.asm`
  * ($C5D3-$C76E) & `disasm/n.asm` ($7BCF-$7C46):
@@ -135,6 +136,20 @@ export class SidAudioEngine {
       }
     }
     return this.ctx;
+  }
+
+  private stopScore?: () => void;
+
+  public startTitleMusic(score: TitleScore): void {
+    this.unlock();
+    if (this.ctx && this.master && !this.stopScore) {
+      this.stopScore = playTitleScore(this.ctx, this.master, score);
+    }
+  }
+
+  public stopTitleMusic(): void {
+    this.stopScore?.();
+    this.stopScore = undefined;
   }
 
   public unlock(): void {
@@ -474,6 +489,38 @@ export class SidAudioEngine {
     this.setVoice3({ stop });
     osc.start(now);
     osc.stop(now + duration + 0.01);
+  }
+
+  /** Web cockpit feedback. Keep mechanical sounds independent of the warning channel. */
+  public playCockpitCue(cue: 'gearDown' | 'gearUp' | 'bayOpen' | 'bayClose' | 'chaff' | 'flare' | 'pullUp' | 'search'): void {
+    const ctx = this.getRunningContext();
+    if (!ctx || !this.master) return;
+    const patterns: Record<typeof cue, [OscillatorType, number, number, number, number]> = {
+      gearDown: ['sawtooth', 150, 65, .36, 1],
+      gearUp: ['sawtooth', 65, 150, .36, 1],
+      bayOpen: ['triangle', 220, 460, .09, 2],
+      bayClose: ['triangle', 460, 220, .09, 2],
+      chaff: ['square', 680, 270, .035, 3],
+      flare: ['sawtooth', 1050, 170, .16, 1],
+      pullUp: ['square', 620, 1230, .13, 2],
+      search: ['triangle', 740, 740, .055, 1],
+    };
+    const [wave, start, end, duration, count] = patterns[cue];
+    const osc = ctx.createOscillator(), gain = ctx.createGain();
+    osc.type = wave;
+    for (let i = 0; i < count; i++) {
+      const t = ctx.currentTime + i * (duration + .055);
+      osc.frequency.setValueAtTime(start, t);
+      osc.frequency.exponentialRampToValueAtTime(end, t + duration);
+      gain.gain.setValueAtTime(.001, t);
+      gain.gain.linearRampToValueAtTime(.12, t + .008);
+      gain.gain.exponentialRampToValueAtTime(.001, t + duration);
+    }
+    osc.connect(gain);
+    gain.connect(this.master);
+    osc.onended = () => { osc.disconnect(); gain.disconnect(); };
+    osc.start();
+    osc.stop(ctx.currentTime + count * (duration + .055));
   }
 
   /** $7BCF (urgent: 4x ~2050 Hz sawtooth pulses) / $7BEC (lock: sustained ~858 Hz sawtooth) */

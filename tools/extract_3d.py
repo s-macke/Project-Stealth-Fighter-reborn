@@ -224,6 +224,63 @@ def decode_world_shared_vertices(w: bytes) -> list[list[int]]:
     return shared_v
 
 
+# LOD 0 wireframes with elevated mountain crests in the five original theaters.
+MOUNTAIN_MODELS = (
+    {0x2359, 0x23BD}, {0x2359, 0x23BD}, {0x22A7, 0x230E}, {0x2371}, {0x21EF, 0x2232},
+)
+
+
+def mountain_faces(mesh: dict[str, Any]) -> list[list[int]]:
+    """Construct Web collision slopes between adjacent wire spokes around each crest."""
+    vertices = mesh["vertices"]
+    faces = []
+    for peak, (x, y, z) in enumerate(vertices):
+        if z <= 0:
+            continue
+        rim = [b if a == peak else a for a, b in mesh["edges"] if peak in (a, b)]
+        rim.sort(key=lambda i: math.atan2(vertices[i][1] - y, vertices[i][0] - x))
+        for a, b in zip(rim, rim[1:] + rim[:1]):
+            ax, ay, _ = vertices[a]
+            bx, by, _ = vertices[b]
+            # Skip collinear spokes and sectors spanning more than half a turn.
+            if (ax - x) * (by - y) > (ay - y) * (bx - x):
+                faces.append([peak, a, b])
+    return faces
+
+
+def obstacle_roofs(mesh: dict[str, Any]) -> list[list[int]]:
+    """Approximate each raised wireframe component with its own solid footprint."""
+    vertices = mesh["vertices"]
+    neighbors = [set() for _ in vertices]
+    for a, b in mesh["edges"]:
+        if max(vertices[a][2], vertices[b][2]) > 0:
+            neighbors[a].add(b)
+            neighbors[b].add(a)
+    roofs = []
+    visited = set()
+    for start in range(len(vertices)):
+        if start in visited or not neighbors[start]:
+            continue
+        pending = [start]
+        component = []
+        while pending:
+            i = pending.pop()
+            if i in visited:
+                continue
+            visited.add(i)
+            component.append(vertices[i])
+            pending.extend(neighbors[i] - visited)
+        xs, ys, zs = zip(*component)
+        left, right, bottom, top = min(xs), max(xs), min(ys), max(ys)
+        # One-unit half-width keeps vertical aerials and masts collidable.
+        if left == right:
+            left, right = left - 1, right + 1
+        if bottom == top:
+            bottom, top = bottom - 1, top + 1
+        roofs.append([left, bottom, right, top, max(zs)])
+    return roofs
+
+
 def parse_world_models(
     extract_dir: Path,
     theater_idx: int,
@@ -317,12 +374,22 @@ def parse_world_models(
             label = f"Site #{target_idx}"
 
         lod_ptrs = [rd(p + 1 + 2 * k) | (rd(p + 2 + 2 * k) << 8) for k in range(4)]
-        seen_lp: set[int] = set()
+        mesh_indices: dict[int, int] = {}
+        lod_slots: list[dict[str, Any]] = []
         lods: list[dict[str, Any]] = []
         for lod_idx, lp in enumerate(lod_ptrs):
-            if lp < first_obj or lp >= base + pos or lp in seen_lp:
+            if lp < 0x100:
+                lod_slots.append({"kind": "hidden"})
                 continue
-            seen_lp.add(lp)
+            if lp < 0x200:
+                lod_slots.append({"kind": "point", "color": lp & 0xFF})
+                continue
+            if not first_obj <= lp < base + pos:
+                raise ValueError(f"{file_name} ${p:04X} LOD {lod_idx}: invalid mesh pointer ${lp:04X}")
+            mesh_index = mesh_indices.setdefault(lp, len(lods))
+            lod_slots.append({"kind": "mesh", "mesh_index": mesh_index})
+            if mesh_index < len(lods):
+                continue
             nv = rd(lp) + 1
             vids = [rd(lp + 1 + k) for k in range(nv)]
             verts = [shared_v[vid] for vid in vids]
@@ -374,6 +441,9 @@ def parse_world_models(
                 "header_byte": f"${hdr:02X}",
                 "target_index": target_idx,
                 "name": label,
+                "lod_slots": lod_slots,
+                **({"mountain_faces": mountain_faces(lods[0])} if p in MOUNTAIN_MODELS[theater_idx]
+                   else {"obstacle_roofs": obstacle_roofs(lods[0])} if lods else {}),
                 "lods": lods,
             }
         )

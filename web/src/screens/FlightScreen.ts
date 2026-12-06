@@ -16,6 +16,7 @@ import {
 } from '../sim/combatAndStealth';
 import {
   altitudeFeet,
+  C64_TICKS_PER_SEC,
   stepFlightPhysics,
   triggerEjection,
   wrapWorldCoord,
@@ -31,6 +32,9 @@ import {
 } from '../sim/simState';
 import type { FlightOutcomeReport, GeneratedMission } from '../state/types';
 
+import type { SolidScene } from '../sim/solidScene';
+import { readPad, type PadInput } from '../sim/gamepad';
+
 export class FlightScreen {
   private state: FlightSimState;
   private input: SimInputState = {
@@ -42,7 +46,12 @@ export class FlightScreen {
     throttleDown: false,
     fireCannon: false,
   };
+  private padPrevious?: PadInput;
+  private padId?: string;
+  private heardBayOpen = false;
   private endDelay = 0;
+  private cameraTriggerHeld = false;
+  private cameraRepeatTime = 0;
 
   constructor(
     private assets: GameAssets,
@@ -71,6 +80,8 @@ export class FlightScreen {
 
   /** Clears all held flight control keys (called on window blur, visibilitychange, pause, help modal). */
   public resetInput(): void {
+    this.padPrevious = undefined;
+    this.padId = undefined;
     this.input.pitchUp = false;
     this.input.pitchDown = false;
     this.input.rollLeft = false;
@@ -78,6 +89,7 @@ export class FlightScreen {
     this.input.throttleUp = false;
     this.input.throttleDown = false;
     this.input.fireCannon = false;
+    this.cameraTriggerHeld = false;
   }
 
   public getTelemetrySummary(): string {
@@ -177,7 +189,14 @@ export class FlightScreen {
       return;
     }
 
+    this.handleAction(code, e.shiftKey);
+  }
+
+  private handleAction(code: string, shiftKey = false): void {
+    const s = this.state;
     if (code === 'Space' || code === 'Enter') {
+      this.cameraTriggerHeld = this.assets.weapons[s.bays[s.activeBay].weaponId]?.category === 'camera';
+      this.cameraRepeatTime = 0;
       fireActiveBayWeapon(this.assets, s, {
         onWeaponFire: (kind) => {
           if (kind === 'cannon') this.audio.playCannonBurst();
@@ -188,6 +207,7 @@ export class FlightScreen {
       });
       this.syncSelectedWeaponType();
     } else if (code === 'Tab' || code === 'KeyN') {
+      this.cameraTriggerHeld = false;
       s.activeBay = (s.activeBay + 1) % 4;
       this.syncSelectedWeaponType();
       const b = s.bays[s.activeBay];
@@ -201,29 +221,30 @@ export class FlightScreen {
       } else {
         s.bayDoorsOpen = !s.bayDoorsOpen;
         s.bayDoorTimer = s.bayDoorsOpen ? 999 : 0;
-        s.hudMessage = s.bayDoorsOpen ? 'WEAPONS BAY OPEN (+6 RCS!)' : 'WEAPONS BAY CLOSED';
+        s.hudMessage = s.bayDoorsOpen ? 'WEAPONS BAY OPEN' : 'WEAPONS BAY CLOSED';
       }
       s.hudMessageTimer = 2.0;
-      this.audio.playBeep(520, 0.06);
+
     } else if (code === 'KeyG') {
       if (!s.onGround) {
         if (!s.gearDown && s.airspeed >= 28) {
           s.hudMessage = 'TOO FAST TO EXTEND GEAR (< 280 KTS)';
         } else {
           s.gearDown = !s.gearDown;
+          this.audio.playCockpitCue(s.gearDown ? 'gearDown' : 'gearUp');
           s.hudMessage = s.gearDown ? 'LANDING GEAR EXTENDED' : 'LANDING GEAR RETRACTED';
         }
         s.hudMessageTimer = 2.0;
-        this.audio.playBeep(480, 0.07);
+
       }
     } else if (code === 'KeyF') {
       s.flapsDown = !s.flapsDown;
-      s.hudMessage = s.flapsDown ? 'FLAPS DEPLOYED (+3 RCS)' : 'FLAPS RETRACTED';
+      s.hudMessage = s.flapsDown ? 'FLAPS DEPLOYED' : 'FLAPS RETRACTED';
       s.hudMessageTimer = 2.0;
       this.audio.playBeep(540, 0.06);
     } else if (code === 'KeyB') {
       s.speedBrake = !s.speedBrake;
-      s.hudMessage = s.speedBrake ? 'SPEED / WHEEL BRAKE ON (+3 RCS)' : 'SPEED / WHEEL BRAKE OFF';
+      s.hudMessage = s.speedBrake ? 'SPEED / WHEEL BRAKE ON' : 'SPEED / WHEEL BRAKE OFF';
       s.hudMessageTimer = 2.0;
       this.audio.playBeep(500, 0.06);
     } else if (code === 'KeyU') {
@@ -242,7 +263,7 @@ export class FlightScreen {
         s.hudMessageTimer = 2.5;
         this.audio.playEngineSpool(s.engineRunning);
       }
-    } else if (code === 'KeyE' && e.shiftKey) {
+    } else if (code === 'KeyE' && shiftKey) {
       triggerEjection(this.assets, s);
       this.audio.playExplosion();
     } else if (code === 'KeyE') {
@@ -274,7 +295,7 @@ export class FlightScreen {
         s.effects.push({ x: s.x, y: s.y, z: s.z, age: 0, duration: 1.8, kind: 'chaff' });
         s.hudMessage = `CHAFF DISPENSED (${s.chaffCount} LEFT)`;
         s.hudMessageTimer = 2.0;
-        this.audio.playBeep(920, 0.05);
+        this.audio.playCockpitCue('chaff');
       }
     } else if (code === 'KeyV') {
       if (s.flareCount > 0) {
@@ -283,7 +304,7 @@ export class FlightScreen {
         s.effects.push({ x: s.x, y: s.y, z: s.z, age: 0, duration: 1.8, kind: 'flare' });
         s.hudMessage = `FLARE DISPENSED (${s.flareCount} LEFT)`;
         s.hudMessageTimer = 2.0;
-        this.audio.playBeep(980, 0.05);
+        this.audio.playCockpitCue('flare');
       }
     } else if (code === 'KeyY') {
       if (s.decoyCount > 0 && !s.decoyActive) {
@@ -316,7 +337,7 @@ export class FlightScreen {
       s.hudMessage = s.targetMode === 'aa' ? 'TARGET MODE: AIR-TO-AIR' : 'TARGET MODE: AIR-TO-GROUND';
       s.hudMessageTimer = 2.0;
       this.audio.playBeep(760, 0.05);
-    } else if (code === 'BracketLeft' && e.shiftKey) {
+    } else if (code === 'BracketLeft' && shiftKey) {
       // Drop / reposition active INS Waypoint #1..#4 at current aircraft position
       const wp = s.waypoints[s.waypointIdx];
       wp.x = Math.round(wrapWorldCoord(s.x));
@@ -334,7 +355,7 @@ export class FlightScreen {
       s.hudMessageTimer = 2.4;
       this.audio.playBeep(740, 0.05);
     } else if (code === 'KeyT') {
-      cycleLockedTarget(s);
+      cycleLockedTarget(s, this.assets.weapons[s.bays[s.activeBay].weaponId]);
       this.audio.playBeep(780, 0.05);
     } else if (code === 'KeyK') {
       if (s.onGround || s.gearDown || s.rwrAlertLevel >= 2) {
@@ -402,6 +423,40 @@ export class FlightScreen {
     if (code === 'Equal' || code === 'NumpadAdd' || code === 'KeyQ') this.input.throttleUp = false;
     if (code === 'Minus' || code === 'NumpadSubtract' || code === 'KeyZ') this.input.throttleDown = false;
     if (code === 'KeyX') this.input.fireCannon = false;
+    if (code === 'Space' || code === 'Enter') this.cameraTriggerHeld = false;
+  }
+
+  private flightInput(): SimInputState {
+    let pad: Gamepad | null | undefined;
+    if (!this.state.paused && document.hasFocus() && document.getElementById('help-modal')?.classList.contains('hidden')) {
+      try {
+        pad = Array.from(navigator.getGamepads?.() ?? []).find(p => p?.connected);
+      } catch {
+        // Embedded browsers can disable gamepads with a Permissions Policy.
+      }
+    }
+    const previous = this.padPrevious;
+    if (!pad) {
+      if (previous?.release) this.cameraTriggerHeld = false;
+      this.padPrevious = undefined;
+      this.padId = undefined;
+      return this.input;
+    }
+    const current = readPad(pad);
+    const sameDevice = this.padId === pad.id && previous !== undefined;
+    if (sameDevice) {
+      if (current.target && !previous.target) this.handleAction('KeyT');
+      if (current.bay && !previous.bay) this.handleAction('KeyN');
+      if (current.release && !previous.release) this.handleAction('Space');
+      if (!current.release && previous.release) this.cameraTriggerHeld = false;
+    }
+    this.padPrevious = current;
+    this.padId = pad.id;
+    return {
+      ...this.input, analogRoll: current.roll, analogPitch: current.pitch,
+      analogThrottle: sameDevice && current.throttle !== previous.throttle ? current.throttle : undefined,
+      fireCannon: this.input.fireCannon || current.cannon,
+    };
   }
 
   public updateAndRender(
@@ -409,17 +464,27 @@ export class FlightScreen {
     w: number,
     h: number,
     dt: number,
-    drawDistance: DrawDistanceMode = 'extended'
+    drawDistance: DrawDistanceMode = 'extended',
+    solid?: SolidScene
   ): void {
     const s = this.state;
 
     if (!s.ended) {
-      stepFlightPhysics(this.assets, s, this.input, dt, {
+      const controls = this.flightInput();
+      stepFlightPhysics(this.assets, s, controls, dt, {
         onExplosion: () => this.audio.playExplosion(),
-        onAlert: () => this.audio.playSamAlert(false),
+        onAlert: () => this.audio.playBeep(520, .15),
+        onPullUp: () => this.audio.playCockpitCue('pullUp'),
         onTouchdown: () => this.audio.playTouchdownScreech(),
       });
-      stepCombatAndStealth(this.assets, s, dt, this.input.fireCannon, {
+      if (this.cameraTriggerHeld && !s.paused && s.cameraFilm > 0) {
+        this.cameraRepeatTime += dt * s.timeCompression;
+        while (this.cameraRepeatTime >= 1 / C64_TICKS_PER_SEC) {
+          this.cameraRepeatTime -= 1 / C64_TICKS_PER_SEC;
+          fireActiveBayWeapon(this.assets, s);
+        }
+      }
+      stepCombatAndStealth(this.assets, s, dt, controls.fireCannon, {
         onWeaponFire: (kind) => {
           if (kind === 'cannon') this.audio.playCannonBurst();
           else if (kind === 'bomb') this.audio.playBombDrop();
@@ -428,8 +493,13 @@ export class FlightScreen {
         },
         onExplosion: () => this.audio.playExplosion(),
         onSamAlert: (urgent) => this.audio.playSamAlert(urgent),
+        onRadarSearch: () => this.audio.playCockpitCue('search'),
         onHitPlayer: () => this.audio.playExplosion(),
       });
+      if (this.heardBayOpen !== s.bayDoorsOpen) {
+        this.heardBayOpen = s.bayDoorsOpen;
+        this.audio.playCockpitCue(s.bayDoorsOpen ? 'bayOpen' : 'bayClose');
+      }
       this.audio.updateEngine(s.engineRunning ? s.engineState : 0, s.airspeed, s.paused);
     } else {
       this.audio.updateEngine(0, 0, true);
@@ -444,6 +514,7 @@ export class FlightScreen {
           pilotStatus: s.endPilotStatus,
           endReason: s.endReason,
           primaryDestroyed: s.primaryDestroyed,
+          returnedReconFilm: s.onGround ? s.reconTargetFilm : 0,
           groundKills: s.groundKills,
           airKills: s.airKills,
           friendlyHits: s.friendlyHits,
@@ -457,7 +528,7 @@ export class FlightScreen {
       }
     }
 
-    render3DViewport(ctx, this.assets, s, w, h, drawDistance);
+    render3DViewport(ctx, this.assets, s, w, h, drawDistance, solid);
     renderCockpit(ctx, this.assets, s, w, h);
 
     if (s.ended) {

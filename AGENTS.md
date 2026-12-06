@@ -49,12 +49,12 @@ All tools in `tools/` use only the Python 3 standard library (zero external depe
     - `python3 tools/disasm6502.py --module st --start 0x0900 --end 0x09A0` — inspect a code range
     - `python3 tools/disasm6502.py --all-modules --out-dir disasm` — regenerate all 19 annotated listings using `disasm/symbols/*.json`
 - **[`tools/extract_3d.py`](tools/extract_3d.py)** — 3D enemy aircraft (`za`–`zm`) & theater ground/airport/ship/landscape (`w0`–`w4`) decoder, JSON/OBJ exporter, and wireframe preview renderer.
-  - Decodes all 13 aircraft models (LOD 0 & LOD 1) plus all 112 theater ground/airport/ship/landscape 3D objects across `w0`–`w4` (labeled from `j0`–`j4`) per [`docs/3D_MODELS.md`](docs/3D_MODELS.md).
+  - Decodes all 13 aircraft models (LOD 0 & LOD 1) plus all 122 theater ground/airport/ship/landscape 3D objects across `w0`–`w4` (labeled from `j0`–`j4`) per [`docs/3D_MODELS.md`](docs/3D_MODELS.md).
   - Examples:
     - `python3 tools/extract_3d.py --list` — list all 13 aircraft and all 5 theaters' 3D ground object summaries
-    - `python3 tools/extract_3d.py --all --out build/models --render build/images/models` — export `aircraft.json`, `world_objects.json`, 138 Wavefront `.obj` files, and 19 wireframe preview PNGs
-- **[`tools/extract_world.py`](tools/extract_world.py)** — Theater world tilemap (`w0`–`w4`, `j0`–`j4`, `f0`–`f4`), target/runway placement table & math lookup-table (`lt`, `mt`, `ld`, 31 cockpit lamps) extractor and tactical map PNG renderer.
-  - Decodes all 5 theaters' 32×32 tilemaps, per-cell destruction bitmasks, 36 tile definitions (Pass 1 & Pass 2 4-byte 3D placement records with exact 1:1 `offset_xyz` world coordinates + water/crash flags), 40 target sites, 12 runways/carriers, plus `lt` (`LOG2`/`EXP2` relocated to `$0900`), `mt` (`ATAN`/`ABS_SIN`/`TAN`/throttle/LOD), `ld` (`$0200–$07FF` constant tails), and 31 cockpit warning lamp coordinates per [`docs/THEATER_FORMAT.md`](docs/THEATER_FORMAT.md).
+    - `python3 tools/extract_3d.py --all --out build/models --render build/images/models` — export `aircraft.json`, `world_objects.json`, 148 Wavefront `.obj` files, and 19 wireframe preview PNGs
+- **[`tools/extract_world.py`](tools/extract_world.py)** — Theater world tilemap (`w0`–`w4`, `j0`–`j4`, `f0`–`f4`), target/runway placement table & math lookup-table (`lt`, `mt`, `ld`, 33 cockpit lamps) extractor and tactical map PNG renderer.
+  - Decodes all 5 theaters' 32×32 tilemaps, per-cell destruction bitmasks, 36 tile definitions (Pass 1 & Pass 2 4-byte 3D placement records with exact 1:1 `offset_xyz` world coordinates + water/crash flags), 40 target sites, 12 runways/carriers, plus `lt` (`LOG2`/`EXP2` relocated to `$0900`), `mt` (`ATAN`/`ABS_SIN`/`TAN`/throttle/LOD), `ld` (`$0200–$07FF` constant tails), and 33 cockpit warning lamp coordinates per [`docs/THEATER_FORMAT.md`](docs/THEATER_FORMAT.md).
   - Examples:
     - `python3 tools/extract_world.py --list` — print summary of all 5 theaters and math tables
     - `python3 tools/extract_world.py --all --out build/world --render build/images/maps` — export `theaters.json`, `math_tables.json`, and 10 clean/annotated 512×512 tactical map PNGs
