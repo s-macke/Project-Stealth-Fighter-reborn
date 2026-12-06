@@ -57,7 +57,12 @@ export class TitleScreen {
     });
     const go = () => {
       this.audio.unlock();
-      this.audio.playBeep(820, 0.06);
+      // Play authentic C64 Song B ($0809) jet fly-off & closing fanfare when leaving the title screen!
+      if (this.phase === 'parallax' || this.audio.isAudioRunning()) {
+        this.audio.playTitleExitStinger(this.assets.titleScore);
+      } else {
+        this.audio.playBeep(820, 0.06);
+      }
       this.onContinue();
     };
     const hint = this.overlay.querySelector('#title-start-hint');
@@ -86,7 +91,11 @@ export class TitleScreen {
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
       this.audio.unlock();
-      this.audio.playBeep(820, 0.06);
+      if (this.phase === 'parallax' || this.audio.isAudioRunning()) {
+        this.audio.playTitleExitStinger(this.assets.titleScore);
+      } else {
+        this.audio.playBeep(820, 0.06);
+      }
       this.onContinue();
     } else if (e.key.toLowerCase() === 'f') {
       e.preventDefault();
@@ -230,21 +239,25 @@ export class TitleScreen {
     if (this.phase === 'boot1' && this.elapsed > 4.2) {
       this.phase = 'boot2';
       this.elapsed = 0;
+      this.audio.playBootChime(this.assets.titleScore);
     } else if (this.phase === 'boot2' && this.elapsed > 6.8) {
       this.phase = 'blueprint';
       this.elapsed = 0;
+      this.audio.playBootChime(this.assets.titleScore);
     } else if (this.phase === 'blueprint' && this.elapsed > 6.5) {
       this.phase = 'logo';
       this.elapsed = 0;
     } else if (this.phase === 'logo' && this.elapsed > 2.8) {
       this.phase = 'parallax';
       this.elapsed = 0;
+      if (this.audio.isAudioRunning()) this.playMusic();
     } else if (this.phase === 'parallax' && this.elapsed > 14.0) {
       this.phase = 'copyright';
       this.elapsed = 0;
     } else if (this.phase === 'copyright' && this.elapsed > 4.5) {
       this.phase = this.assets.c64Texts ? 'boot1' : 'blueprint';
       this.elapsed = 0;
+      this.audio.playBootChime(this.assets.titleScore);
     }
 
     ctx.imageSmoothingEnabled = false;

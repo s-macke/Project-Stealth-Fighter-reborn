@@ -593,6 +593,7 @@ export class FlightScreen {
     const s = this.state;
 
     if (!s.ended) {
+      const wasEngineRunning = s.engineRunning;
       const controls = this.flightInput();
       stepFlightPhysics(this.assets, s, controls, dt, {
         onExplosion: () => this.audio.playExplosion(),
@@ -600,11 +601,17 @@ export class FlightScreen {
         onPullUp: () => this.audio.playCockpitCue('pullUp'),
         onTouchdown: () => this.audio.playTouchdownScreech(),
       });
+      if (wasEngineRunning && !s.engineRunning) {
+        // Trigger authentic C64 spin-down sound on mid-air fuel flameout or crippled-hit engine loss
+        this.audio.playEngineSpool(false);
+      }
       if (this.cameraTriggerHeld && !s.paused && s.cameraFilm > 0) {
         this.cameraRepeatTime += dt * s.timeCompression;
         while (this.cameraRepeatTime >= 1 / C64_TICKS_PER_SEC) {
           this.cameraRepeatTime -= 1 / C64_TICKS_PER_SEC;
-          fireActiveBayWeapon(this.assets, s);
+          fireActiveBayWeapon(this.assets, s, {
+            onWeaponFire: () => this.audio.playBeep(920, 0.05),
+          });
         }
       }
       stepCombatAndStealth(this.assets, s, dt, controls.fireCannon, {
@@ -616,7 +623,9 @@ export class FlightScreen {
         },
         onExplosion: () => this.audio.playExplosion(),
         onSamAlert: (urgent) => this.audio.playSamAlert(urgent),
-        onRadarSearch: () => this.audio.playCockpitCue('search'),
+        onRadarInRange: () => this.audio.playRwrPing(false),
+        onRadarSearch: () => this.audio.playRwrPing(true),
+        onRadarClear: () => this.audio.silenceVoice3(),
         onHitPlayer: () => this.audio.playExplosion(),
       });
       if (this.heardBayOpen !== s.bayDoorsOpen) {

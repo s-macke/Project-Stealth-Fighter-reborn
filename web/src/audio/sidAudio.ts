@@ -1,4 +1,4 @@
-import { playTitleScore, type TitleScore } from './titleMusic';
+import { playSidFramesOnce, playTitleScore, type TitleScore } from './titleMusic';
 /**
  * Authentic 3-Voice C64 SID Web Audio Synthesizer verified against `disasm/sb.asm`
  * ($C5D3-$C76E) & `disasm/n.asm` ($7BCF-$7C46):
@@ -169,6 +169,11 @@ export class SidAudioEngine {
   }
 
   private stopScore?: () => void;
+  private stopStinger?: () => void;
+
+  public isAudioRunning(): boolean {
+    return this.ctx?.state === 'running' && !this.muted;
+  }
 
   public startTitleMusic(score: TitleScore): void {
     this.unlock();
@@ -181,6 +186,29 @@ export class SidAudioEngine {
   public stopTitleMusic(): void {
     this.stopScore?.();
     this.stopScore = undefined;
+  }
+
+  /** Plays the authentic 3rd `ms` track (`$080C`, 77-frame classified teletype/page-scroll chime). */
+  public playBootChime(score: TitleScore): void {
+    if (!score.boot_chime?.length || this.muted) return;
+    const ctx = this.ensureContext();
+    const dest = this.musicGain ?? this.master;
+    if (!ctx || !dest || ctx.state !== 'running') return;
+    this.stopStinger?.();
+    this.stopStinger = playSidFramesOnce(ctx, dest, score.boot_chime, score.hz);
+  }
+
+  /** Plays authentic `Song B` (`$0809`, 298-frame jet afterburner fly-off + 3-note closing fanfare). */
+  public playTitleExitStinger(score: TitleScore): void {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    const dest = this.musicGain ?? this.master;
+    if (!ctx || !dest || ctx.state !== 'running') return;
+    const songB = score.song_b?.length ? score.song_b : score.frames.slice(score.transition);
+    if (!songB.length) return;
+    this.stopTitleMusic();
+    this.stopStinger?.();
+    this.stopStinger = playSidFramesOnce(ctx, dest, songB, score.hz);
   }
 
   public unlock(): void {
@@ -250,6 +278,7 @@ export class SidAudioEngine {
     this.engineGain.gain.setTargetAtTime(vol, now, 0.05);
   }
 
+  /** Authentic C64 Voice 1 turbine spool-up (`$C5D3`: 1,924 -> 3,834 Hz sawtooth whine) & spin-down (`$C6D0`). */
   public playEngineSpool(spoolUp: boolean): void {
     const ctx = this.getRunningContext();
     if (!ctx || !this.master) return;
@@ -257,10 +286,18 @@ export class SidAudioEngine {
     const osc = ctx.createOscillator();
     const g = ctx.createGain();
     osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(spoolUp ? 95 : 260, now);
-    osc.frequency.exponentialRampToValueAtTime(spoolUp ? 280 : 65, now + 0.55);
-    g.gain.setValueAtTime(0.14, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.58);
+    if (spoolUp) {
+      osc.frequency.setValueAtTime(1924, now);
+      osc.frequency.exponentialRampToValueAtTime(3834, now + 2.4);
+      g.gain.setValueAtTime(0.004, now);
+      g.gain.linearRampToValueAtTime(0.09, now + 1.4);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 2.6);
+    } else {
+      osc.frequency.setValueAtTime(3834, now);
+      osc.frequency.exponentialRampToValueAtTime(1400, now + 1.8);
+      g.gain.setValueAtTime(0.08, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 1.9);
+    }
     osc.connect(g);
     g.connect(this.master);
     osc.onended = () => {
@@ -268,7 +305,7 @@ export class SidAudioEngine {
       g.disconnect();
     };
     osc.start(now);
-    osc.stop(now + 0.6);
+    osc.stop(now + (spoolUp ? 2.65 : 1.95));
   }
 
   public stopEngine(): void {
@@ -314,7 +351,7 @@ export class SidAudioEngine {
 
   // ---- Voice 2: Authentic C64 Weapons, Explosions & Touchdown ----
 
-  /** $C708: 20mm Vulcan Cannon — 14.7 Hz narrow pulse wave machine-gun buzz */
+  /** $C708: 20mm Vulcan Cannon — 14.7 Hz narrow pulse wave machine-gun buzz (~0.36s C64 burst) */
   public playCannonBurst(): void {
     const ctx = this.getRunningContext();
     if (!ctx || !this.master) return;
@@ -323,10 +360,10 @@ export class SidAudioEngine {
     const g = ctx.createGain();
     if (this.narrowPulseWave) osc.setPeriodicWave(this.narrowPulseWave);
     else osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(15.0, now);
+    osc.frequency.setValueAtTime(14.7, now);
     g.gain.setValueAtTime(0.28, now);
-    g.gain.setValueAtTime(0.26, now + 0.08);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+    g.gain.setValueAtTime(0.26, now + 0.28);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
     osc.connect(g);
     g.connect(this.master);
 
@@ -345,10 +382,10 @@ export class SidAudioEngine {
     };
     this.setVoice2({ stop });
     osc.start(now);
-    osc.stop(now + 0.15);
+    osc.stop(now + 0.38);
   }
 
-  /** $7C16: Missile Launch — 24-frame alternating-pitch SID noise rocket sweep */
+  /** $7C16: Missile Launch — 24-frame 10:1 alternating-pitch SID noise rocket sweep + 1.1s release tail */
   public playMissileLaunch(): void {
     const ctx = this.getRunningContext();
     if (!ctx || !this.master || !this.noiseBuffer) return;
@@ -356,14 +393,18 @@ export class SidAudioEngine {
     const src = ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
     src.loop = true;
-    // Alternating high/low SID noise rate sweep
-    for (let i = 0; i < 12; i++) {
-      const t = now + i * 0.032;
-      src.playbackRate.setValueAtTime(i % 2 === 0 ? 0.95 - i * 0.05 : 0.35 - i * 0.015, t);
+    // Authentic C64 24-frame alternating high hiss ($FE->$F4) / low rumble ($19->$0E, ~10:1 ratio)
+    for (let i = 0; i < 24; i++) {
+      const t = now + i * 0.02;
+      src.playbackRate.setValueAtTime(
+        i % 2 === 0 ? Math.max(0.4, 1.35 - i * 0.02) : Math.max(0.08, 0.14 - i * 0.002),
+        t
+      );
     }
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.32, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+    g.gain.setValueAtTime(0.26, now + 0.48);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 1.18);
     src.connect(g);
     g.connect(this.master);
 
@@ -382,10 +423,10 @@ export class SidAudioEngine {
     };
     this.setVoice2({ stop });
     src.start(now, Math.random() * 1.5);
-    src.stop(now + 0.44);
+    src.stop(now + 1.2);
   }
 
-  /** $C72A: Bomb / Weapon Drop — 40-frame oscillating downward triangle sweep */
+  /** $C72A: Bomb / Glide-Bomb Drop — 40-frame (0.80s) oscillating downward triangle sweep (316/271 -> 35 Hz) */
   public playBombDrop(): void {
     const ctx = this.getRunningContext();
     if (!ctx || !this.master) return;
@@ -393,12 +434,13 @@ export class SidAudioEngine {
     const osc = ctx.createOscillator();
     const g = ctx.createGain();
     osc.type = 'triangle';
-    for (let i = 0; i < 14; i++) {
-      const baseHz = Math.max(90, 480 - i * 28);
-      osc.frequency.setValueAtTime(i % 2 === 0 ? baseHz + 45 : baseHz - 25, now + i * 0.035);
+    for (let i = 0; i < 40; i++) {
+      const baseHz = Math.max(35, 316 - i * 7.2);
+      osc.frequency.setValueAtTime(i % 2 === 0 ? baseHz : Math.max(30, baseHz - 45), now + i * 0.02);
     }
     g.gain.setValueAtTime(0.24, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.52);
+    g.gain.setValueAtTime(0.20, now + 0.65);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.82);
     osc.connect(g);
     g.connect(this.master);
 
@@ -417,10 +459,10 @@ export class SidAudioEngine {
     };
     this.setVoice2({ stop });
     osc.start(now);
-    osc.stop(now + 0.54);
+    osc.stop(now + 0.84);
   }
 
-  /** $7C22: Explosion — deep low-clocked SID noise rumble (FREQ=$0202, long release) */
+  /** $7C22: Explosion — deep low-clocked SID noise rumble (0.48s gate + 1.05s release tail) */
   public playExplosion(): void {
     const ctx = this.getRunningContext();
     if (!ctx || !this.master || !this.noiseBuffer) return;
@@ -428,13 +470,13 @@ export class SidAudioEngine {
     const src = ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
     src.loop = true;
-    src.playbackRate.setValueAtTime(0.18, now);
-    src.playbackRate.exponentialRampToValueAtTime(0.055, now + 0.65);
+    src.playbackRate.setValueAtTime(0.16, now);
+    src.playbackRate.exponentialRampToValueAtTime(0.045, now + 1.2);
 
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.45, now);
-    g.gain.setValueAtTime(0.36, now + 0.35);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.78);
+    g.gain.setValueAtTime(0.36, now + 0.48);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 1.5);
     src.connect(g);
     g.connect(this.master);
 
@@ -453,41 +495,53 @@ export class SidAudioEngine {
     };
     this.setVoice2({ stop });
     src.start(now, Math.random() * 1.5);
-    src.stop(now + 0.8);
+    src.stop(now + 1.55);
   }
 
-  /** $C732: Touchdown Tire Screech — 17-frame alternating high-pitched triangle chirp */
+  /** $C732: Touchdown Tire Screech — 17-frame (0.34s) SID ring-modulated (`CTRL=$15`) triangle chirp */
   public playTouchdownScreech(): void {
     const ctx = this.getRunningContext();
     if (!ctx || !this.master) return;
     const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const g = ctx.createGain();
-    osc.type = 'triangle';
-    for (let i = 0; i < 8; i++) {
-      osc.frequency.setValueAtTime(i % 2 === 0 ? 2550 - i * 80 : 1480 - i * 50, now + i * 0.032);
+    const carrier = ctx.createOscillator();
+    const mod = ctx.createOscillator();
+    const ringGain = ctx.createGain();
+    const outGain = ctx.createGain();
+    carrier.type = 'triangle';
+    mod.type = 'square';
+    mod.frequency.setValueAtTime(240, now);
+    // Exact C64 17-frame stepping: 2616->2511 Hz / 1473->1368 Hz every 20ms
+    for (let i = 0; i < 17; i++) {
+      const step = Math.floor(i / 2);
+      carrier.frequency.setValueAtTime(i % 2 === 0 ? 2616 - step * 13 : 1473 - step * 13, now + i * 0.02);
     }
-    g.gain.setValueAtTime(0.22, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
-    osc.connect(g);
-    g.connect(this.master);
+    ringGain.gain.setValueAtTime(0, now);
+    outGain.gain.setValueAtTime(0.24, now);
+    outGain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+    carrier.connect(ringGain);
+    mod.connect(ringGain.gain);
+    ringGain.connect(outGain);
+    outGain.connect(this.master);
 
     const stop = () => {
-      try {
-        osc.stop();
-      } catch {
-        // ignore
-      }
-      osc.disconnect();
-      g.disconnect();
+      try { carrier.stop(); } catch { /* ignore */ }
+      try { mod.stop(); } catch { /* ignore */ }
+      carrier.disconnect();
+      mod.disconnect();
+      ringGain.disconnect();
+      outGain.disconnect();
     };
-    osc.onended = () => {
-      osc.disconnect();
-      g.disconnect();
+    carrier.onended = () => {
+      carrier.disconnect();
+      mod.disconnect();
+      ringGain.disconnect();
+      outGain.disconnect();
     };
     this.setVoice2({ stop });
-    osc.start(now);
-    osc.stop(now + 0.3);
+    carrier.start(now);
+    mod.start(now);
+    carrier.stop(now + 0.37);
+    mod.stop(now + 0.37);
   }
 
   // ---- Voice 3: Authentic C64 RWR/SAM Alerts & Soft Triangle Cockpit Pings ----
@@ -568,7 +622,18 @@ export class SidAudioEngine {
     osc.stop(now + count * (duration + .055));
   }
 
-  /** $7BCF (urgent: 4x ~2050 Hz sawtooth pulses) / $7BEC (lock: sustained ~858 Hz sawtooth) */
+  /** Authentic C64 Voice 3 two-pitch RWR ping: `$7BF9` 481 Hz (in range) vs `$7BFD` 1,443 Hz (detected). */
+  public playRwrPing(detected: boolean): void {
+    this.playBeep(detected ? 1443 : 481, 0.095);
+  }
+
+  /** Authentic C64 `SFX_SILENCE_VOICE3` (`sb.asm:$C766`): immediately cuts active RWR/SAM Voice 3 alarms on threat clear. */
+  public silenceVoice3(): void {
+    this.voice3Active?.stop();
+    this.voice3Active = null;
+  }
+
+  /** $7BCF (urgent: 4x ~2015 Hz sawtooth pulses, 1.96s) / $7BEC (lock: sustained ~827 Hz sawtooth, 1.60s) */
   public playSamAlert(urgent: boolean): void {
     const ctx = this.getRunningContext();
     if (!ctx || !this.master) return;
@@ -579,21 +644,21 @@ export class SidAudioEngine {
 
     let endTime: number;
     if (urgent) {
-      osc.frequency.setValueAtTime(2050, now);
+      osc.frequency.setValueAtTime(2015, now);
       g.gain.setValueAtTime(0.001, now);
       for (let i = 0; i < 4; i++) {
-        const t0 = now + i * 0.24;
+        const t0 = now + i * 0.49;
         g.gain.setValueAtTime(0.16, t0);
-        g.gain.setValueAtTime(0.16, t0 + 0.11);
-        g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.14);
+        g.gain.setValueAtTime(0.16, t0 + 0.25);
+        g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.28);
       }
-      endTime = now + 0.96;
+      endTime = now + 1.96;
     } else {
-      osc.frequency.setValueAtTime(858, now);
+      osc.frequency.setValueAtTime(827, now);
       g.gain.setValueAtTime(0.14, now);
-      g.gain.setValueAtTime(0.12, now + 0.55);
-      g.gain.exponentialRampToValueAtTime(0.001, now + 0.72);
-      endTime = now + 0.74;
+      g.gain.setValueAtTime(0.12, now + 1.45);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 1.6);
+      endTime = now + 1.62;
     }
 
     osc.connect(g);

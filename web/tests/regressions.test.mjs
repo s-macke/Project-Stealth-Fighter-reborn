@@ -1195,3 +1195,49 @@ test('Phase 2 C64 parity: c64_texts, doppler/pulse intel, bestScore reload, Offi
     else delete globalThis.localStorage;
   }
 });
+
+test('Phase 3 SID audio parity: $080C boot chime, Song B exit stinger, and 2-pitch RWR + Voice 3 silence callbacks', async () => {
+  const { TitleSynth } = await import('../src/audio/titleMusic.ts');
+  const { stepCombatAndStealth } = await import('../src/sim/combatAndStealth.ts');
+  const score = await asset('ms_sid_frames');
+
+  // 1. Hidden 3rd ms track ($080C boot chime) is captured and produces real SID waveform output
+  assert.ok(Array.isArray(score.boot_chime) && score.boot_chime.length >= 77);
+  const nonEmptyChime = score.boot_chime.filter(f => f.length > 0).length;
+  assert.ok(nonEmptyChime >= 40, `Expected active $080C SID writes, got ${nonEmptyChime}`);
+  const chimeBuf = new Float32Array(22050);
+  new TitleSynth({ hz: score.hz, frames: score.boot_chime, transition: 0 }, 22050).render(chimeBuf);
+  const chimePeak = chimeBuf.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+  assert.ok(chimePeak > 0.05, `Expected audible $080C chime output, peak=${chimePeak}`);
+
+  // 2. Standalone Song B ($0809) capture exists and renders audible fly-off + fanfare
+  const songB = score.song_b;
+  assert.ok(Array.isArray(songB) && songB.length >= 250);
+  const stingerBuf = new Float32Array(22050);
+  new TitleSynth({ hz: score.hz, frames: songB, transition: 0 }, 22050).render(stingerBuf);
+  const stingerPeak = stingerBuf.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+  assert.ok(stingerPeak > 0.05, `Expected audible Song B stinger, peak=${stingerPeak}`);
+
+  // 3. Two-pitch RWR callbacks (onRadarInRange -> onRadarClear) fire cleanly on entering/leaving radar range
+  const libyaMission = { ...mission, config: { ...mission.config, region: 1, tension: 1, enemyQuality: 0 } };
+  const s = createInitialFlightState(assets, libyaMission);
+  const radar = s.groundTargets.find(t => t.alive && t.isHostile && t.isSamSite && !t.samIsIr);
+  Object.assign(s, {
+    onGround: false, hasTakenOff: true, inFriendlyAirspace: false,
+    x: (radar.x + 5000) & 65535, y: radar.y, z: 60, gearDown: false, bayDoorsOpen: false, targetMode: 'ag',
+    rwrToneCooldown: 0,
+  });
+  const events = [];
+  stepCombatAndStealth(assets, s, 0.05, false, {
+    onRadarInRange: () => events.push('in_range'),
+    onRadarSearch: () => events.push('detected'),
+    onRadarClear: () => events.push('clear'),
+  });
+  assert.ok(events.includes('in_range') || events.includes('detected'), `Expected RWR ping, got ${JSON.stringify(events)}`);
+  // Move back to friendly airspace -> triggers onRadarClear (SFX_SILENCE_VOICE3)
+  s.inFriendlyAirspace = true;
+  stepCombatAndStealth(assets, s, 0.05, false, {
+    onRadarClear: () => events.push('clear'),
+  });
+  assert.ok(events.includes('clear'), `Expected onRadarClear callback, got ${JSON.stringify(events)}`);
+});

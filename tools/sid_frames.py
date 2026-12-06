@@ -138,6 +138,47 @@ def capture(program, title):
     raise ValueError('Missing end of title sequence')
 
 
+def capture_boot_chime(program, n_frames=85):
+    """Capture the 3rd `ms` audio cue (`$080C`, ~77 PAL frames classified teletype/page-scroll chime)."""
+    cpu = MusicCPU(program)
+    cpu.call(0x0800)
+    cpu.call(0x080C)
+    sub_frames = []
+    for _ in range(n_frames):
+        cpu.call(0x0803)
+        sub_frames.append(cpu.writes)
+        cpu.writes = []
+    return sub_frames
+
+
+def capture_song_b(program, n_frames=298):
+    """Capture standalone `Song B` (`$0809`: jet fly-off + 3-note closing fanfare), including
+    the SID register state initialized by `$0806` so it plays cleanly standalone."""
+    cpu = MusicCPU(program)
+    cpu.call(0x0800)
+    cpu.call(0x0806)
+    cpu.call(0x0803)
+    # Collapse initial SID state (master volume 119 + voice ADSR/control) into a compact prelude
+    sid_state = {}
+    for j in range(0, len(cpu.writes), 2):
+        sid_state[cpu.writes[j]] = cpu.writes[j + 1]
+    prelude = []
+    for reg, val in sorted(sid_state.items()):
+        prelude.extend((reg, val))
+    cpu.writes = []
+    cpu.call(0x0809)
+    sub_frames = []
+    for i in range(n_frames):
+        cpu.call(0x0803)
+        sub_frames.append(prelude + cpu.writes if i == 0 else cpu.writes)
+        cpu.writes = []
+    return sub_frames
+
+
 def export_music(directory: Path, destination: Path):
-    score = capture((directory / 'ms').read_bytes()[2:], (directory / 'tt').read_bytes()[2:])
+    ms_raw = (directory / 'ms').read_bytes()[2:]
+    tt_raw = (directory / 'tt').read_bytes()[2:]
+    score = capture(ms_raw, tt_raw)
+    score['boot_chime'] = capture_boot_chime(ms_raw)
+    score['song_b'] = capture_song_b(ms_raw)
     destination.write_text(json.dumps(score, separators=(',', ':')), encoding='utf-8')

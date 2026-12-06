@@ -3,6 +3,10 @@ export interface TitleScore {
   hz: number;
   frames: number[][];
   transition: number;
+  /** 3rd `ms` audio cue (`$080C`, 2-voice classified teletype/page-scroll chime) */
+  boot_chime?: number[][];
+  /** Standalone `$0809` Song B (298-frame jet afterburner fly-off + 3-note closing fanfare) */
+  song_b?: number[][];
 }
 
 const attackSeconds = [.002,.008,.016,.024,.038,.056,.068,.080,.100,.250,.500,.800,1,3,5,8];
@@ -56,8 +60,20 @@ export class TitleSynth {
           if (voice.level > sustain) voice.level = Math.max(sustain, voice.level - 1 / (time * this.sampleRate));
         }
         let wave = 0;
-        if (ctl & 128) wave = (voice.noise >>> 15) / 127.5 - 1;
-        else if (ctl & 64) wave = voice.phase < (this.regs[r+2] + ((this.regs[r+3] & 15) << 8)) / 4096 ? 1 : -1;
+        if (ctl & 128) {
+          // Authentic MOS 6581/8580 8-tap LFSR noise output (bits 20,18,14,11,9,5,2,0)
+          const n = voice.noise;
+          const out8 =
+            (((n >> 20) & 1) << 7) |
+            (((n >> 18) & 1) << 6) |
+            (((n >> 14) & 1) << 5) |
+            (((n >> 11) & 1) << 4) |
+            (((n >> 9) & 1) << 3) |
+            (((n >> 5) & 1) << 2) |
+            (((n >> 2) & 1) << 1) |
+            (n & 1);
+          wave = out8 / 127.5 - 1;
+        } else if (ctl & 64) wave = voice.phase < (this.regs[r+2] + ((this.regs[r+3] & 15) << 8)) / 4096 ? 1 : -1;
         else if (ctl & 16) {
           wave = 1 - 4 * Math.abs(voice.phase - .5);
           if ((ctl & 4) && this.voices[(v+2)%3].phase >= .5) wave = -wave;
@@ -67,6 +83,32 @@ export class TitleSynth {
       output[i] = mix * (this.regs[24] & 15) / 45;
     }
   }
+}
+
+/** Render a one-shot SID frame sequence (e.g. `$080C` boot chime or `$0809` Song B exit fanfare) into a buffer. */
+export function playSidFramesOnce(
+  ctx: AudioContext,
+  master: GainNode,
+  frames: number[][],
+  hz = 50
+): () => void {
+  if (!frames.length || ctx.state !== 'running') return () => {};
+  const durationSec = frames.length / hz;
+  const totalSamples = Math.max(1, Math.round(durationSec * ctx.sampleRate));
+  const synth = new TitleSynth({ hz, frames, transition: 0 }, ctx.sampleRate);
+  const buffer = ctx.createBuffer(1, totalSamples, ctx.sampleRate);
+  synth.render(buffer.getChannelData(0));
+  const source = ctx.createBufferSource();
+  source.buffer = buffer;
+  source.connect(master);
+  source.onended = () => {
+    try { source.disconnect(); } catch { /* ignore */ }
+  };
+  source.start(ctx.currentTime);
+  return () => {
+    try { source.stop(); } catch { /* ignore */ }
+    try { source.disconnect(); } catch { /* ignore */ }
+  };
 }
 
 export function playTitleScore(ctx: AudioContext, master: GainNode, score: TitleScore): () => void {
