@@ -59,10 +59,11 @@ All tools in `tools/` use only the Python 3 standard library (zero external depe
     - `python3 tools/extract_world.py --list` — print summary of all 5 theaters and math tables
     - `python3 tools/extract_world.py --all --out build/world --render build/images/maps` — export `theaters.json`, `math_tables.json`, and 10 clean/annotated 512×512 tactical map PNGs
 - **[`tools/extract_missions.py`](tools/extract_missions.py)** — Weapons, enemy aircraft/SAM stats, difficulty & theater airspace config extractor (`in`, `ai0`–`ai3`).
-  - Decodes all 18 internal-bay weapons (`$4048`), 15 enemy aircraft profiles (`$4392`), 9 SAM profiles (`$43FA`), 3 landing modes (`$3D79`), 9 tension×quality matrices (`$3D95`), friendly airspace boxes (`$3DE2`), and `ai0`–`ai3` per [`docs/GAMEPLAY_FORMULAS.md`](docs/GAMEPLAY_FORMULAS.md).
+  - Decodes all 18 internal-bay weapons (`$4048`), 15 enemy aircraft profiles (`$4392`), 9 enemy AAM profiles (`$43FA`), 17 ground SAM/radar systems (`$4436`), 5×27 ground site role bytes (`$42B5`), 3 landing modes (`$3D79`), 9 tension×quality matrices (`$3D95`), friendly airspace boxes (`$3DE2`), and `ai0`–`ai3` per [`docs/GAMEPLAY_FORMULAS.md`](docs/GAMEPLAY_FORMULAS.md).
   - Examples:
     - `python3 tools/extract_missions.py --list` — print summary of all 18 weapons and friendly airspace boxes
     - `python3 tools/extract_missions.py --all --out build/world` — export `weapons.json`, `enemies.json`, and `mission_configs.json`
+- **[`tools/sid_frames.py`](tools/sid_frames.py)** — 6502 instruction-level stepper for `data/extract/ms` + `data/extract/tt` capturing all 11,760 PAL SID register frames into `ms_sid_frames.json`.
 
 ## 4. Recommended Directory Layout for Future Work
 

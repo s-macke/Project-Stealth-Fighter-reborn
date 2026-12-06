@@ -48,6 +48,7 @@ export class FlightScreen {
   };
   private padPrevious?: PadInput;
   private padId?: string;
+  private padThrottleAnchor?: number;
   private heardBayOpen = false;
   private endDelay = 0;
   private cameraTriggerHeld = false;
@@ -82,6 +83,7 @@ export class FlightScreen {
   public resetInput(): void {
     this.padPrevious = undefined;
     this.padId = undefined;
+    this.padThrottleAnchor = undefined;
     this.input.pitchUp = false;
     this.input.pitchDown = false;
     this.input.rollLeft = false;
@@ -122,7 +124,7 @@ export class FlightScreen {
     const code = e.code;
     const key = e.key.toLowerCase();
 
-    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab', 'F1', 'F2', 'F3', 'F4'].includes(code)) {
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Enter', 'Tab', 'F1', 'F2', 'F3', 'F4'].includes(code)) {
       e.preventDefault();
     }
 
@@ -146,8 +148,15 @@ export class FlightScreen {
         this.resetInput();
         s.ended = true;
         s.endPilotStatus = 0;
-        s.endOutcomeCode = s.inFriendlyAirspace ? 0 : 1;
-        s.endReason = s.onGround ? 'MISSION CONCLUDED AT BASE' : 'MISSION ABORTED - RETURNED TO BASE';
+        // Full safe-base multiplier (outcome 0) requires actually being on the ground in friendly airspace;
+        // mid-air aborts receive partial/field outcome (1).
+        s.endOutcomeCode = s.onGround && s.inFriendlyAirspace ? 0 : 1;
+        s.endReason =
+          s.onGround && s.inFriendlyAirspace
+            ? 'MISSION CONCLUDED AT BASE'
+            : s.onGround
+              ? 'MISSION ABORTED ON HOSTILE GROUND'
+              : 'MISSION ABORTED IN FLIGHT';
         this.audio.playBeep(420, 0.08);
       }
       return;
@@ -440,6 +449,7 @@ export class FlightScreen {
       if (previous?.release) this.cameraTriggerHeld = false;
       this.padPrevious = undefined;
       this.padId = undefined;
+      this.padThrottleAnchor = undefined;
       return this.input;
     }
     const current = readPad(pad);
@@ -449,12 +459,26 @@ export class FlightScreen {
       if (current.bay && !previous.bay) this.handleAction('KeyN');
       if (current.release && !previous.release) this.handleAction('Space');
       if (!current.release && previous.release) this.cameraTriggerHeld = false;
+    } else {
+      this.padThrottleAnchor = current.throttle;
     }
     this.padPrevious = current;
     this.padId = pad.id;
+    let analogThrottle: number | undefined;
+    if (sameDevice && current.throttle !== undefined) {
+      if (this.padThrottleAnchor === undefined) {
+        this.padThrottleAnchor = current.throttle;
+      } else if (Math.abs(current.throttle - this.padThrottleAnchor) >= 0.015) {
+        this.padThrottleAnchor = current.throttle;
+        analogThrottle = current.throttle;
+      }
+    }
     return {
-      ...this.input, analogRoll: current.roll, analogPitch: current.pitch,
-      analogThrottle: sameDevice && current.throttle !== previous.throttle ? current.throttle : undefined,
+      ...this.input,
+      analogRoll: current.roll,
+      analogPitch: current.pitch,
+      analogThrottle,
+      analogThrottleDelta: current.throttleDelta,
       fireCannon: this.input.fireCannon || current.cannon,
     };
   }

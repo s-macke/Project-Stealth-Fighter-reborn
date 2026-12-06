@@ -273,9 +273,11 @@ export class PreFlightScreens {
             <li class="c64-menu-item" data-act="save">
               <span>2. SAVE THIS PILOT</span><span>Explicit Save Slot</span>
             </li>
-            <li class="c64-menu-item" data-act="quiz"><span>5. AIRCRAFT IDENTIFICATION</span></li>
             <li class="c64-menu-item" data-act="recall">
               <span>3. RECALL SAVED PILOT</span><span>Load Saved Slot</span>
+            </li>
+            <li class="c64-menu-item" data-act="quiz">
+              <span>5. AIRCRAFT IDENTIFICATION</span><span>3D Recognition</span>
             </li>
           </ul>`
         }
@@ -498,7 +500,7 @@ export class PreFlightScreens {
     choices.length = Math.min(4, choices.length);
     const answer = choices[Math.floor(Math.random() * choices.length)];
     this.overlay.innerHTML = `
-      <div class="c64-panel route-planner">
+      <div class="c64-panel route-planner aircraft-quiz">
         <canvas width="320" height="240" aria-label="Aircraft wireframe"></canvas>
         <div><h2>AIRCRAFT IDENTIFICATION</h2><p>Select the aircraft.</p>
           ${choices.map(c => `<button class="c64-btn" data-answer="${c.aircraft_id}">${escapeHtml(c.name)}</button>`).join(' ')}
@@ -508,7 +510,8 @@ export class PreFlightScreens {
       </div>`;
     const ctx = this.overlay.querySelector('canvas')!.getContext('2d')!;
     const mesh = answer.lods[1] ?? answer.lods[0];
-    const points = mesh.vertices.map(([x, y, z]) => [x * .9 + y * .44, y * .70 - z * .68 - x * .26]);
+    // +z is upward in aircraft.json; canvas Y subtracts py from 120, so +z must contribute positively to py.
+    const points = mesh.vertices.map(([x, y, z]) => [x * .9 + y * .44, y * .32 + z * .82 - x * .22]);
     const extent = Math.max(.001, ...points.flatMap(([x,y]) => [Math.abs(x)/146, Math.abs(y)/106]));
     ctx.strokeStyle = '#75cec8';
     ctx.beginPath();
@@ -521,12 +524,17 @@ export class PreFlightScreens {
     const buttons = this.overlay.querySelectorAll<HTMLButtonElement>('[data-answer]');
     buttons.forEach(button => button.onclick = () => {
       const correct = Number(button.dataset.answer) === answer.aircraft_id;
+      this.audio.playBeep(correct ? 880 : 320, 0.08);
       this.overlay.querySelector('[role=status]')!.textContent = correct ? 'Correct.' : `Aircraft identified as ${answer.name}.`;
       buttons.forEach(b => b.disabled = true);
       next.hidden = false;
     });
-    next.onclick = () => this.renderQuiz();
+    next.onclick = () => {
+      this.audio.playBeep(660, 0.05);
+      this.renderQuiz();
+    };
     this.overlay.querySelector('#quiz-done')?.addEventListener('click', () => {
+      this.audio.playBeep(520, 0.05);
       this.view = 'pilot_clipboard';
       this.renderUi();
     });
@@ -561,6 +569,7 @@ export class PreFlightScreens {
       }
       ctx.fillStyle = '#75ceff';
       for (const base of this.assets.theaters[region].runways) {
+        if (base.x === 0 && base.y === 0) continue;
         const { mx, my } = worldToMapPx(base.x, base.y);
         ctx.fillRect(mx - 3, my - 3, 6, 6);
       }
@@ -569,6 +578,31 @@ export class PreFlightScreens {
       ctx.fillRect(target.mx - 7, target.my - 1, 15, 3);
       ctx.fillRect(target.mx - 1, target.my - 7, 3, 15);
       const points = missionWaypoints(mission);
+      // Connect route leg order with toroidal wrapping: WP 3 -> WP 1 -> WP 4 -> WP 2
+      const legOrder = [2, 0, 3, 1];
+      ctx.save();
+      ctx.strokeStyle = 'rgba(157, 255, 166, 0.75)';
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash?.([5, 4]);
+      ctx.beginPath();
+      for (let step = 0; step < legOrder.length - 1; step++) {
+        const a = worldToMapPx(points[legOrder[step]].x, points[legOrder[step]].y);
+        const b = worldToMapPx(points[legOrder[step + 1]].x, points[legOrder[step + 1]].y);
+        let dx = b.mx - a.mx;
+        let dy = b.my - a.my;
+        if (dx > 256) dx -= 512;
+        else if (dx < -256) dx += 512;
+        if (dy > 256) dy -= 512;
+        else if (dy < -256) dy += 512;
+        ctx.moveTo(a.mx, a.my);
+        ctx.lineTo(a.mx + dx, a.my + dy);
+        if (a.mx + dx < 0 || a.mx + dx > 512 || a.my + dy < 0 || a.my + dy > 512) {
+          ctx.moveTo(b.mx - dx, b.my - dy);
+          ctx.lineTo(b.mx, b.my);
+        }
+      }
+      ctx.stroke();
+      ctx.restore();
       const controls = this.overlay.querySelector('.route-points')!;
       controls.replaceChildren();
       points.forEach((point, index) => {
@@ -580,17 +614,24 @@ export class PreFlightScreens {
         controls.append(button);
         const { mx, my } = worldToMapPx(point.x, point.y);
         ctx.fillStyle = index === selected ? '#fff' : '#9dffa6';
+        ctx.fillRect(mx - 2, my - 2, 5, 5);
         ctx.font = 'bold 15px monospace';
         ctx.strokeStyle = '#000';
-        ctx.strokeText(String(index + 1), mx + 4, my - 4);
-        ctx.fillText(String(index + 1), mx + 4, my - 4);
+        const lx = Math.min(496, Math.max(4, mx + 5));
+        const ly = Math.min(506, Math.max(16, my - 4));
+        ctx.strokeText(String(index + 1), lx, ly);
+        ctx.fillText(String(index + 1), lx, ly);
       });
     };
     canvas.onclick = event => {
       const rect = canvas.getBoundingClientRect();
+      // Account for object-fit: contain letterboxing when the canvas box is non-square.
+      const size = Math.min(rect.width, rect.height);
+      const ox = rect.left + (rect.width - size) * 0.5;
+      const oy = rect.top + (rect.height - size) * 0.5;
       const pixel = (offset: number, extent: number) => Math.max(0, Math.min(511, Math.floor(offset * 512 / extent)));
-      const x = pixel(event.clientX - rect.left, rect.width);
-      const y = pixel(event.clientY - rect.top, rect.height);
+      const x = pixel(event.clientX - ox, size);
+      const y = pixel(event.clientY - oy, size);
       mission.plannedWaypoints ??= [null, null, null, null];
       mission.plannedWaypoints[selected] = { x: (x * 128 - 1024) & 65535, y: ((511-y) * 128 - 1024) & 65535 };
       draw();

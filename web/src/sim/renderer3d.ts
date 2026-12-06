@@ -16,7 +16,7 @@
 import type { GameAssets, TheaterRunway, WorldObjectDef, WorldObjectLod } from '../assets';
 import { C64_PALETTE, resolveTheaterPalette } from '../palette';
 import { drawC64Text } from './c64Font';
-import { findGroundTargetBySlot, groundReleaseCue, getWeaponRangeSpec, reconCameraConditions, wrappedDelta } from './combatAndStealth';
+import { airReleaseCue, findGroundTargetBySlot, groundReleaseCue, getWeaponRangeSpec, reconCameraConditions, wrappedDelta } from './combatAndStealth';
 import {
   GROUND_Z,
   SPEED_TO_WORLD_UNITS,
@@ -29,7 +29,7 @@ import {
 } from './flightPhysics';
 import type { FlightSimState } from './simState';
 
-import type { SolidScene } from './solidScene';
+import { mountainFanTriangles, type SolidScene } from './solidScene';
 
 export type DrawDistanceMode = 'c64' | 'extended' | 'full';
 
@@ -303,8 +303,14 @@ function drawWorldObject(
   );
 
   if (solid) {
-    solid.mesh(chosenLod, camVerts, color);
-    for (const i of chosenLod.points) solid.point(camVerts[i], color);
+    const explicitFaces = objDef.mountain_faces
+      ? chosenLod === objDef.lods[0]
+        ? objDef.mountain_faces
+        : mountainFanTriangles(chosenLod)
+      : undefined;
+    solid.mesh(chosenLod, camVerts, color, explicitFaces);
+    const ptColor = isNight ? C64_PALETTE[7] : color;
+    for (const i of chosenLod.points) solid.point(camVerts[i], ptColor);
     return;
   }
   ctx.strokeStyle = color;
@@ -358,7 +364,7 @@ export function render3DViewport(
   const isNight = state.mission.isNight;
   const pal = resolveTheaterPalette(assets.palettes[region], region, isNight);
   const cam = buildCameraBasis(state, vw, vh);
-  solid?.begin(vw, vh, cam.focal);
+  const activeSolid = solid?.begin(vw, vh, cam.focal, scale) ? solid : undefined;
 
   // Keep base horizon backdrop fixed to the theater's dominant surface (North Cape is >50% ocean;
   // Libya / Persian Gulf / Central Europe are majority land) so crossing a coast NEVER flashes the horizon!
@@ -419,13 +425,13 @@ export function render3DViewport(
 
   // 2a. Render contrasting water/land tile quads using UNWRAPPED tile-center deltas!
   //     (Prevents +/-32768 torus-seam quads from stretching 63,000 units across the camera!)
-  const tileHalf = 1026; // slight +2 overlap prevents 1px subpixel hairline cracks between tiles
+  const tileHalf = activeSolid ? 1024 : 1026; // +2 overlap in 2D avoids hairline cracks; exact 1024 in WebGL avoids coastline overlap
   const groundDz = -cam.pos.z;
   for (const t of visibleTiles) {
     const tileDef = state.theater.tiles[t.tid];
     if (!tileDef) continue;
     const tileIsWater = tileDef.is_water_or_crash;
-    if (!solid && tileIsWater === baseIsWater) continue;
+    if (!activeSolid && tileIsWater === baseIsWater) continue;
 
     const corners = [
       deltaToCam(cam, t.dx - tileHalf, t.dy - tileHalf, groundDz),
@@ -433,7 +439,7 @@ export function render3DViewport(
       deltaToCam(cam, t.dx + tileHalf, t.dy + tileHalf, groundDz),
       deltaToCam(cam, t.dx - tileHalf, t.dy + tileHalf, groundDz),
     ];
-    if (solid) { solid.ground(corners, tileIsWater ? pal.water : pal.ground); continue; }
+    if (activeSolid) { activeSolid.ground(corners, tileIsWater ? pal.water : pal.ground); continue; }
     const clipped: Vec3[] = [];
     for (let i = 0; i < 4; i++) {
       const a = corners[i];
@@ -505,7 +511,7 @@ export function render3DViewport(
           objDef = craterObj;
         }
 
-        drawWorldObject(ctx, cam, objDef, odx, ody, oz, pal.draw, isNight, scale, maxDist, c64Thresholds, solid);
+        drawWorldObject(ctx, cam, objDef, odx, ody, oz, pal.draw, isNight, scale, maxDist, c64Thresholds, activeSolid);
       }
     }
   }
@@ -522,6 +528,14 @@ export function render3DViewport(
     })
     .filter((item) => item.c.z > 16 && item.c.z < maxEntityDist)
     .sort((a, b) => b.c.z - a.c.z);
+
+  const activeBayWdef = assets.weapons[state.bays[state.activeBay]?.weaponId];
+  const hudAirTargetId =
+    state.lockedTargetKind === 'air' && state.lockedEnemyId !== null
+      ? state.lockedEnemyId
+      : activeBayWdef?.category === 'air_to_air'
+        ? airReleaseCue(state, activeBayWdef).targetId
+        : null;
 
   let airLock: { sx: number; sy: number } | null = null;
   for (const { e: enemy, edx, edy, edz, c: centerCam } of sortedEnemies) {
@@ -546,9 +560,10 @@ export function render3DViewport(
         );
       });
 
-      if (solid) solid.mesh(lod, camVerts, C64_PALETTE[1]);
+      const enemyColor = isNight ? C64_PALETTE[15] : C64_PALETTE[1];
+      if (activeSolid) activeSolid.mesh(lod, camVerts, enemyColor);
       else {
-        ctx.strokeStyle = isNight ? C64_PALETTE[15] : C64_PALETTE[1];
+        ctx.strokeStyle = enemyColor;
         ctx.lineWidth = Math.max(1.2, scale * 0.9);
         ctx.beginPath();
         for (const [i0, i1] of lod.edges) {
@@ -559,27 +574,24 @@ export function render3DViewport(
         }
         ctx.stroke();
       }
-    } else if (solid) {
-      solid.point(centerCam, C64_PALETTE[1]);
+    } else if (activeSolid) {
+      activeSolid.point(centerCam, isNight ? C64_PALETTE[15] : C64_PALETTE[1]);
     } else {
       const sp = projectCam(cam, centerCam);
       if (sp) {
-        ctx.fillStyle = C64_PALETTE[1];
+        ctx.fillStyle = isNight ? C64_PALETTE[15] : C64_PALETTE[1];
         ctx.fillRect(sp.sx - scale, sp.sy - scale, scale * 2.2, scale * 2.2);
       }
     }
 
-    // Air target lock box ONLY in front HUD view (IS_ENTITY_IN_HUD_BOX $974B)
-    if (
-      state.cameraView === 'front' &&
-      state.lockedTargetKind === 'air' &&
-      state.lockedEnemyId === enemy.id
-    ) {
+    // Air target lock box ONLY in front HUD view (IS_ENTITY_IN_HUD_BOX $974B),
+    // matching both manual locks and AAM auto-acquire so SHOOT! always boxes its target.
+    if (state.cameraView === 'front' && hudAirTargetId !== null && enemy.id === hudAirTargetId) {
       airLock = projectCam(cam, centerCam);
     }
   }
 
-  solid?.composite(ctx);
+  activeSolid?.composite(ctx);
   if (airLock) drawLhSprite(ctx, assets, 0, airLock.sx, airLock.sy, C64_PALETTE[10], scale * .85);
 
   // 4. Render Projectiles (missiles, bombs, 3D cannon tracer streaks) sorted back-to-front
@@ -921,45 +933,13 @@ function drawBombingCcipAndCameraCue(
   const rangeSpec = getWeaponRangeSpec(wdef);
   if (rangeSpec) {
     const isAam = wdef.category === 'air_to_air';
-    let tgtDist: number | null = null;
-    if (isAam) {
-      const locked =
-        state.lockedEnemyId !== null
-          ? state.enemies.find((e) => e.id === state.lockedEnemyId && e.active)
-          : state.enemies.find((e) => e.active);
-      if (locked) {
-        tgtDist = Math.hypot(wrappedDelta(locked.x, state.x), wrappedDelta(locked.y, state.y));
-      }
-    }
-
-    const altOk = state.z >= wdef.min_release_alt_CF5C && state.z <= wdef.max_release_alt_CF64;
-    const maxFireStr = rangeSpec.fireRangeNm.toFixed(1);
-    let cueText = `${wdef.hud_name.slice(0, 7)} MAX ${maxFireStr}NM`;
-    let cueCol = C64_PALETTE[3];
-
-    if (!isAam) {
-      const cue = groundReleaseCue(state, wdef);
-      cueText = cue.text;
-      cueCol = cue.ready ? C64_PALETTE[7] : C64_PALETTE[15];
-    } else if (tgtDist !== null) {
-      const distNm = (tgtDist / 650).toFixed(1);
-      if (!altOk) {
-        cueText =
-          state.z < wdef.min_release_alt_CF5C
-            ? `PULL UP >${altitudeFeet(wdef.min_release_alt_CF5C)}FT`
-            : `DESCEND <${altitudeFeet(wdef.max_release_alt_CF64)}FT`;
-        cueCol = C64_PALETTE[10];
-      } else if (tgtDist <= rangeSpec.fireRangeUnits) {
-        cueText = `SHOOT! ${distNm}/${maxFireStr}NM`;
-        cueCol = Math.floor(state.uiClockSec * 8) % 2 === 0 ? C64_PALETTE[7] : C64_PALETTE[13];
-      } else if (tgtDist <= rangeSpec.lockRangeUnits) {
-        cueText = `LOCK ${distNm}NM (MAX ${maxFireStr})`;
-        cueCol = C64_PALETTE[3];
-      } else {
-        cueText = `OUT OF RNG ${distNm}/${maxFireStr}NM`;
-        cueCol = C64_PALETTE[15];
-      }
-    }
+    const cue = isAam ? airReleaseCue(state, wdef) : groundReleaseCue(state, wdef);
+    const cueText = cue.text;
+    const cueCol = cue.ready
+      ? Math.floor(state.uiClockSec * 8) % 2 === 0
+        ? C64_PALETTE[7]
+        : C64_PALETTE[13]
+      : C64_PALETTE[15];
 
     ctx.fillStyle = 'rgba(0,0,0,0.52)';
     ctx.fillRect(cx - 58 * scale, 16 * scale, 116 * scale, 8 * scale);

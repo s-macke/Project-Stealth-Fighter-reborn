@@ -233,18 +233,44 @@ MOUNTAIN_MODELS = (
 def mountain_faces(mesh: dict[str, Any]) -> list[list[int]]:
     """Construct Web collision slopes between adjacent wire spokes around each crest."""
     vertices = mesh["vertices"]
-    faces = []
+    rims: dict[int, list[int]] = {}
     for peak, (x, y, z) in enumerate(vertices):
         if z <= 0:
             continue
         rim = [b if a == peak else a for a, b in mesh["edges"] if peak in (a, b)]
         rim.sort(key=lambda i: math.atan2(vertices[i][1] - y, vertices[i][0] - x))
+        rims[peak] = rim
+
+    faces = []
+    seen: set[tuple[int, int, int]] = set()
+
+    def add_face(p: int, a: int, b: int) -> None:
+        key = tuple(sorted((p, a, b)))
+        if key in seen or len({p, a, b}) < 3:
+            return
+        px, py, _ = vertices[p]
+        ax, ay, _ = vertices[a]
+        bx, by, _ = vertices[b]
+        if (ax - px) * (by - py) > (ay - py) * (bx - px):
+            seen.add(key)
+            faces.append([p, a, b])
+
+    for peak, rim in rims.items():
+        x, y, _ = vertices[peak]
         for a, b in zip(rim, rim[1:] + rim[:1]):
             ax, ay, _ = vertices[a]
             bx, by, _ = vertices[b]
-            # Skip collinear spokes and sectors spanning more than half a turn.
             if (ax - x) * (by - y) > (ay - y) * (bx - x):
-                faces.append([peak, a, b])
+                add_face(peak, a, b)
+            elif b in rims:
+                # Collinear ridge seam (e.g. Persian Gulf $22A7): bridge across to neighbor crest's next CCW spoke.
+                nrim = rims[b]
+                c = nrim[(nrim.index(peak) + 1) % len(nrim)]
+                add_face(peak, a, c)
+            elif a in rims:
+                nrim = rims[a]
+                c = nrim[(nrim.index(peak) - 1) % len(nrim)]
+                add_face(peak, c, b)
     return faces
 
 

@@ -15,6 +15,7 @@ beforeAll(async () => {
   ({ createInitialFlightState } = await import('../src/sim/simState.ts'));
   ({ stepFlightPhysics } = await import('../src/sim/flightPhysics.ts'));
   const models = await asset('world_objects');
+  const { models: aircraft } = await asset('aircraft');
   assets = {
     theaters: await asset('theaters'),
     missionConfigs: await asset('mission_configs'),
@@ -22,6 +23,8 @@ beforeAll(async () => {
     missions: await asset('missions'),
     debriefData: await asset('debrief_data'),
     weapons: await asset('weapons'),
+    aircraft,
+    aircraftById: new Map(aircraft.map(a => [a.aircraft_id, a])),
     worldObjectByAddr: models.theaters.map(t => new Map(t.objects.map(o => [o.addr, o]))),
   };
 });
@@ -241,7 +244,8 @@ test('launched SAM uses its profile, and smoke samples follow its path in world 
   stepCombatAndStealth(assets, s, 0.05, false);
   const missile = s.projectiles.find(p => p.kind === 'enemy_sam');
   assert.equal(missile.weaponName, site.samName);
-  assert.equal(missile.speed, site.samSpeed * 3.4);
+  assert.equal(missile.speed, site.samSpeed * 7);
+  assert.ok(Math.abs(missile.ttl - site.samFlightTicks / 7) < 0.1);
   for (let frame = 0; frame < 14; frame++) stepCombatAndStealth(assets, s, 0.05, false);
   assert.ok(missile.smoke.length > 1 && missile.smoke.length <= 12);
   assert.ok(missile.smoke.at(-1).x > missile.smoke[0].x);
@@ -333,9 +337,12 @@ test('standard gamepad and raw flight stick map proportional axes, dead zone and
   const axes = [.56, -.1, 1, -1];
   const standard = readPad({mapping: 'standard', axes, buttons});
   assert.ok(Math.abs(standard.roll - .5) < 1e-6);
-  assert.deepEqual([standard.pitch, standard.throttle, standard.cannon, standard.bay], [0, 1, true, true]);
+  assert.deepEqual([standard.pitch, standard.throttle, standard.throttleDelta, standard.cannon, standard.bay], [0, undefined, 1, true, true]);
+  // Centered/jittering standard right stick stays inside deadzone and never fights keyboard throttle.
+  const jitter = readPad({mapping: 'standard', axes: [1.5, -1.5, 0, 0.08], buttons});
+  assert.deepEqual([jitter.roll, jitter.pitch, jitter.throttleDelta], [1, -1, 0]);
   const raw = readPad({mapping: '', axes, buttons});
-  assert.deepEqual([raw.throttle, raw.cannon, raw.release, raw.bay], [0, false, true, false]);
+  assert.deepEqual([raw.throttle, raw.throttleDelta, raw.cannon, raw.release, raw.bay], [0, undefined, false, true, false]);
 });
 
 test('landing classification matches ng for every high-byte coordinate in every theater', async () => {
@@ -442,12 +449,14 @@ test('flight samples a connected controller once per action and releases held in
     pad.axes = [.56,1,0,-1];
     let input = screen.flightInput();
     assert.deepEqual(actions,['KeyT','KeyN','Space']);
-    assert.equal(input.analogThrottle,1);
+    assert.equal(input.analogThrottle,undefined);
+    assert.equal(input.analogThrottleDelta,1);
     assert.equal(input.analogPitch,1);
     assert.ok(input.fireCannon);
     input = screen.flightInput();
     assert.equal(actions.length,3);
     assert.equal(input.analogThrottle,undefined);
+    assert.equal(input.analogThrottleDelta,1);
     assert.ok(input.fireCannon);
     pad.connected = false;
     input = screen.flightInput();
@@ -459,4 +468,247 @@ test('flight samples a connected controller once per action and releases held in
       else delete globalThis[key];
     });
   }
+});
+
+test('hostile runways never emit radar while OTH Radar emits and accepts HARM lock (Mission #138)', async () => {
+  const { stepCombatAndStealth, groundReleaseCue, cycleLockedTarget } = await import('../src/sim/combatAndStealth.ts');
+  const ceMission = { ...mission, config: { ...mission.config, region: 4, tension: 2, enemyQuality: 2 } };
+  const s = createInitialFlightState(assets, ceMission);
+  const runways = s.groundTargets.filter(t => t.name === 'RUNWAY');
+  assert.ok(runways.length > 0);
+  for (const rw of runways) assert.equal(rw.isSamSite, false);
+  const oth = s.groundTargets.find(t => t.slot === 2);
+  assert.equal(oth.name, 'OTH RADAR');
+  assert.equal(oth.isSamSite, true);
+  Object.assign(s, {
+    onGround: false, inFriendlyAirspace: false,
+    x: (oth.x - 1200 + 65536) % 65536, y: oth.y, z: 300, heading: Math.PI / 2, pitch: 0, roll: 0,
+  });
+  stepCombatAndStealth(assets, s, 0.05, false);
+  assert.equal(oth.emitting, true);
+  for (const rw of runways) assert.equal(rw.emitting, false);
+  s.lockedTargetKind = 'ground';
+  s.lockedGroundSlot = oth.slot;
+  assert.equal(groundReleaseCue(s, assets.weapons[2]).ready, true);
+  // Harpoon excludes OIL TERMINAL (armorClass !== 1) and accepts ships (armorClass === 1).
+  s.groundTargets = [
+    { ...oth, slot: 10, name: 'OIL TERMINAL', armorClass: 6, alive: true, isHostile: true, x: s.x + 500, y: s.y },
+    { ...oth, slot: 11, name: 'DESTROYER', armorClass: 1, alive: true, isHostile: true, x: s.x + 600, y: s.y },
+  ];
+  cycleLockedTarget(s, assets.weapons[4]);
+  assert.equal(s.lockedGroundSlot, 11);
+});
+
+test('every SAM system outpaces F-19 afterburner and covers its own launch range', () => {
+  for (let id = 1; id < assets.enemies.ground_systems_4435.length; id++) {
+    const rec = assets.enemies.ground_systems_4435[id];
+    const speedUnitsPerSec = rec[2] * 7;
+    const ttlSec = rec[4] / 7;
+    const samMaxRange = rec[1] * 1024;
+    assert.ok(speedUnitsPerSec > 184, `SAM #${id} speed ${speedUnitsPerSec} <= 184`);
+    assert.ok(speedUnitsPerSec * ttlSec >= samMaxRange, `SAM #${id} range ${speedUnitsPerSec * ttlSec} < ${samMaxRange}`);
+  }
+});
+
+test('AAM release cue rejects rear-hemisphere bandits and cycles multiple air targets in A/G mode', async () => {
+  const { airReleaseCue, fireActiveBayWeapon, cycleLockedTarget } = await import('../src/sim/combatAndStealth.ts');
+  const s = airborne({ x: 4000, y: 4000, z: 400, heading: 0, pitch: 0, targetMode: 'ag' });
+  s.bays[0] = { weaponId: 0, ammo: 2 }; // AIM-9M Sidewinder
+  s.enemies = [
+    { active: true, id: 10, name: 'MiG-23', x: 4000, y: 3200, z: 400 }, // directly behind
+    { active: true, id: 11, name: 'MiG-29', x: 4000, y: 5200, z: 400 }, // dead ahead within 5.1 NM
+  ];
+  cycleLockedTarget(s, assets.weapons[0]);
+  assert.equal(s.lockedEnemyId, 10);
+  assert.equal(airReleaseCue(s, assets.weapons[0]).ready, false);
+  fireActiveBayWeapon(assets, s);
+  assert.equal(s.bays[0].ammo, 2); // blocked rear shot
+  cycleLockedTarget(s, assets.weapons[0]);
+  assert.equal(s.lockedEnemyId, 11);
+  assert.equal(airReleaseCue(s, assets.weapons[0]).ready, true);
+  fireActiveBayWeapon(assets, s);
+  assert.equal(s.bays[0].ammo, 1);
+  assert.equal(s.projectiles[0].targetEnemyId, 11);
+});
+
+test('Persian Gulf $22A7 mountain covers NW and SE flanks and all mountains/models triangulate in Solid 3D', async () => {
+  const { mountainContact } = await import('../src/sim/mountainTerrain.ts');
+  const { meshTriangles, mountainFanTriangles } = await import('../src/sim/solidScene.ts');
+  const pg = assets.worldObjectByAddr[2].get('$22A7');
+  assert.equal(pg.mountain_faces.length, 11);
+  const pgState = createInitialFlightState(assets, { ...mission, config: { ...mission.config, region: 2 } });
+  // Place a single tile with $22A7 at col=10, row=10 and verify both previously-hollow flanks collide.
+  const tileId = assets.theaters[2].tiles.findIndex(t =>
+    [...t.pass1_objects, ...t.pass2_objects].some(p => p.model_addr === '$22A7'));
+  const placement = [...assets.theaters[2].tiles[tileId].pass1_objects, ...assets.theaters[2].tiles[tileId].pass2_objects]
+    .find(p => p.model_addr === '$22A7');
+  pgState.theater = { ...pgState.theater, tilemap: Array.from({ length: 32 }, () => Array(32).fill(0)) };
+  pgState.theater.tilemap[10][10] = tileId;
+  pgState.aliveMask[10][10] = 0xfe;
+  const ox = 10 * 2048 + placement.offset_xyz[0];
+  const oy = 10 * 2048 + placement.offset_xyz[1];
+  for (const [rx, ry] of [[300, 600], [-300, -600]]) {
+    Object.assign(pgState, { x: ox + rx, y: oy + ry, z: 80 });
+    assert.ok(mountainContact(pgState, 0, 0, -50, 6), `Expected slope contact at (${rx},${ry})`);
+  }
+  // Every mountain model across all 5 theaters produces solid triangles across all LODs.
+  for (const [reg, objMap] of assets.worldObjectByAddr.entries()) {
+    for (const obj of objMap.values()) {
+      if (!obj.mountain_faces) continue;
+      assert.ok(obj.mountain_faces.length >= 5);
+      for (const lod of obj.lods) {
+        assert.ok(mountainFanTriangles(lod).length >= 1, `R${reg} ${obj.addr} LOD empty`);
+      }
+    }
+  }
+  // Previously failing models (MiG-29 LOD 1, Su-27 LOD 1, CE $1F61/$208A/$20CD/$2117) produce faces.
+  for (const name of ['MiG-29 Fulcrum', 'Su-27 Flanker']) {
+    const ac = assets.aircraft.find(a => a.name === name);
+    assert.ok(meshTriangles(ac.lods[1]).length > 0, `${name} LOD 1 triangles`);
+  }
+  for (const addr of ['$1F61', '$208A', '$20CD', '$2117']) {
+    const obj = assets.worldObjectByAddr[4].get(addr);
+    assert.ok(meshTriangles(obj.lods[0]).length > 0, `CE ${addr} triangles`);
+  }
+});
+
+test('mid-air pause abort in friendly airspace does not award safe base landing multiplier', async () => {
+  const { FlightScreen } = await import('../src/screens/FlightScreen.ts');
+  const screen = new FlightScreen(assets, { setPaused() {}, playBeep() {} }, {}, mission, () => {});
+  Object.assign(screen.state, { onGround: false, inFriendlyAirspace: true, paused: true });
+  screen.onKeyDown({ code: 'KeyA', key: 'a', repeat: false, preventDefault() {} });
+  assert.equal(screen.state.ended, true);
+  assert.equal(screen.state.endOutcomeCode, 1);
+  const grounded = new FlightScreen(assets, { setPaused() {}, playBeep() {} }, {}, mission, () => {});
+  Object.assign(grounded.state, { onGround: true, inFriendlyAirspace: true, paused: true });
+  grounded.onKeyDown({ code: 'KeyA', key: 'a', repeat: false, preventDefault() {} });
+  assert.equal(grounded.state.endOutcomeCode, 0);
+});
+
+test('route planner skips North Cape (0,0) dummy runway entries', () => {
+  const realBases = assets.theaters[3].runways.filter(r => !(r.x === 0 && r.y === 0));
+  const dummyBases = assets.theaters[3].runways.filter(r => r.x === 0 && r.y === 0);
+  assert.ok(dummyBases.length > 0 && realBases.length > 0);
+  const blueRects = [];
+  const ctx = {
+    drawImage() {}, beginPath() {}, arc() {}, stroke() {}, moveTo() {}, lineTo() {},
+    save() {}, restore() {}, setLineDash() {}, strokeText() {}, fillText() {},
+    fillStyle: '',
+    fillRect(x, y, w, h) { if (this.fillStyle === '#75ceff') blueRects.push([x, y, w, h]); },
+  };
+  const canvas = { getContext: () => ctx, getBoundingClientRect: () => ({ left: 0, top: 0, width: 512, height: 512 }) };
+  const controls = { replaceChildren() {}, append() {} };
+  const overlay = {
+    querySelector: sel => sel === 'canvas' ? canvas : sel === '.route-points' ? controls : null,
+  };
+  const originalDoc = globalThis.document;
+  globalThis.document = { createElement: () => ({ setAttribute() {} }) };
+  try {
+    const ncMission = { ...mission, config: { ...mission.config, region: 3 } };
+    const screen = new PreFlightScreens({ ...assets, images: {} }, { playBeep() {} }, overlay, () => createDefaultPilot('TEST'), () => {}, () => ncMission, () => {}, () => {});
+    screen.renderPlanner(ncMission);
+    assert.equal(blueRects.length, realBases.length);
+  } finally {
+    if (originalDoc === undefined) delete globalThis.document;
+    else globalThis.document = originalDoc;
+  }
+});
+
+test('raw flight stick smooth throttle sweep updates across small per-frame steps', async () => {
+  const { FlightScreen } = await import('../src/screens/FlightScreen.ts');
+  const screen = new FlightScreen(assets, {}, {}, mission, () => {});
+  const stick = { id: 'hotas', connected: true, mapping: '', axes: [0, 0, 1, 0],
+    buttons: Array.from({ length: 4 }, () => ({ pressed: false })) };
+  const originals = ['navigator', 'document'].map(k => Object.getOwnPropertyDescriptor(globalThis, k));
+  try {
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { getGamepads: () => [stick] } });
+    Object.defineProperty(globalThis, 'document', { configurable: true, value: {
+      hasFocus: () => true, getElementById: () => ({ classList: { contains: () => true } }),
+    } });
+    screen.flightInput(); // initial anchor at throttle 0.0 (axis = +1)
+    let updates = 0;
+    let lastThrottle = 0;
+    // Sweep smoothly from axis +1 -> -1 in 200 tiny steps (0.005 throttle/frame < 0.015 threshold)
+    for (let i = 1; i <= 200; i++) {
+      stick.axes[2] = 1 - (2 * i) / 200;
+      const inp = screen.flightInput();
+      if (inp.analogThrottle !== undefined) {
+        updates++;
+        lastThrottle = inp.analogThrottle;
+      }
+    }
+    assert.ok(updates >= 50, `Expected smooth sweep to trigger updates, got ${updates}`);
+    assert.ok(lastThrottle > 0.98, `Expected final throttle near 1.0, got ${lastThrottle}`);
+  } finally {
+    ['navigator', 'document'].forEach((k, i) => {
+      if (originals[i]) Object.defineProperty(globalThis, k, originals[i]);
+      else delete globalThis[k];
+    });
+  }
+});
+
+test('route planner click mapping compensates for letterboxed non-square canvas rect', () => {
+  const ctx = {
+    drawImage() {}, beginPath() {}, arc() {}, stroke() {}, moveTo() {}, lineTo() {},
+    save() {}, restore() {}, setLineDash() {}, strokeText() {}, fillText() {}, fillRect() {},
+    fillStyle: '', strokeStyle: '', lineWidth: 1, font: '',
+  };
+  // 600x400 container with object-fit: contain renders a 400x400 square centered at x=[100..500]
+  const canvas = {
+    getContext: () => ctx,
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 600, height: 400 }),
+  };
+  const controls = { replaceChildren() {}, append() {} };
+  const overlay = {
+    querySelector: sel => sel === 'canvas' ? canvas : sel === '.route-points' ? controls : null,
+  };
+  const originalDoc = globalThis.document;
+  globalThis.document = { createElement: () => ({ setAttribute() {} }) };
+  try {
+    const m = { ...mission, config: { ...mission.config, region: 0 } };
+    const screen = new PreFlightScreens({ ...assets, images: {} }, { playBeep() {} }, overlay, () => createDefaultPilot('TEST'), () => {}, () => m, () => {}, () => {});
+    screen.renderPlanner(m);
+    // Click exact left edge of rendered square (x=100) and center of rendered square (x=300, y=200)
+    canvas.onclick({ clientX: 100, clientY: 0 });
+    assert.equal(m.plannedWaypoints[0].x, (0 * 128 - 1024) & 65535);
+    assert.equal(m.plannedWaypoints[0].y, (511 * 128 - 1024) & 65535);
+    canvas.onclick({ clientX: 300, clientY: 200 });
+    assert.equal(m.plannedWaypoints[0].x, (256 * 128 - 1024) & 65535);
+    assert.equal(m.plannedWaypoints[0].y, ((511 - 256) * 128 - 1024) & 65535);
+  } finally {
+    if (originalDoc === undefined) delete globalThis.document;
+    else globalThis.document = originalDoc;
+  }
+});
+
+test('high-altitude level HARM release locks, dives steeply, and destroys emitting radar before TTL expiry', async () => {
+  const { groundReleaseCue, fireActiveBayWeapon, stepCombatAndStealth } = await import('../src/sim/combatAndStealth.ts');
+  const s = airborne({ x: 10000, y: 10000, z: 3000, heading: 0, pitch: 0, roll: 0, lockedTargetKind: 'ground', inFriendlyAirspace: false });
+  const radar = { ...s.groundTargets[0], slot: 9, name: 'SAM RADAR', armorClass: 5, alive: true, isHostile: true, isSamSite: true, emitting: true, x: 10000, y: 12000 };
+  s.groundTargets = [radar];
+  s.lockedGroundSlot = 9;
+  s.bays[0] = { weaponId: 2, ammo: 1 }; // AGM-88A HARM
+  assert.equal(groundReleaseCue(s, assets.weapons[2]).ready, true);
+  fireActiveBayWeapon(assets, s);
+  assert.equal(s.projectiles.length, 1);
+  // Step flight to impact (max 15s)
+  for (let i = 0; i < 300 && radar.alive && s.projectiles.length > 0; i++) {
+    stepCombatAndStealth(assets, s, 0.05, false);
+  }
+  assert.equal(radar.alive, false, 'High-altitude HARM should impact and destroy the radar before TTL expiry');
+});
+
+test('airReleaseCue auto-acquires forward bandit when lockedEnemyId is null and hostile-ground abort text is accurate', async () => {
+  const { airReleaseCue } = await import('../src/sim/combatAndStealth.ts');
+  const { FlightScreen } = await import('../src/screens/FlightScreen.ts');
+  const s = airborne({ x: 4000, y: 4000, z: 400, heading: 0, pitch: 0, lockedTargetKind: 'ground', lockedEnemyId: null });
+  s.enemies = [{ active: true, id: 42, name: 'MiG-29', x: 4000, y: 5000, z: 400 }];
+  const cue = airReleaseCue(s, assets.weapons[0]);
+  assert.equal(cue.ready, true);
+  assert.equal(cue.targetId, 42);
+  const hostileGround = new FlightScreen(assets, { setPaused() {}, playBeep() {} }, {}, mission, () => {});
+  Object.assign(hostileGround.state, { onGround: true, inFriendlyAirspace: false, paused: true });
+  hostileGround.onKeyDown({ code: 'KeyA', key: 'a', repeat: false, preventDefault() {} });
+  assert.equal(hostileGround.state.endOutcomeCode, 1);
+  assert.equal(hostileGround.state.endReason, 'MISSION ABORTED ON HOSTILE GROUND');
 });

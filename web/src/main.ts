@@ -74,6 +74,7 @@ class StealthFighterApp {
       const muted = this.audio.toggleMute();
       btnAudio.textContent = muted ? 'SFX: OFF' : 'SFX: ON';
       btnAudio.classList.toggle('active', !muted);
+      btnAudio.blur();
     });
     btnAudio.classList.add('active');
 
@@ -84,6 +85,7 @@ class StealthFighterApp {
       this.canvas.height = this.hiRes ? 400 : 200;
       btnRes.textContent = this.hiRes ? '3D: HI-RES' : '3D: C64 320×200';
       this.audio.playBeep(760, 0.05);
+      btnRes.blur();
     });
 
     const btnSolid = document.getElementById('btn-solid') as HTMLButtonElement;
@@ -93,10 +95,13 @@ class StealthFighterApp {
         this.solidEnabled = !this.solidEnabled;
         btnSolid.textContent = this.solidEnabled ? '3D: SOLID' : '3D: WIRE';
         btnSolid.setAttribute('aria-pressed', String(this.solidEnabled));
+        btnSolid.classList.toggle('active', this.solidEnabled);
+        this.audio.playBeep(760, 0.05);
       } catch {
         btnSolid.textContent = '3D: WIRE (WEBGL UNAVAILABLE)';
         btnSolid.disabled = true;
       }
+      btnSolid.blur();
     };
     const btnDist = document.getElementById('btn-dist')!;
     const cycleDist = () => {
@@ -110,6 +115,7 @@ class StealthFighterApp {
             : 'DRAW: C64 3×3';
       btnDist.classList.toggle('active', this.drawDistance === 'full');
       this.audio.playBeep(760, 0.05);
+      btnDist.blur();
     };
     btnDist.addEventListener('click', cycleDist);
     btnDist.classList.add('active');
@@ -118,6 +124,7 @@ class StealthFighterApp {
     btnQuick.addEventListener('click', () => {
       this.audio.unlock();
       this.startQuickFlight();
+      btnQuick.blur();
     });
 
     const helpModal = document.getElementById('help-modal')!;
@@ -125,6 +132,7 @@ class StealthFighterApp {
       const opening = helpModal.classList.contains('hidden');
       helpModal.classList.toggle('hidden');
       if (opening) this.flightScreen?.resetInput();
+      (document.activeElement as HTMLElement | null)?.blur();
     };
     document.getElementById('btn-help')!.addEventListener('click', toggleHelp);
     document.getElementById('btn-close-help')!.addEventListener('click', toggleHelp);
@@ -152,11 +160,17 @@ class StealthFighterApp {
 
     window.addEventListener('keydown', (e) => {
       this.audio.unlock();
+      const helpModal = document.getElementById('help-modal')!;
+      const helpOpen = !helpModal.classList.contains('hidden');
+      if (helpOpen) {
+        if (e.key === 'Escape' || (e.key.toLowerCase() === 'h' && !(document.activeElement instanceof HTMLInputElement))) {
+          helpModal.classList.add('hidden');
+        }
+        return;
+      }
       if (e.key.toLowerCase() === 'h' && !(document.activeElement instanceof HTMLInputElement)) {
-        const helpModal = document.getElementById('help-modal')!;
-        const opening = helpModal.classList.contains('hidden');
-        helpModal.classList.toggle('hidden');
-        if (opening) this.flightScreen?.resetInput();
+        helpModal.classList.remove('hidden');
+        this.flightScreen?.resetInput();
         return;
       }
       if (e.key.toLowerCase() === 'm' && !(document.activeElement instanceof HTMLInputElement)) {

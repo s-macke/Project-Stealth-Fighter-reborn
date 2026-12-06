@@ -92,7 +92,10 @@ export function playTitleScore(ctx: AudioContext, master: GainNode, score: Title
   const timer = window.setInterval(schedule, 100);
   return () => {
     window.clearInterval(timer);
-    for (const source of sources) { source.stop(); source.disconnect(); }
+    for (const source of sources) {
+      try { source.stop(); } catch { /* ignore already stopped */ }
+      source.disconnect();
+    }
     sources.clear();
   };
 }

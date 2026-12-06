@@ -233,7 +233,7 @@ export function generateMission(
     `SAM DEFENSES: Confirmed deployments of ${samList}.`,
     `INTERCEPTORS: Expect ${fighterLabel} fighters flown by ${QUALITY_NAMES[config.enemyQuality].toLowerCase()} pilots.`,
     `AIRBORNE SUPPORT: ${def?.has_aew ? 'Il-76 Mainstay AEW&C radar plane IS on station!' : `Patrol aircraft (${heavyLabel}) in sector; no AEW&C reported.`}`,
-    'STEALTH ADVISORY: Keep weapons bay, flaps & speed brake closed; ECM/IRJ increase radar signature.',
+    'STEALTH ADVISORY: Keep weapons bay & landing gear closed; A/A mode, ECM & IRJ increase radar signature.',
   ];
 
   return {

@@ -128,6 +128,8 @@ export interface GroundTargetState {
   samType: number;
   samName: string;
   samSpeed: number;
+  samFlightTicks: number;
+  radarMaxRange: number;
   samMaxRange: number;
   samMaxAlt: number;
   samIsIr: boolean;
@@ -142,6 +144,7 @@ export interface SimInputState {
   analogRoll?: number;
   analogPitch?: number;
   analogThrottle?: number;
+  analogThrottleDelta?: number;
   pitchUp: boolean;
   pitchDown: boolean;
   rollLeft: boolean;
@@ -398,12 +401,19 @@ export function missionGroundTargets(assets: GameAssets, mission: GeneratedMissi
     const index = groundIds.indexOf(t.slot + 4);
     const role = index >= 0 ? theaterCfg.ground_site_roles[index] : 0;
     const profileSlot = role & 7;
-    const samType = profileSlot ? profile.sam_system_ids[profileSlot - 1] : 0;
+    // m.asm:$3CD8-$3CDD skips entities with status_byte bit 0 set (hostile runways);
+    // role bits 0..2 select a SAM battery, bits 3..5 select airfield radar gain, and
+    // named OTH/SAM radar stations emit early-warning radar even when role === 0.
+    const isNonRadarStatus = (t.status_byte & 0x01) !== 0;
+    const isNamedRadar = /RADAR/.test(name.toUpperCase());
+    const samType = !isNonRadarStatus && profileSlot ? profile.sam_system_ids[profileSlot - 1] : 0;
     const record = assets.enemies.ground_systems_4435[samType];
-    const isSamSite = role !== 0;
+    const isSamSite = !isNonRadarStatus && ((role & 0x3f) !== 0 || isNamedRadar);
     const samMaxRange = record[1] * 1024;
-    const samMaxAlt = (record[6] + 1) * 256 - 1;
+    const radarMaxRange = samType > 0 ? Math.max(record[0], record[1]) * 1024 : isSamSite ? 6 * 1024 : 0;
+    const samMaxAlt = samType > 0 ? (record[6] + 1) * 256 - 1 : 4096;
     const samIsIr = (record[5] & 0x20) !== 0;
+    const samFlightTicks = record[4];
 
     return {
       slot: t.slot,
@@ -427,6 +437,8 @@ export function missionGroundTargets(assets: GameAssets, mission: GeneratedMissi
       samType,
       samName: assets.missions.sam_names[samType],
       samSpeed: record[2],
+      samFlightTicks,
+      radarMaxRange,
       samMaxRange,
       samMaxAlt,
       samIsIr,

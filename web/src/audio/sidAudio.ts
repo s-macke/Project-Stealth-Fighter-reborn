@@ -36,6 +36,7 @@ export class SidAudioEngine {
   // Monophonic Voice 2 & Voice 3 handles (preempts prior SFX like real SID hardware)
   private voice2Active: ActiveVoiceCleanup | null = null;
   private voice3Active: ActiveVoiceCleanup | null = null;
+  private activeCues = new Set<() => void>();
 
   private noiseBuffer: AudioBuffer | null = null;
   private narrowPulseWave: PeriodicWave | null = null;
@@ -47,6 +48,9 @@ export class SidAudioEngine {
 
   public setMuted(m: boolean): void {
     this.muted = m;
+    if (!m && this.ctx && this.ctx.state === 'suspended') {
+      void this.ctx.resume().then(() => this.applyMasterGain()).catch(() => {});
+    }
     this.applyMasterGain();
   }
 
@@ -241,17 +245,19 @@ export class SidAudioEngine {
   }
 
   public stopEngine(): void {
+    this.voice2Active?.stop();
+    this.voice2Active = null;
+    this.voice3Active?.stop();
+    this.voice3Active = null;
+    for (const stopCue of this.activeCues) stopCue();
+    this.activeCues.clear();
+
     if (!this.engineRunning) return;
     const noise = this.engineNoise;
     const gain = this.engineGain;
     this.engineNoise = null;
     this.engineGain = null;
     this.engineRunning = false;
-
-    this.voice2Active?.stop();
-    this.voice2Active = null;
-    this.voice3Active?.stop();
-    this.voice3Active = null;
 
     if (this.ctx && gain && this.ctx.state === 'running') {
       const now = this.ctx.currentTime;
@@ -506,10 +512,11 @@ export class SidAudioEngine {
       search: ['triangle', 740, 740, .055, 1],
     };
     const [wave, start, end, duration, count] = patterns[cue];
+    const now = ctx.currentTime;
     const osc = ctx.createOscillator(), gain = ctx.createGain();
     osc.type = wave;
     for (let i = 0; i < count; i++) {
-      const t = ctx.currentTime + i * (duration + .055);
+      const t = now + i * (duration + .055);
       osc.frequency.setValueAtTime(start, t);
       osc.frequency.exponentialRampToValueAtTime(end, t + duration);
       gain.gain.setValueAtTime(.001, t);
@@ -518,9 +525,20 @@ export class SidAudioEngine {
     }
     osc.connect(gain);
     gain.connect(this.master);
-    osc.onended = () => { osc.disconnect(); gain.disconnect(); };
-    osc.start();
-    osc.stop(ctx.currentTime + count * (duration + .055));
+    const stopCue = () => {
+      this.activeCues.delete(stopCue);
+      try { osc.stop(); } catch { /* ignore */ }
+      osc.disconnect();
+      gain.disconnect();
+    };
+    this.activeCues.add(stopCue);
+    osc.onended = () => {
+      this.activeCues.delete(stopCue);
+      osc.disconnect();
+      gain.disconnect();
+    };
+    osc.start(now);
+    osc.stop(now + count * (duration + .055));
   }
 
   /** $7BCF (urgent: 4x ~2050 Hz sawtooth pulses) / $7BEC (lock: sustained ~858 Hz sawtooth) */

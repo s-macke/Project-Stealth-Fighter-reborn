@@ -159,7 +159,15 @@ export function stepFlightPhysics(
   // 1. Real-time throttle input (0..35, decoupled from 4x warp)
   const throttleRate = 18;
   if (state.engineRunning) {
-    if (input.analogThrottle !== undefined) state.engineState = 6 + 29 * input.analogThrottle;
+    if (input.analogThrottle !== undefined) {
+      state.engineState = 6 + 29 * Math.max(0, Math.min(1, input.analogThrottle));
+    }
+    if (input.analogThrottleDelta) {
+      state.engineState = Math.max(
+        6,
+        Math.min(35, state.engineState + input.analogThrottleDelta * throttleRate * realDt)
+      );
+    }
     if (input.throttleUp) {
       state.engineState = Math.min(35, state.engineState + throttleRate * realDt);
     }
@@ -436,6 +444,7 @@ function stepSimulationSlice(
   if (hit) {
     if (state.mission.config.landingMode === 0) {
       state.z = hit.height + 18;
+      state.airspeed = Math.max(state.airspeed, 20);
       state.pitch = Math.max(state.pitch, 0.14);
       state.vz = Math.max(0, vz);
       state.roll = 0;

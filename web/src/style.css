@@ -378,6 +378,7 @@ kbd {
 }
 
 .route-planner { inset: 2%; display: flex; align-items: center; gap: 1em; overflow: auto; }
-.route-planner canvas { width: min(65%, 512px); max-height: 100%; aspect-ratio: 1; object-fit: fill; cursor: crosshair; }
+.route-planner canvas { width: min(65%, 512px); max-height: 100%; aspect-ratio: 1; object-fit: contain; cursor: crosshair; }
+.aircraft-quiz canvas { width: min(55%, 360px); max-height: 100%; aspect-ratio: 4 / 3; object-fit: contain; cursor: default; }
 .route-points { display: grid; gap: .3em; }
 .route-points [aria-pressed=true] { outline: 2px solid #75cec8; }
