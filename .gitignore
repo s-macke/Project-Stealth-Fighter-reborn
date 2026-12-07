@@ -8,6 +8,7 @@ __pycache__/
 .idea/
 build/
 node_modules/
+.vite/
 web/node_modules/
 web/dist/
 web/public/assets/
