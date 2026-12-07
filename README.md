@@ -3,6 +3,8 @@
 > ### ▶ [Play Project: Stealth Fighter in Your Browser](https://s-macke.github.io/Project-Stealth-Fighter-reborn/)
 > **Live 60 FPS Web Port:** https://s-macke.github.io/Project-Stealth-Fighter-reborn/
 
+![Web port gameplay: chase-view takeoff from a Libyan airbase, then a cockpit-view low pass over the coast](docs/media/gameplay.gif)
+
 Reverse-engineering project and 60 FPS Web port of MicroProse's 1987 Commodore 64 stealth combat flight simulator ***Project: Stealth Fighter*** (packaged here as `F-19_Stealth_Fighter_1987_Microprose.d81`, featuring the F-19 Stealth Fighter and serving as the direct C64 predecessor to *F-19 Stealth Fighter*).
 
 ## Web Port Highlights
