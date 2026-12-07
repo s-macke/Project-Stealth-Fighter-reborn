@@ -184,7 +184,15 @@ export function stepCombatAndStealth(
   let anyRadarDetected = false;
   let anyRadarLocked = false;
   let closestThreatBearing: number | null = null;
+  let closestThreatAlert = 0;
   let closestThreatDist = Infinity;
+  const considerRwrThreat = (alert: number, dist: number, bearing: number) => {
+    if (alert > closestThreatAlert || (alert === closestThreatAlert && dist < closestThreatDist)) {
+      closestThreatAlert = alert;
+      closestThreatDist = dist;
+      closestThreatBearing = bearing;
+    }
+  };
   let activeEnemyMissiles = 0;
   for (const p of state.projectiles) {
     if (p.kind === 'enemy_sam' || p.kind === 'enemy_aam') activeEnemyMissiles += 1;
@@ -251,19 +259,6 @@ export function stepCombatAndStealth(
       if (signal >= threshold) {
         state.radarChecksDetected += dt;
         site.lockLevel = Math.min(100, site.lockLevel + (14 + state.mission.config.enemyQuality * 6) * dt);
-        const bearing = wrapAngle(Math.atan2(-dx, -dy));
-        if (dist < closestThreatDist) {
-          closestThreatDist = dist;
-          closestThreatBearing = bearing;
-        }
-        if (site.lockLevel >= 28) {
-          highestAlert = Math.max(highestAlert, 1);
-          anyRadarDetected = true;
-        }
-        if (site.lockLevel >= 65) {
-          highestAlert = Math.max(highestAlert, 2);
-          anyRadarLocked = true;
-        }
 
         // SAM Launch check with shared global cooldown ($5609), missile cap ($F0A9),
         // and linked launcher count (sb.asm:$8EF5-$8F02: silenced if all linked launchers destroyed)
@@ -291,6 +286,16 @@ export function stepCombatAndStealth(
         }
       } else {
         site.lockLevel = Math.max(0, site.lockLevel - 25 * dt);
+      }
+
+      // RWR threat alert & bearing come ONLY from radar emitters (!samIsIr) that hold an active track/lock
+      // (including smooth lock decay so the strobe doesn't flicker out while lockLevel >= 28).
+      if (!site.samIsIr && site.lockLevel >= 28) {
+        const siteAlert = site.lockLevel >= 65 ? 2 : 1;
+        highestAlert = Math.max(highestAlert, siteAlert);
+        anyRadarDetected = true;
+        if (siteAlert >= 2) anyRadarLocked = true;
+        considerRwrThreat(siteAlert, dist, wrapAngle(Math.atan2(-dx, -dy)));
       }
     }
 
@@ -360,21 +365,16 @@ export function stepCombatAndStealth(
       if (signal >= threshold || dist < 1400) {
         state.radarChecksDetected += dt;
         enemy.lockLevel = Math.min(100, enemy.lockLevel + (16 + state.mission.config.enemyQuality * 6) * dt);
-        const bearing = wrapAngle(Math.atan2(-dx, -dy));
-        if (dist < closestThreatDist) {
-          closestThreatDist = dist;
-          closestThreatBearing = bearing;
-        }
-        if (enemy.lockLevel >= 28) {
-          highestAlert = Math.max(highestAlert, 1);
-          anyRadarDetected = true;
-        }
-        if (enemy.lockLevel >= 65) {
-          highestAlert = Math.max(highestAlert, 2);
-          anyRadarLocked = true;
-        }
       } else {
         enemy.lockLevel = Math.max(0, enemy.lockLevel - 28 * dt);
+      }
+
+      if (enemy.lockLevel >= 28) {
+        const airAlert = enemy.lockLevel >= 65 ? 2 : 1;
+        highestAlert = Math.max(highestAlert, airAlert);
+        anyRadarDetected = true;
+        if (airAlert >= 2) anyRadarLocked = true;
+        considerRwrThreat(airAlert, dist, wrapAngle(Math.atan2(-dx, -dy)));
       }
     }
   } else {
@@ -401,6 +401,25 @@ export function stepCombatAndStealth(
   state.incomingIrMissile = incomingIr;
   if (incomingThreat) {
     highestAlert = 3;
+    // Always point the red missile-warning strobe at the closest active enemy missile (preferring radar-homing)
+    let bestMissileDist = Infinity;
+    let bestMissileRadar = false;
+    let bestMissileBearing: number | null = null;
+    for (const p of state.projectiles) {
+      if (p.kind !== 'enemy_sam' && p.kind !== 'enemy_aam') continue;
+      const mdx = wrappedDelta(p.x, state.x);
+      const mdy = wrappedDelta(p.y, state.y);
+      const mDist = Math.hypot(mdx, mdy);
+      const isRadar = p.homingType === 'radar';
+      if ((isRadar && !bestMissileRadar) || (isRadar === bestMissileRadar && mDist < bestMissileDist)) {
+        bestMissileRadar = isRadar;
+        bestMissileDist = mDist;
+        bestMissileBearing = wrapAngle(Math.atan2(mdx, mdy));
+      }
+    }
+    if (bestMissileBearing !== null) {
+      closestThreatBearing = bestMissileBearing;
+    }
     const cmOn =
       (incomingRadar && (state.ecmActive || state.decoyActive || state.chaffTimer > 0)) ||
       (incomingIr && (state.irJammerActive || state.decoyActive || state.flareTimer > 0));

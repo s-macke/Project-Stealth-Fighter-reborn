@@ -1494,3 +1494,49 @@ test('minimap 20x28 projection, mission target names, debriefing spacing/rank & 
   assert.equal(assets.enemies.aircraft_stats_4392[11].label_hint, 'Su-27 Flanker');
   assert.equal(assets.enemies.aircraft_stats_4392[13].label_hint, 'F-4E Phantom II');
 });
+
+test('RWR threat strobe ignores passive IR SAMs, persists during lock decay, prioritizes locked radars & tracks inbound missiles', async () => {
+  const { stepCombatAndStealth } = await import('../src/sim/combatAndStealth.ts');
+  const libyaM = { ...mission, config: { ...mission.config, region: 1, tension: 2, enemyQuality: 2 } };
+  const s = createInitialFlightState(assets, libyaM);
+  // Isolate two synthetic ground sites: a closer passive IR SAM (East) and a locked radar SAM (North)
+  for (const gt of s.groundTargets) gt.alive = false;
+  const irSite = s.groundTargets[0];
+  const radSite = s.groundTargets[1];
+  Object.assign(irSite, {
+    alive: true, isHostile: true, isSamSite: true, samIsIr: true, samType: 1, maskZoneIdx: -1,
+    x: 11000, y: 10000, radarMaxRange: 6000, samMaxRange: 4000, samMaxAlt: 2000, lockLevel: 70, radarGain: 10,
+  });
+  Object.assign(radSite, {
+    alive: true, isHostile: true, isSamSite: true, samIsIr: false, samType: 2, maskZoneIdx: -1,
+    x: 10000, y: 12500, radarMaxRange: 6000, samMaxRange: 4000, samMaxAlt: 2000, lockLevel: 70, radarGain: 10,
+  });
+  Object.assign(s, {
+    onGround: false, hasTakenOff: true, inFriendlyAirspace: false,
+    x: 10000, y: 10000, z: 200, heading: 0, stealthBars: 1,
+  });
+
+  // Even if signal < threshold (lock decaying from 70), RWR must stay locked on radSite (North, bearing ~0), NOT irSite (East)!
+  stepCombatAndStealth(assets, s, 0.05, false);
+  assert.equal(s.rwrAlertLevel, 2, 'Active decaying radar lock must not flicker RWR alert to 0');
+  assert.ok(s.rwrThreatBearing !== null && (s.rwrThreatBearing < 0.05 || s.rwrThreatBearing > Math.PI * 2 - 0.05),
+    `Expected RWR strobe North (0 rad) toward radar site, got ${s.rwrThreatBearing}`);
+
+  // When only passive IR SAM is alive, RWR must NOT trigger a yellow radar strobe
+  radSite.alive = false;
+  stepCombatAndStealth(assets, s, 0.05, false);
+  assert.equal(s.rwrAlertLevel, 0, 'Passive IR SAM must not raise RWR alert without launch');
+  assert.equal(s.rwrThreatBearing, null);
+
+  // Inbound enemy SAM directly West (-X) must keep red RWR strobe pointing West (3*PI/2) even with no ground radar tracking
+  s.projectiles.push({
+    id: 950, kind: 'enemy_sam', weaponName: 'SA-6', weaponId: -1,
+    x: 9200, y: 10000, z: 200, vx: 100, vy: 0, vz: 0, heading: Math.PI / 2, speed: 100, ttl: 5,
+    targetEnemyId: null, targetGroundSlot: null, isGuided: true, armorHitMask: 0xff,
+    minReleaseAlt: 0, maxReleaseAlt: 9999, releaseAlt: 6, homingType: 'radar',
+  });
+  stepCombatAndStealth(assets, s, 0.05, false);
+  assert.equal(s.rwrAlertLevel, 3);
+  assert.ok(s.rwrThreatBearing !== null && Math.abs(s.rwrThreatBearing - Math.PI * 1.5) < 0.05,
+    `Expected red RWR strobe West (4.71 rad) toward inbound SAM, got ${s.rwrThreatBearing}`);
+});

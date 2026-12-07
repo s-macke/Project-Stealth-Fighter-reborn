@@ -431,14 +431,14 @@ function renderCenterScope(
     ctx.fillRect(sp.px - 1.5 * sx, sp.py - 1.5 * sy, 3 * sx, 3 * sy);
   }
 
-  // Threat bearing line clamped to dome edge
+  // Threat bearing line clamped cleanly to dome edge, using uniform `sy` scale matching `projectScope`
   if (state.rwrAlertLevel > 0 && state.rwrThreatBearing !== null) {
     const rel = state.rwrThreatBearing - state.heading;
     const dirX = Math.sin(rel);
     const dirY = -Math.cos(rel);
-    // Asymmetric aft clamp (only 7px aft vs 20px forward)
-    const maxR = dirY > 0 ? Math.min(18, 7 / Math.max(0.35, dirY)) : 20;
-    const tx = cx + dirX * maxR * sx;
+    // Smooth asymmetric aft clamp (20px forward/beam, tapering smoothly to 7px directly aft)
+    const maxR = dirY > 0 ? Math.min(20, 7 / dirY) : 20;
+    const tx = cx + dirX * maxR * sy;
     const ty = cy + dirY * maxR * sy;
     ctx.strokeStyle = state.rwrAlertLevel >= 3 ? C64_PALETTE[10] : C64_PALETTE[7];
     ctx.lineWidth = Math.max(1, sx * 0.8);
