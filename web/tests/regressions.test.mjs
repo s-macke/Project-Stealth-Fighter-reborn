@@ -592,9 +592,15 @@ test('mid-air pause abort in friendly airspace does not award safe base landing 
   assert.equal(screen.state.ended, true);
   assert.equal(screen.state.endOutcomeCode, 1);
   const grounded = new FlightScreen(assets, { setPaused() {}, playBeep() {} }, {}, mission, () => {});
-  Object.assign(grounded.state, { onGround: true, inFriendlyAirspace: true, paused: true });
+  const baseRw = assets.theaters[0].runways[2]; // Ragusa land runway
+  Object.assign(grounded.state, { onGround: true, inFriendlyAirspace: true, x: baseRw.x, y: baseRw.y, paused: true });
   grounded.onKeyDown({ code: 'KeyA', key: 'a', repeat: false, preventDefault() {} });
   assert.equal(grounded.state.endOutcomeCode, 0);
+  // Pausing on an off-runway friendly rough field must NOT upgrade to safe base landing (0)
+  const rough = new FlightScreen(assets, { setPaused() {}, playBeep() {} }, {}, mission, () => {});
+  Object.assign(rough.state, { onGround: true, inFriendlyAirspace: true, x: baseRw.x + 800, y: baseRw.y, paused: true });
+  rough.onKeyDown({ code: 'KeyA', key: 'a', repeat: false, preventDefault() {} });
+  assert.ok(rough.state.endOutcomeCode === 1 || rough.state.endOutcomeCode === 2);
 });
 
 test('route planner skips North Cape (0,0) dummy runway entries', () => {
@@ -721,8 +727,8 @@ test('airReleaseCue auto-acquires forward bandit when lockedEnemyId is null and 
   const hostileGround = new FlightScreen(assets, { setPaused() {}, playBeep() {} }, {}, mission, () => {});
   Object.assign(hostileGround.state, { onGround: true, inFriendlyAirspace: false, paused: true });
   hostileGround.onKeyDown({ code: 'KeyA', key: 'a', repeat: false, preventDefault() {} });
-  assert.equal(hostileGround.state.endOutcomeCode, 1);
-  assert.equal(hostileGround.state.endReason, 'MISSION ABORTED ON HOSTILE GROUND');
+  assert.equal(hostileGround.state.endOutcomeCode, 3);
+  assert.equal(hostileGround.state.endReason, 'MISSION ABORTED ON HOSTILE GROUND — CAPTURED');
 });
 
 test('C64 HUD selects lh[2/3/5/6] reticles, clamps off-axis targets, flashes WEAPON RELEASED, and announces photo area', async () => {
@@ -1295,4 +1301,196 @@ test('starting airfields & CV America retain near-plane rails and Central Europe
   const gutRails = countNearClippedRails(4, 20); // Gutersloh (Central Europe)
   assert.ok(cvRails >= 4, `Expected >=4 near-clipped CV America catapult/deck rails, got ${cvRails}`);
   assert.ok(gutRails >= 3, `Expected >=3 near-clipped Gutersloh runway rails, got ${gutRails}`);
+});
+
+test('CV America bow catapult activates, arresting wire stops plane at high throttle, and bay doors jammed open stay open', async () => {
+  const { stepFlightPhysics } = await import('../src/sim/flightPhysics.ts');
+  const ab = assets.missions.airbases.find(b => b.id === 1); // CV America (x=34832, y=41030 on runways[1] bow deck)
+  const cvMission = {
+    ...mission,
+    config: { ...mission.config, region: 1, landingMode: 2 },
+    takeoffX: ab.x,
+    takeoffY: ab.y,
+    takeoffHeading: 0,
+    takeoffIsCarrier: true,
+    takeoffRunwayIndex: 1,
+  };
+  const s = createInitialFlightState(assets, cvMission);
+  s.engineRunning = true;
+  s.engineState = 35;
+  s.damageBayDoors = true;
+  s.bayDoorsOpen = true;
+  s.bayDoorTimer = 0.2;
+  // Advance 0.5s at full afterburner on CV America bow catapult without pulling back on stick
+  for (let i = 0; i < 20; i++) {
+    stepFlightPhysics(assets, s, { pitchUp: false, pitchDown: false, rollLeft: false, rollRight: false, throttleUp: false, throttleDown: false, fireCannon: false }, 0.05);
+  }
+  assert.equal(s.hasTakenOff, true, 'CV America bow catapult should auto-launch without driving into ocean');
+  assert.equal(s.ended, false, 'CV America catapult launch must not crash');
+  assert.equal(s.bayDoorsOpen, true, 'Bay doors jammed OPEN must stay open past bayDoorTimer expiry');
+
+  // Arresting wire must decelerate the jet to a complete stop even if throttle is left at military power
+  const sLand = createInitialFlightState(assets, cvMission);
+  Object.assign(sLand, {
+    hasTakenOff: true,
+    onGround: true,
+    arrestedOnCarrier: true,
+    engineRunning: true,
+    engineState: 28,
+    airspeed: 5,
+    x: 34808,
+    y: 40904,
+    z: 6,
+  });
+  for (let i = 0; i < 20 && !sLand.ended; i++) {
+    stepFlightPhysics(assets, sLand, { pitchUp: false, pitchDown: false, rollLeft: false, rollRight: false, throttleUp: false, throttleDown: false, fireCannon: false }, 0.05);
+  }
+  assert.equal(sLand.ended, true, 'Arrested carrier landing must come to a stop and complete sortie');
+  assert.equal(sLand.endOutcomeCode, 0);
+  assert.match(sLand.endReason, /CARRIER ARRESTED/);
+});
+
+test('terrain masking polarity, Durandal/Paveway impact priority, glide bomb & HARM slant range, recon destruction & North Cape mi>=5', async () => {
+  const { stepCombatAndStealth, fireActiveBayWeapon } = await import('../src/sim/combatAndStealth.ts');
+  const { pointMountainContact } = await import('../src/sim/mountainTerrain.ts');
+  const { generateMission } = await import('../src/state/missionGen.ts');
+
+  // 1. Terrain masking (m.asm:$3C5B-$3C80): Libya site slot 14 uses zone 0 (xHi 140..168, yHi 92..148, maxZHi 1)
+  const libyaM = { ...mission, config: { ...mission.config, region: 1, tension: 2, enemyQuality: 2 } };
+  const sMask = createInitialFlightState(assets, libyaM);
+  const site14 = sMask.groundTargets.find(t => t.slot === 14);
+  assert.equal(site14.maskZoneIdx, 0, 'Libya slot 14 should read stagingBlock[20+3]=0');
+  // Inside zone 0 (xHi = 166 in [140..168), yHi = 124 in [92..148)) at low altitude (z=60 -> zHi=0 < 1) must NOT be terrain-masked!
+  Object.assign(sMask, { onGround: false, hasTakenOff: true, inFriendlyAirspace: false, x: 166 * 256, y: site14.y, z: 60 });
+  stepCombatAndStealth(assets, sMask, 0.05, false);
+  assert.equal(site14.emitting, true, 'Flying directly inside visibility basin must NOT be terrain-masked');
+  // Outside zone 0 (xHi = 135 < 140) at zHi=0 < 1 MUST be terrain-masked
+  site14.emitting = false;
+  Object.assign(sMask, { x: 135 * 256, y: site14.y, z: 60 });
+  stepCombatAndStealth(assets, sMask, 0.05, false);
+  assert.equal(site14.emitting, false, 'Flying low outside visibility basin must be terrain-masked');
+
+  // 2. Durandal on runway next to earlier-slot TOWER hits RUNWAY instead of aborting on TOWER
+  const sRw = createInitialFlightState(assets, libyaM);
+  const rwTarget = sRw.groundTargets.find(t => t.alive && t.isHostile && t.name === 'RUNWAY');
+  assert.ok(rwTarget, 'Libya should have a hostile RUNWAY target');
+  const durandal = assets.weapons[8]; // Durandal
+  sRw.projectiles.push({
+    id: 901, kind: 'player_bomb', weaponName: durandal.hud_name, weaponId: durandal.id,
+    x: rwTarget.x, y: rwTarget.y, z: 6.2, vx: 0, vy: 0, vz: -30, heading: 0, speed: 30, ttl: 2,
+    targetEnemyId: null, targetGroundSlot: rwTarget.slot, isGuided: false,
+    armorHitMask: durandal.armor_hit_mask_CF6D,
+    minReleaseAlt: durandal.min_release_alt_CF5C, maxReleaseAlt: durandal.max_release_alt_CF64, releaseAlt: 60,
+  });
+  stepCombatAndStealth(assets, sRw, 0.05, false);
+  assert.equal(rwTarget.alive, false, 'Durandal must destroy runway instead of being swallowed by earlier-slot tower');
+
+  // 3. Paveway low-alt glide bomb released inside SHOOT! envelope (z=48, dist=950) hits target instead of falling short
+  const sGl = airborne({ x: rwTarget.x, y: (rwTarget.y - 950 + 65536) & 65535, z: 48, heading: 0, pitch: 0, inFriendlyAirspace: false });
+  const hq = sGl.groundTargets.find(t => t.alive && t.isHostile && (assets.weapons[6].armor_hit_mask_CF6D & (1 << (t.armorClass & 7))) !== 0);
+  sGl.x = hq.x;
+  sGl.y = (hq.y - 950 + 65536) & 65535;
+  sGl.lockedTargetKind = 'ground';
+  sGl.lockedGroundSlot = hq.slot;
+  sGl.bays[0] = { weaponId: 6, ammo: 2 };
+  sGl.activeBay = 0;
+  fireActiveBayWeapon(assets, sGl);
+  assert.equal(sGl.projectiles.length, 1, 'Paveway should release at z=48, range=950');
+  for (let i = 0; i < 200 && hq.alive; i++) stepCombatAndStealth(assets, sGl, 0.05, false);
+  assert.equal(hq.alive, false, 'Paveway glide bomb must reach target at 950u from z=48');
+
+  // 4. HARM released at high altitude (z=3800, horizDist=3000) gets sufficient slant-range TTL and destroys emitting radar
+  const sHarm = createInitialFlightState(assets, libyaM);
+  const rad = sHarm.groundTargets.find(t => t.alive && t.isHostile && t.isSamSite && !t.samIsIr);
+  rad.emitting = true;
+  Object.assign(sHarm, {
+    onGround: false, hasTakenOff: true, inFriendlyAirspace: false,
+    x: rad.x, y: (rad.y - 3000 + 65536) & 65535, z: 3800, heading: 0, pitch: 0,
+    lockedTargetKind: 'ground', lockedGroundSlot: rad.slot, activeBay: 0,
+  });
+  sHarm.bays[0] = { weaponId: 2, ammo: 2 };
+  fireActiveBayWeapon(assets, sHarm);
+  assert.equal(sHarm.projectiles.length, 1, 'HARM should fire at z=3800, horizDist=3000');
+  for (let i = 0; i < 400 && rad.alive; i++) {
+    rad.emitting = true;
+    stepCombatAndStealth(assets, sHarm, 0.05, false);
+  }
+  assert.equal(rad.alive, false, 'High-altitude HARM must reach emitting radar without TTL expiring mid-air');
+
+  // 5. Recon mission: destroying primaryTargetSlot must NOT set primaryDestroyed=true
+  const reconM = { ...libyaM, isRecon: true, primaryTargetSlot: rad.slot };
+  const sRec = createInitialFlightState(assets, reconM);
+  const recTgt = sRec.groundTargets.find(t => t.slot === reconM.primaryTargetSlot);
+  assert.ok(recTgt);
+  sRec.projectiles.push({
+    id: 902, kind: 'player_bomb', weaponName: 'MK-82', weaponId: 5,
+    x: recTgt.x, y: recTgt.y, z: 6.2, vx: 0, vy: 0, vz: -30, heading: 0, speed: 30, ttl: 2,
+    targetEnemyId: null, targetGroundSlot: recTgt.slot, isGuided: false, armorHitMask: 0xff,
+    minReleaseAlt: 0, maxReleaseAlt: 4096, releaseAlt: 80,
+  });
+  stepCombatAndStealth(assets, sRec, 0.05, false);
+  assert.equal(sRec.primaryDestroyed, false, 'Destroying reconned site on recon mission must not set primaryDestroyed');
+
+  // 6. North Cape mask_bit_index >= 5 must NOT clear bit 7 (TOWER) and must disable destroyed SAM roof
+  const ncM = { ...mission, config: { ...mission.config, region: 3 } };
+  const sNc = createInitialFlightState(assets, ncM);
+  const ncSam = sNc.groundTargets.find(t => t.maskBitIndex >= 5);
+  assert.ok(ncSam, 'North Cape should have target with maskBitIndex >= 5');
+  const beforeMask = sNc.aliveMask[ncSam.worldRow][ncSam.worldCol];
+  sNc.projectiles.push({
+    id: 903, kind: 'player_bomb', weaponName: 'MK-82', weaponId: 5,
+    x: ncSam.x, y: ncSam.y, z: 6.2, vx: 0, vy: 0, vz: -30, heading: 0, speed: 30, ttl: 2,
+    targetEnemyId: null, targetGroundSlot: ncSam.slot, isGuided: false, armorHitMask: 0xff,
+    minReleaseAlt: 0, maxReleaseAlt: 4096, releaseAlt: 80,
+  });
+  stepCombatAndStealth(assets, sNc, 0.05, false);
+  assert.equal(sNc.aliveMask[ncSam.worldRow][ncSam.worldCol], beforeMask, 'mi>=5 must not corrupt bit 7 TOWER aliveMask');
+  assert.ok(sNc.destroyedExtraPlacements.has(`${ncSam.worldRow},${ncSam.worldCol},${ncSam.maskBitIndex}`));
+  // Destroyed roof at ncSam's position should no longer register structure collision
+  assert.equal(pointMountainContact(sNc, ncSam.x, ncSam.y, 10, 0, 0, -5, 6, true), null);
+});
+
+test('minimap 20x28 projection, mission target names, debriefing spacing/rank & extracted metadata', async () => {
+  const { worldToMinimapFrac, minimapFracToWorld } = await import('../src/sim/cockpit.ts');
+  const { generateMission } = await import('../src/state/missionGen.ts');
+  const { DebriefScreen } = await import('../src/screens/DebriefScreen.ts');
+  const { createDefaultPilot } = await import('../src/state/types.ts');
+
+  // 1. Strategic minimap maps col 11, row 25 (Ragusa) to exact 20x28 pixel center (22/80, 9/56) & round-trips
+  const { fx, fy } = worldToMinimapFrac(11 * 2048, 25 * 2048);
+  assert.ok(Math.abs(fx - 22 / 80) < 1e-6, `Expected fx=22/80, got ${fx}`);
+  assert.ok(Math.abs(fy - 9 / 56) < 1e-6, `Expected fy=9/56, got ${fy}`);
+  const rt = minimapFracToWorld(fx, fy);
+  assert.equal(rt.x, 11 * 2048);
+  assert.equal(rt.y, 25 * 2048);
+
+  // 2. Training Mission #3 (region=0, category=2 -> id=3) resolves HQ BUNKER (not TOWER)
+  const tr3 = generateMission(assets, { region: 0, category: 2, tension: 1, enemyQuality: 1, landingMode: 1 });
+  assert.equal(tr3.missionId, 3);
+  assert.equal(tr3.primaryTargetName, 'HQ BUNKER');
+
+  // 3. Debriefing prose spacing & pre-promotion rank
+  const overlay = { innerHTML: '', classList: { add() {}, remove() {} }, querySelector: () => null, querySelectorAll: () => [] };
+  const promotedPilot = { ...createDefaultPilot('MAVERICK'), rank: 1 }; // already mutated to 1st Lt.
+  const warMission = generateMission(assets, { region: 1, tension: 2, enemyQuality: 1, landingMode: 1 }, 19);
+  const evalPromo = {
+    missionSuccess: true, missionScore: 150, awardedMedal: -1, promoted: true, newRank: 1,
+    outcomeScreen: null, pressScreen: 'gd', clubVariant: 1, scoreBreakdown: [],
+    report: {
+      outcomeCode: 0, pilotStatus: 0, reason: 'SAFE', primaryDestroyed: true, secondaryDestroyed: false,
+      airKills: 0, groundKills: 2, friendlyHits: 0, stealthPercent: 95, returnedReconFilm: 0,
+      damageTaken: 0, roeViolations: 0, missilesFiredAtPlayer: 0, elapsedSec: 120,
+    },
+  };
+  const ds = new DebriefScreen(assets, { playBeep() {} }, overlay, promotedPilot, warMission, evalPromo, false, () => {});
+  const prose = ds.buildPressNarrative();
+  assert.ok(prose.startsWith('2nd Lt. MAVERICK '), `Expected pre-promotion rank in narrative, got: ${prose}`);
+  assert.ok(prose.includes('hit the 2 additional ground targets.'), `Expected clean spaces in war prose, got: ${prose}`);
+
+  // 4. Extracted theaters.json target_types names & enemies.json aircraft labels are populated and accurate
+  assert.equal(assets.theaters[1].target_types[3].name, 'RUNWAY');
+  assert.equal(assets.theaters[1].target_types[5].name, 'TOWER');
+  assert.equal(assets.theaters[1].target_types[12].name, 'HQ BUNKER');
+  assert.equal(assets.enemies.aircraft_stats_4392[11].label_hint, 'Su-27 Flanker');
+  assert.equal(assets.enemies.aircraft_stats_4392[13].label_hint, 'F-4E Phantom II');
 });

@@ -61,22 +61,23 @@ WEAPON_FULL_NAMES = (
     "1500 lbs Fuel Tank",
 )
 
+# Verified against `br` ($8876 fighter names) and `za`-`zm` (`tools/extract_3d.py` AIRCRAFT_CATALOG)
 AIRCRAFT_STAT_NAMES = (
     "(none)",
-    "An-72 Coaler",
-    "Tu-95 Bear",
+    "F-19 Stealth Fighter",
+    "Tu-95D/H Bear",
     "Il-76 Mainstay",
-    "An-12 / Transport",
-    "Tu-26 Backfire",
-    "MiG-21 Fishbed",
+    "An-72 Coaler",
+    "P-3 Orion",
+    "C-130 Hercules",
     "MiG-23 Flogger",
     "MiG-25 Foxbat",
     "MiG-29 Fulcrum",
     "MiG-31 Foxhound",
-    "Su-24 Fencer",
     "Su-27 Flanker",
     "Yak-38 Forger",
-    "F-14 / Special",
+    "F-4E Phantom II",
+    "F-5E Tiger II",
 )
 
 
@@ -128,6 +129,8 @@ def decode_weapons(in_body: bytes) -> list[dict[str, Any]]:
 
 
 def decode_enemies(in_body: bytes, extract_dir: Path) -> dict[str, Any]:
+    # Verified `in.asm:$3B76-$3BA8`: 6-byte aircraft profiles at $4393
+    # [radar_range_bucket, aam_range_bucket, patrol_throttle, corner_throttle, burner_throttle, ir_split_bucket]
     aircraft = []
     for i in range(15):
         rec = list(_rd(in_body, IN_BASE, 0x4393 + i * 6, 6))
@@ -135,23 +138,27 @@ def decode_enemies(in_body: bytes, extract_dir: Path) -> dict[str, Any]:
             "id": i,
             "label_hint": AIRCRAFT_STAT_NAMES[i] if i < len(AIRCRAFT_STAT_NAMES) else f"ac_{i}",
             "raw_6bytes": rec,
-            "is_fighter_flag": bool(rec[0]),
-            "speed_class": rec[1],
-            "agility_class": rec[2],
-            "perf_bytes": rec[3:6],
+            "radar_range_bucket": rec[0],
+            "aam_range_bucket": rec[1],
+            "patrol_throttle": rec[2],
+            "corner_throttle": rec[3],
+            "burner_throttle": rec[4],
+            "ir_split_bucket": rec[5],
         })
 
+    # Verified `in.asm`: 5-byte enemy AAM profiles at $43FB
+    # [speed, agility, flight_ticks, homing_flags (0x21=IR / 0x41=Radar), max_alt]
     sams = []
     for i in range(9):
         rec = list(_rd(in_body, IN_BASE, 0x43FB + i * 5, 5))
         sams.append({
             "id": i,
             "raw_5bytes": rec,
-            "radar_type": rec[0],
-            "max_range": rec[1],
-            "min_alt_or_ceiling": rec[2],
-            "missile_speed_or_power": rec[3],
-            "guidance_flags": rec[4],
+            "speed": rec[0],
+            "agility": rec[1],
+            "flight_ticks": rec[2],
+            "homing_flags": rec[3],
+            "max_alt": rec[4],
         })
 
     ai_profiles = []

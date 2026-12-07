@@ -67,10 +67,12 @@ def _read_j_target_names(j: bytes) -> list[str]:
         lo = j[0x390 + k]
         hi = j[0x39F + k]
         addr = lo | (hi << 8)
-        off = addr - J_BASE
+        # Verified j0-j4 ($84C1/$84D0): pointers are pre-increment (point 1 byte before the ASCII string)
+        off = addr - J_BASE + 1
         if 0 <= off < len(j):
             end = off
-            while end < len(j) and j[end] not in (0x00, 0x0D):
+            # Entry 14's 13-byte text is immediately followed by $FD (ptrs[0] lo byte at $84C1)
+            while end < len(j) and end - off < 14 and 0x20 <= j[end] < 0x7F:
                 end += 1
             names.append(j[off:end].decode("ascii", errors="replace").strip())
         else:

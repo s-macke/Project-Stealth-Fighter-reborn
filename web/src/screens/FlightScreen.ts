@@ -8,7 +8,7 @@
 
 import type { GameAssets } from '../assets';
 import type { SidAudioEngine } from '../audio/sidAudio';
-import { renderCockpit } from '../sim/cockpit';
+import { minimapFracToWorld, renderCockpit } from '../sim/cockpit';
 import {
   cycleLockedTarget,
   fireActiveBayWeapon,
@@ -17,6 +17,8 @@ import {
 import {
   altitudeFeet,
   C64_TICKS_PER_SEC,
+  classifyLandingZone,
+  findRunwayUnderPoint,
   stepFlightPhysics,
   triggerEjection,
   wrapWorldCoord,
@@ -123,6 +125,9 @@ export class FlightScreen {
   ): void {
     if (this.state.ended || this.state.paused) return;
     this.input[control] = active;
+    if (control === 'throttleUp' && active && !this.state.engineRunning && this.state.fuel > 0 && !this.state.crippledPlunge) {
+      this.igniteEnginesFromColdStart();
+    }
     if (control === 'fireCannon' && active) {
       this.state.selectedWeaponType = 'gun';
     }
@@ -214,16 +219,39 @@ export class FlightScreen {
         this.audio.setPaused(false);
         this.resetInput();
         s.ended = true;
-        s.endPilotStatus = 0;
-        // Full safe-base multiplier (outcome 0) requires actually being on the ground in friendly airspace;
-        // mid-air aborts receive partial/field outcome (1).
-        s.endOutcomeCode = s.onGround && s.inFriendlyAirspace ? 0 : 1;
-        s.endReason =
-          s.onGround && s.inFriendlyAirspace
-            ? 'MISSION CONCLUDED AT BASE'
-            : s.onGround
-              ? 'MISSION ABORTED ON HOSTILE GROUND'
-              : 'MISSION ABORTED IN FLIGHT';
+        const zoneCode = classifyLandingZone(this.assets, s.mission.config.region, s.x, s.y);
+        if (s.crippledPlunge) {
+          // Cannot escape KIA by pausing during a fatal un-ejected plunge
+          s.endPilotStatus = 1;
+          s.endOutcomeCode = 4;
+          s.endReason = 'AIRCRAFT LOST DURING CRIPPLED PLUNGE — KIA';
+        } else if (s.onGround) {
+          s.endPilotStatus = 0;
+          const rw = findRunwayUnderPoint(s, s.x, s.y);
+          if (rw && (s.inFriendlyAirspace || zoneCode !== 3)) {
+            s.endOutcomeCode = 0;
+            s.endReason = 'MISSION CONCLUDED AT BASE';
+          } else if (s.inFriendlyAirspace || zoneCode !== 3) {
+            s.endOutcomeCode = zoneCode === 3 ? 1 : zoneCode;
+            s.endReason = 'MISSION ABORTED ON FRIENDLY ROUGH FIELD';
+          } else {
+            s.endOutcomeCode = 3;
+            s.endReason = 'MISSION ABORTED ON HOSTILE GROUND — CAPTURED';
+          }
+        } else {
+          // Mid-air abort classifies by underlying territory (never awards safe base landing 0)
+          s.endPilotStatus = 0;
+          if (s.inFriendlyAirspace) {
+            s.endOutcomeCode = zoneCode === 2 ? 2 : 1;
+            s.endReason = 'MISSION ABORTED IN FLIGHT';
+          } else {
+            s.endOutcomeCode = zoneCode === 0 ? 1 : zoneCode;
+            s.endReason =
+              zoneCode === 3
+                ? 'MISSION ABORTED OVER HOSTILE TERRITORY — CAPTURED'
+                : 'MISSION ABORTED IN FLIGHT';
+          }
+        }
         this.audio.playBeep(420, 0.08);
       }
       return;
@@ -495,8 +523,9 @@ export class FlightScreen {
     let newX = s.waypointX;
     let newY = s.waypointY;
     if (s.leftMfdMode === 'minimap') {
-      newX = wrapWorldCoord(((cx - 32) / 80) * 65536);
-      newY = wrapWorldCoord((1 - (cy - 136) / 56) * 65536);
+      const pt = minimapFracToWorld((cx - 32) / 80, (cy - 136) / 56);
+      newX = pt.x;
+      newY = pt.y;
     } else {
       const zoom = s.leftMfdMode === 'map_near' ? 1.0 : 0.45;
       const dxPx = cx - (32 + 40);
@@ -571,6 +600,15 @@ export class FlightScreen {
         this.padThrottleAnchor = current.throttle;
         analogThrottle = current.throttle;
       }
+    }
+    if (
+      !this.state.engineRunning &&
+      this.state.fuel > 0 &&
+      !this.state.crippledPlunge &&
+      ((analogThrottle !== undefined && analogThrottle > 0.15) ||
+        (current.throttleDelta !== undefined && current.throttleDelta > 0.15))
+    ) {
+      this.igniteEnginesFromColdStart();
     }
     return {
       ...this.input,

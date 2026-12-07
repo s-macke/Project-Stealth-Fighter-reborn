@@ -61,6 +61,30 @@ export function renderCockpit(
   renderCockpitLamps(ctx, state, sx, sy);
 }
 
+/**
+ * Authentic C64 Strategic Minimap (`m0`-`m4`, 80x56 px) coordinate mapping (`n.asm:$7B48-$7B5F`):
+ * Each minimap displays 4x2 px per tile over the 20x28 sub-window col 6..25, row 2..29.
+ */
+export function worldToMinimapFrac(wx: number, wy: number): { fx: number; fy: number } {
+  const mx = ((wx % 65536) + 65536) % 65536;
+  const my = ((wy % 65536) + 65536) % 65536;
+  // col 6 left edge = 6*2048 - 1024 = 11264, span = 20*2048 = 40960
+  // row 29 top edge = 29*2048 + 1024 = 60416, span = 28*2048 = 57344
+  return {
+    fx: (mx - 11264) / 40960,
+    fy: (60416 - my) / 57344,
+  };
+}
+
+export function minimapFracToWorld(fx: number, fy: number): { x: number; y: number } {
+  const x = Math.round(11264 + fx * 40960);
+  const y = Math.round(60416 - fy * 57344);
+  return {
+    x: ((x % 65536) + 65536) % 65536,
+    y: ((y % 65536) + 65536) % 65536,
+  };
+}
+
 function renderLeftMfd(
   ctx: CanvasRenderingContext2D,
   assets: GameAssets,
@@ -89,6 +113,7 @@ function renderLeftMfd(
     }
 
     const blinkOn = Math.floor(state.uiClockSec * 5) % 2 === 0;
+    const clamp01 = (v: number) => Math.max(0.02, Math.min(0.98, v));
     // Draw 4-Waypoint Stealth Route Polyline (WP3 Ingress -> WP1 Primary -> WP4 Egress -> WP2 Home)
     const routeOrder: (0 | 1 | 2 | 3)[] = [2, 0, 3, 1];
     ctx.strokeStyle = 'rgba(117,206,200,0.72)';
@@ -97,8 +122,9 @@ function renderLeftMfd(
     ctx.beginPath();
     routeOrder.forEach((wi, idx) => {
       const wp = state.waypoints[wi];
-      const wx = x0 + (wp.x / 65536) * w;
-      const wy = y0 + (1 - wp.y / 65536) * h;
+      const { fx, fy } = worldToMinimapFrac(wp.x, wp.y);
+      const wx = x0 + clamp01(fx) * w;
+      const wy = y0 + clamp01(fy) * h;
       if (idx === 0) ctx.moveTo(wx, wy);
       else ctx.lineTo(wx, wy);
     });
@@ -108,8 +134,9 @@ function renderLeftMfd(
     // Numbered WP markers 1..4 (blinking yellow reticle on active WP)
     for (let wi = 0; wi < 4; wi++) {
       const wp = state.waypoints[wi];
-      const wpx = x0 + (wp.x / 65536) * w;
-      const wpy = y0 + (1 - wp.y / 65536) * h;
+      const { fx, fy } = worldToMinimapFrac(wp.x, wp.y);
+      const wpx = x0 + clamp01(fx) * w;
+      const wpy = y0 + clamp01(fy) * h;
       const isActive = wi === state.waypointIdx;
       if (isActive && blinkOn) {
         ctx.strokeStyle = C64_PALETTE[7];
@@ -133,8 +160,9 @@ function renderLeftMfd(
     }
 
     // Pulsing greyscale minimap player blip (`is[4]`, `sb.asm:$8648`, `D_8514`)
-    const px = x0 + ((state.x / 65536) * w);
-    const py = y0 + ((1 - state.y / 65536) * h);
+    const { fx: pfx, fy: pfy } = worldToMinimapFrac(state.x, state.y);
+    const px = x0 + clamp01(pfx) * w;
+    const py = y0 + clamp01(pfy) * h;
     const pulseSeq = [1, 15, 12, 11, 12, 15];
     ctx.fillStyle = C64_PALETTE[pulseSeq[Math.floor(state.uiClockSec * 12) % pulseSeq.length]];
     ctx.fillRect(px - 1.5 * sx, py - 1.5 * sy, 3 * sx, 3 * sy);
@@ -554,7 +582,7 @@ function renderRightMfd(
     // Enemy / Target ID page (sb.asm:$BAD1)
     putLine('TARGET IDENTIFIED:', 3, 2.5, C64_PALETTE[3]);
     if (state.lockedTargetKind === 'air' && state.lockedEnemyId !== null) {
-      const e = state.enemies.find((en) => en.id === state.lockedEnemyId);
+      const e = state.enemies.find((en) => en.id === state.lockedEnemyId && en.active);
       putLine(e ? e.name.toUpperCase().slice(0, 21) : 'NO AIR CONTACT', 3, 11, C64_PALETTE[7]);
       if (e) {
         const rng = (Math.hypot(wrappedDelta(e.x, state.x), wrappedDelta(e.y, state.y)) / 650).toFixed(1);
@@ -563,9 +591,13 @@ function renderRightMfd(
         putLine(`SPD: ${Math.round(e.speed * 10)} KTS`, 3, 36, C64_PALETTE[13]);
       }
     } else {
-      const gt = findGroundTargetBySlot(state, state.lockedGroundSlot);
+      const gt = state.lockedTargetKind === 'ground'
+        ? findGroundTargetBySlot(state, state.lockedGroundSlot)
+        : null;
+      const refX = gt ? gt.x : state.waypointX;
+      const refY = gt ? gt.y : state.waypointY;
       putLine((gt ? gt.name : state.waypointLabel).slice(0, 21), 3, 11, C64_PALETTE[7]);
-      const rng = (Math.hypot(wrappedDelta(state.waypointX, state.x), wrappedDelta(state.waypointY, state.y)) / 650).toFixed(1);
+      const rng = (Math.hypot(wrappedDelta(refX, state.x), wrappedDelta(refY, state.y)) / 650).toFixed(1);
       putLine(`RNG: ${rng} NM`, 3, 20, C64_PALETTE[13]);
       putLine(
         gt ? `STATUS: ${!gt.alive ? 'DESTROYED' : gt.radarDisabled ? 'NO RADAR' : 'INTACT'}` : 'NAV WAYPOINT',
@@ -578,7 +610,9 @@ function renderRightMfd(
           ? gt.samType > 0 && (gt.statusByte & 0x0c) !== 0 && gt.linkedLaunchers === 0
             ? 'THREAT: NO LAUNCHERS'
             : 'THREAT: SAM/RADAR'
-          : 'CLASS: GROUND SITE',
+          : gt
+            ? 'CLASS: GROUND SITE'
+            : 'MODE: INS WAYPOINT',
         3,
         36,
         C64_PALETTE[13]
@@ -720,8 +754,10 @@ function renderCockpitLamps(
   // Authentic C64 right-edge 5 weapon lamps (`sb.asm:$9D04-$9D24`):
   // ONLY the single currently selected weapon is lit; all 5 OFF when weaponsSafe!
   if (!state.weaponsSafe) {
-    if (state.selectedWeaponType === 'gun' && state.cannonAmmo > 0) {
-      glow(306, 138, 12, 6, C64_PALETTE[13]);
+    if (state.selectedWeaponType === 'gun') {
+      if (state.cannonAmmo > 0) {
+        glow(306, 138, 12, 6, C64_PALETTE[13]);
+      }
     } else {
       const bayLampY = [154, 162, 170, 178];
       const b = state.bays[state.activeBay];

@@ -169,6 +169,7 @@ export class PreFlightScreens {
         this.view = 'roster';
         this.renderUi();
       } else if (e.key === '1') {
+        e.preventDefault();
         this.editingCallsign = true;
         this.renderUi();
       } else if (e.key === '2') {
@@ -369,8 +370,13 @@ export class PreFlightScreens {
         this.renderUi();
       };
       inp?.addEventListener('keydown', (ev) => {
-        if (ev.key === 'Enter') confirm();
-        else if (ev.key === 'Escape') {
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          ev.stopPropagation();
+          confirm();
+        } else if (ev.key === 'Escape') {
+          ev.preventDefault();
+          ev.stopPropagation();
           this.editingCallsign = false;
           this.renderUi();
         }

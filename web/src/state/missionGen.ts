@@ -142,34 +142,7 @@ export function generateMission(
   const exactGroundTarget =
     rec.target_slot >= 0 ? theater.targets.find((t) => t.slot === rec.target_slot) : undefined;
 
-  if (exactGroundTarget && exactGroundTarget.x !== 0 && !(rec.is_recon && hasAreaBox)) {
-    primaryX = exactGroundTarget.x;
-    primaryY = exactGroundTarget.y;
-    const tile = theater.tiles[exactGroundTarget.tile_id];
-    if (tile) {
-      for (const p of [...tile.pass1_objects, ...tile.pass2_objects]) {
-        const obj = assets.worldObjectByAddr[config.region]?.get(p.model_addr.toUpperCase());
-        if (obj && obj.target_index >= 2) {
-          primaryTargetName = obj.name;
-          break;
-        }
-      }
-    }
-  } else if (hasAreaBox) {
-    primaryX = Math.round(((rec.area_box.x_hi_min + rec.area_box.x_hi_max) * 0.5) * 256);
-    primaryY = Math.round(((rec.area_box.y_hi_min + rec.area_box.y_hi_max) * 0.5) * 256);
-  } else {
-    // Air-to-air patrol area: aim toward hostile heartland
-    const hostile = theater.targets.find(
-      (t) => t.alive_initially && t.is_hostile_flag && !isPointInFriendlyBox(assets, config.region, t.x, t.y)
-    );
-    if (hostile) {
-      primaryX = hostile.x;
-      primaryY = hostile.y;
-    }
-  }
-
-  // Pick a distinct hostile ground site as secondary target of opportunity, resolving its real 3D model name
+  // Resolve a target's real 3D model name using its exact mask_bit_index (matching missionGroundTargets)
   const resolveTargetModelName = (target: typeof theater.targets[number]): string | null => {
     const tile = theater.tiles[target.tile_id];
     if (!tile) return null;
@@ -185,6 +158,27 @@ export function generateMission(
     }
     return null;
   };
+
+  if (exactGroundTarget && exactGroundTarget.x !== 0 && !(rec.is_recon && hasAreaBox)) {
+    primaryX = exactGroundTarget.x;
+    primaryY = exactGroundTarget.y;
+    const resolved = resolveTargetModelName(exactGroundTarget);
+    if (resolved) primaryTargetName = resolved;
+  } else if (hasAreaBox) {
+    primaryX = Math.round(((rec.area_box.x_hi_min + rec.area_box.x_hi_max) * 0.5) * 256);
+    primaryY = Math.round(((rec.area_box.y_hi_min + rec.area_box.y_hi_max) * 0.5) * 256);
+  } else {
+    // Air-to-air patrol area: aim toward hostile heartland
+    const hostile = theater.targets.find(
+      (t) => t.alive_initially && t.is_hostile_flag && !isPointInFriendlyBox(assets, config.region, t.x, t.y)
+    );
+    if (hostile) {
+      primaryX = hostile.x;
+      primaryY = hostile.y;
+    }
+  }
+
+  // Pick a distinct hostile ground site as secondary target of opportunity, resolving its real 3D model name
   const allHostileCandidates = theater.targets.filter(
     (t) =>
       t.alive_initially &&

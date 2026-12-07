@@ -104,6 +104,17 @@ export function findRunwayUnderPoint(
   return null;
 }
 
+export function isCarrierDeck(
+  state: FlightSimState,
+  rw: TheaterRunway | null
+): boolean {
+  if (!rw) return false;
+  if (rw.is_carrier) return true;
+  const { col, row } = worldToTileCell(rw.x, rw.y);
+  const tid = state.theater.tilemap[row]?.[col] ?? 4;
+  return state.theater.tiles[tid]?.is_water_or_crash ?? false;
+}
+
 /**
  * Computes angular heading error (radians, 0..PI) relative to a runway/carrier centerline.
  * Verified across all 5 theaters (`w0`-`w4` / `br` $8399): every runway & carrier is oriented
@@ -112,10 +123,11 @@ export function findRunwayUnderPoint(
 export function computeRunwayHeadingError(
   heading: number,
   rw: TheaterRunway,
-  realisticCarrierOneWay: boolean
+  realisticCarrierOneWay: boolean,
+  isCarrierOverride?: boolean
 ): number {
   const errNorth = Math.abs(shortestAngleDiff(0, heading));
-  if (rw.is_carrier && realisticCarrierOneWay) {
+  if ((isCarrierOverride ?? rw.is_carrier) && realisticCarrierOneWay) {
     return errNorth;
   }
   const errSouth = Math.abs(shortestAngleDiff(Math.PI, heading));
@@ -345,7 +357,8 @@ function stepSimulationSlice(
 ): void {
   state.elapsedSec += dt;
 
-  if (state.bayDoorTimer > 0) {
+  // If bay doors were damaged while open ("JAMMED OPEN"), never auto-close them!
+  if (state.bayDoorTimer > 0 && !state.damageBayDoors) {
     state.bayDoorTimer -= dt;
     if (state.bayDoorTimer <= 0) {
       state.bayDoorsOpen = false;
@@ -389,16 +402,17 @@ function stepSimulationSlice(
   const totalDrag = bayDrag + fuelDrag + gearDrag + flapsDrag + speedBrakeDrag + inducedTurnDrag;
 
   let targetSpeed = Math.max(0, thrustSpeed + altBonus + glideBaseline + gravityDelta - totalDrag);
-  if (state.onGround && (!state.engineRunning || state.engineState <= 6)) {
+  if (state.onGround && (!state.engineRunning || state.engineState <= 6 || state.arrestedOnCarrier)) {
     targetSpeed = 0;
   }
 
-  // Carrier catapult boost on ANY carrier runway (`rw.is_carrier`)
+  // Carrier catapult boost on ANY carrier deck (both stern runways[0] and bow catapult deck runways[1])
   const currentRw = state.onGround ? findRunwayUnderPoint(state, state.x, state.y) : null;
-  if (state.onGround && currentRw?.is_carrier && state.engineRunning && state.engineState >= 28) {
+  const onCarrierDeck = isCarrierDeck(state, currentRw);
+  if (state.onGround && !state.arrestedOnCarrier && onCarrierDeck && state.engineRunning && state.engineState >= 28) {
     state.catapultActive = true;
     targetSpeed = Math.max(targetSpeed, 26);
-  } else if (state.catapultActive && (!state.onGround || !state.engineRunning || state.engineState < 20)) {
+  } else if (state.catapultActive && (!state.onGround || !state.engineRunning || state.engineState < 20 || state.arrestedOnCarrier)) {
     state.catapultActive = false;
   }
 
@@ -592,7 +606,7 @@ function validateOnGroundState(
       state.radioLog.push('WELCOME HOME!');
       if (state.radioLog.length > 5) state.radioLog.shift();
       state.endOutcomeCode = 0;
-      state.endReason = rw.is_carrier
+      state.endReason = isCarrierDeck(state, rw)
         ? 'SAFE CARRIER ARRESTED LANDING'
         : 'SAFE LANDING AT FRIENDLY AIRBASE';
     } else if (zoneCode !== 3) {
@@ -632,7 +646,7 @@ function handleTouchdown(
       state.roll = 0;
       state.vz = 0;
       state.gearDown = true;
-      if (rw?.is_carrier) {
+      if (isCarrierDeck(state, rw)) {
         state.arrestedOnCarrier = true;
         state.airspeed = Math.min(state.airspeed, 6);
       }
@@ -666,17 +680,19 @@ function handleTouchdown(
     const okDescent = state.vz >= maxDescent;
     const okPitch = state.pitch >= minPitch && state.pitch <= maxPitch;
     const okRoll = Math.abs(state.roll) <= maxRoll;
+    const carrierDeck = isCarrierDeck(state, rw);
     // Runway centerline heading alignment: ±35° (Easy) or ±22° (Realistic; carriers stern-to-bow 000°)
     const maxHdgErr = landingMode === 1 ? (35 * Math.PI) / 180 : (22 * Math.PI) / 180;
-    const hdgErr = computeRunwayHeadingError(state.heading, rw, landingMode === 2);
+    const hdgErr = computeRunwayHeadingError(state.heading, rw, landingMode === 2, carrierDeck);
     const okHeading = hdgErr <= maxHdgErr;
 
     if (okGear && okSpeed && okDescent && okPitch && okRoll && okHeading) {
-      if (rw.is_carrier) {
-        // Carrier arresting wire zone vs bolter, consistent with findRunwayUnderPoint's 2x playable deck length
-        const deckHalfY = Math.max(100, rw.half_y * 2.0);
+      if (carrierDeck) {
+        // Measure arresting-wire zone relative to the carrier's stern arresting deck (runways[0], is_carrier=true)
+        const anchorRw = state.theater.runways.find((r) => r.is_carrier) ?? rw;
+        const deckHalfY = Math.max(100, anchorRw.half_y * 2.0);
         const headingSouth = landingMode === 1 && Math.cos(state.heading) < 0;
-        const rawDy = wrappedCoordDelta(state.y, rw.y);
+        const rawDy = wrappedCoordDelta(state.y, anchorRw.y);
         const deckDy = headingSouth ? -rawDy : rawDy; // + = forward toward bow along approach direction
         const wireZoneMax = deckHalfY * 0.25;
         if (

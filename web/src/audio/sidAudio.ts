@@ -35,6 +35,7 @@ export class SidAudioEngine {
   private engineGain: GainNode | null = null;
   private engineRunning = false;
   private engineStopTimer: number | null = null;
+  private pendingEngineCleanup?: () => void;
 
   // Monophonic Voice 2 & Voice 3 handles (preempts prior SFX like real SID hardware)
   private voice2Active: ActiveVoiceCleanup | null = null;
@@ -170,6 +171,7 @@ export class SidAudioEngine {
 
   private stopScore?: () => void;
   private stopStinger?: () => void;
+  private stingerGen = 0;
 
   public isAudioRunning(): boolean {
     return this.ctx?.state === 'running' && !this.muted;
@@ -188,13 +190,19 @@ export class SidAudioEngine {
     this.stopScore = undefined;
   }
 
+  private cancelStinger(): void {
+    this.stingerGen += 1;
+    this.stopStinger?.();
+    this.stopStinger = undefined;
+  }
+
   /** Plays the authentic 3rd `ms` track (`$080C`, 77-frame classified teletype/page-scroll chime). */
   public playBootChime(score: TitleScore): void {
     if (!score.boot_chime?.length || this.muted) return;
     const ctx = this.ensureContext();
     const dest = this.musicGain ?? this.master;
     if (!ctx || !dest || ctx.state !== 'running') return;
-    this.stopStinger?.();
+    this.cancelStinger();
     this.stopStinger = playSidFramesOnce(ctx, dest, score.boot_chime, score.hz);
   }
 
@@ -203,12 +211,24 @@ export class SidAudioEngine {
     if (this.muted) return;
     const ctx = this.ensureContext();
     const dest = this.musicGain ?? this.master;
-    if (!ctx || !dest || ctx.state !== 'running') return;
+    if (!ctx || !dest) return;
     const songB = score.song_b?.length ? score.song_b : score.frames.slice(score.transition);
     if (!songB.length) return;
     this.stopTitleMusic();
-    this.stopStinger?.();
-    this.stopStinger = playSidFramesOnce(ctx, dest, songB, score.hz);
+    this.cancelStinger();
+    const gen = this.stingerGen;
+    const start = () => {
+      if (this.muted || this.stingerGen !== gen || ctx.state !== 'running') return;
+      this.stopStinger = playSidFramesOnce(ctx, dest, songB, score.hz);
+    };
+    if (ctx.state === 'running') {
+      start();
+    } else if (ctx.state === 'suspended') {
+      void ctx.resume().then(() => {
+        this.applyMasterGain();
+        start();
+      }).catch(() => {});
+    }
   }
 
   public unlock(): void {
@@ -237,11 +257,15 @@ export class SidAudioEngine {
 
   // ---- Voice 1: Jet Engine Rumble ($C5D3-$C707) ----
   public startEngine(): void {
+    // Entering flight silences any lingering title exit fanfare (`Song B`)
+    this.cancelStinger();
     const ctx = this.ensureContext();
     if (!ctx || !this.master || !this.noiseBuffer) return;
     if (this.engineStopTimer !== null) {
       window.clearTimeout(this.engineStopTimer);
       this.engineStopTimer = null;
+      this.pendingEngineCleanup?.();
+      this.pendingEngineCleanup = undefined;
     }
     if (this.engineRunning) return;
 
@@ -300,7 +324,19 @@ export class SidAudioEngine {
     }
     osc.connect(g);
     g.connect(this.master);
+    const stopCue = () => {
+      this.activeCues.delete(stopCue);
+      try {
+        osc.stop();
+      } catch {
+        // ignore
+      }
+      osc.disconnect();
+      g.disconnect();
+    };
+    this.activeCues.add(stopCue);
     osc.onended = () => {
+      this.activeCues.delete(stopCue);
       osc.disconnect();
       g.disconnect();
     };
@@ -309,11 +345,12 @@ export class SidAudioEngine {
   }
 
   public stopEngine(): void {
+    this.cancelStinger();
     this.voice2Active?.stop();
     this.voice2Active = null;
     this.voice3Active?.stop();
     this.voice3Active = null;
-    for (const stopCue of this.activeCues) stopCue();
+    for (const stopCue of Array.from(this.activeCues)) stopCue();
     this.activeCues.clear();
 
     if (!this.engineRunning) return;
@@ -323,22 +360,7 @@ export class SidAudioEngine {
     this.engineGain = null;
     this.engineRunning = false;
 
-    if (this.ctx && gain && this.ctx.state === 'running') {
-      const now = this.ctx.currentTime;
-      gain.gain.cancelScheduledValues(now);
-      gain.gain.setValueAtTime(gain.gain.value, now);
-      gain.gain.linearRampToValueAtTime(0, now + 0.025);
-      this.engineStopTimer = window.setTimeout(() => {
-        try {
-          noise?.stop();
-        } catch {
-          // ignore
-        }
-        noise?.disconnect();
-        gain.disconnect();
-        this.engineStopTimer = null;
-      }, 40);
-    } else {
+    const cleanup = () => {
       try {
         noise?.stop();
       } catch {
@@ -346,6 +368,21 @@ export class SidAudioEngine {
       }
       noise?.disconnect();
       gain?.disconnect();
+    };
+
+    if (this.ctx && gain && this.ctx.state === 'running') {
+      const now = this.ctx.currentTime;
+      gain.gain.cancelScheduledValues(now);
+      gain.gain.setValueAtTime(gain.gain.value, now);
+      gain.gain.linearRampToValueAtTime(0, now + 0.025);
+      this.pendingEngineCleanup = cleanup;
+      this.engineStopTimer = window.setTimeout(() => {
+        cleanup();
+        this.pendingEngineCleanup = undefined;
+        this.engineStopTimer = null;
+      }, 40);
+    } else {
+      cleanup();
     }
   }
 
@@ -548,34 +585,46 @@ export class SidAudioEngine {
 
   /** $7BF9/$7BFD: Soft triangle wave cockpit ping */
   public playBeep(freq = 720, duration = 0.08): void {
-    const ctx = this.getRunningContext();
+    if (this.muted || this.paused) return;
+    const ctx = this.ensureContext();
     if (!ctx || !this.master) return;
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const g = ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(freq, now);
-    g.gain.setValueAtTime(0.15, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + duration);
-    osc.connect(g);
-    g.connect(this.master);
+    const trigger = () => {
+      if (this.muted || this.paused || !this.master || ctx.state !== 'running') return;
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, now);
+      g.gain.setValueAtTime(0.15, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + duration);
+      osc.connect(g);
+      g.connect(this.master);
 
-    const stop = () => {
-      try {
-        osc.stop();
-      } catch {
-        // ignore
-      }
-      osc.disconnect();
-      g.disconnect();
+      const stop = () => {
+        try {
+          osc.stop();
+        } catch {
+          // ignore
+        }
+        osc.disconnect();
+        g.disconnect();
+      };
+      osc.onended = () => {
+        osc.disconnect();
+        g.disconnect();
+      };
+      this.setVoice3({ stop });
+      osc.start(now);
+      osc.stop(now + duration + 0.01);
     };
-    osc.onended = () => {
-      osc.disconnect();
-      g.disconnect();
-    };
-    this.setVoice3({ stop });
-    osc.start(now);
-    osc.stop(now + duration + 0.01);
+    if (ctx.state === 'running') {
+      trigger();
+    } else if (ctx.state === 'suspended') {
+      void ctx.resume().then(() => {
+        this.applyMasterGain();
+        trigger();
+      }).catch(() => {});
+    }
   }
 
   /** Web cockpit feedback. Keep mechanical sounds independent of the warning channel. */

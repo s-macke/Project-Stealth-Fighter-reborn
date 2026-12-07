@@ -215,18 +215,21 @@ export function stepCombatAndStealth(
       }
 
       // Terrain masking zone check (m.asm:$3C5B-$3C80) + nap-of-the-earth horizon masking
+      // Verified m.asm:$3C5B-$3C80: when playerZHi < maxZHi, the rect [xHiMin..xHiMax) x [yHiMin..yHiMax)
+      // is the radar's unmasked low-alt visibility basin; OUTSIDE the rect is terrain-masked!
       let terrainMasked = state.z < 36 && dist > 1600;
       if (!terrainMasked && site.maskZoneIdx >= 0) {
         const mz = state.terrainMaskZones[site.maskZoneIdx];
-        if (
-          mz &&
-          playerZHi < mz.maxZHi &&
-          playerXHi >= mz.xHiMin &&
-          playerXHi <= mz.xHiMax &&
-          playerYHi >= mz.yHiMin &&
-          playerYHi <= mz.yHiMax
-        ) {
-          terrainMasked = true;
+        if (mz && playerZHi < mz.maxZHi) {
+          const inX = mz.xHiMin <= mz.xHiMax
+            ? playerXHi >= mz.xHiMin && playerXHi < mz.xHiMax
+            : playerXHi >= mz.xHiMin || playerXHi < mz.xHiMax;
+          const inY = mz.yHiMin <= mz.yHiMax
+            ? playerYHi >= mz.yHiMin && playerYHi < mz.yHiMax
+            : playerYHi >= mz.yHiMin || playerYHi < mz.yHiMax;
+          if (!inX || !inY) {
+            terrainMasked = true;
+          }
         }
       }
       if (terrainMasked) {
@@ -527,18 +530,18 @@ function spawnEnemyAircraft(assets: GameAssets, state: FlightSimState): void {
   const acId = Math.max(2, spawnFighter ? state.mission.enemyFighterId : state.mission.enemyHeavyId);
   const model = assets.aircraftById.get(acId);
 
-  // C64 FIND_NEAREST_AIRBASE ($C7B2): prefer nearest hostile runway if within 8500 units, else ahead of player
+  // C64 FIND_NEAREST_AIRBASE ($C7B2): prefer nearest alive HOSTILE runway in groundTargets if within 8500 units, else ahead of player
   let spawnX = wrapWorldCoord(state.x + Math.sin(state.heading) * 4800);
   let spawnY = wrapWorldCoord(state.y + Math.cos(state.heading) * 4800);
   let bestBaseDist = 8500;
-  for (const rw of state.theater.runways) {
-    if (rw.x === 0 && rw.y === 0) continue;
-    if (rw.index === state.mission.takeoffRunwayIndex) continue;
-    const d = Math.hypot(wrappedDelta(rw.x, state.x), wrappedDelta(rw.y, state.y));
+  for (const gt of state.groundTargets) {
+    if (!gt.alive || !gt.isHostile) continue;
+    if ((gt.statusByte & 0x01) === 0 && !/RUNWAY/.test(gt.name.toUpperCase())) continue;
+    const d = Math.hypot(wrappedDelta(gt.x, state.x), wrappedDelta(gt.y, state.y));
     if (d > 1800 && d < bestBaseDist) {
       bestBaseDist = d;
-      spawnX = rw.x;
-      spawnY = rw.y;
+      spawnX = gt.x;
+      spawnY = gt.y;
     }
   }
 
@@ -1188,7 +1191,7 @@ export function fireActiveBayWeapon(
     state.cameraFilm -= 10;
     if (reconCameraConditions(state).ready) state.reconTargetFilm += 10;
     state.bayDoorsOpen = true;
-    state.bayDoorTimer = 2;
+    state.bayDoorTimer = state.damageBayDoors ? 999 : 2;
     state.hudMessage = `FILM: ${state.cameraFilm}  TARGET: ${state.reconTargetFilm}/${REQUIRED_RECON_FILM}`;
     state.hudMessageTimer = 2;
     if (state.mission.isRecon && before < REQUIRED_RECON_FILM && state.reconTargetFilm >= REQUIRED_RECON_FILM) {
@@ -1264,7 +1267,15 @@ export function fireActiveBayWeapon(
   const baseSpeed = rangeSpec
     ? rangeSpec.missileSpeedUnitsPerSec
     : Math.max(25, state.airspeed) * SPEED_TO_WORLD_UNITS;
-  const projTtl = rangeSpec ? rangeSpec.ttlSec : 18;
+  let projTtl = rangeSpec ? rangeSpec.ttlSec : 18;
+  // High-altitude standoff A/G shots (e.g., HARM at z <= 4096) fly along the 3D slant vector, so size TTL for 3D slant distance.
+  if (rangeSpec && isGuided && !isAam) {
+    const gt = findGroundTargetBySlot(state, state.lockedGroundSlot);
+    const slantDist = gt
+      ? Math.hypot(wrappedDelta(gt.x, state.x), wrappedDelta(gt.y, state.y), Math.max(0, state.z - GROUND_Z))
+      : Math.hypot(rangeSpec.fireRangeUnits, Math.max(0, state.z - GROUND_Z));
+    projTtl = Math.max(projTtl, (slantDist * 1.25) / baseSpeed);
+  }
 
   const cosP = Math.cos(state.pitch);
   const sinP = Math.sin(state.pitch);
@@ -1388,9 +1399,9 @@ function stepProjectiles(
           const d3 = Math.max(1, Math.hypot(dx, dy, dz));
           p.vx = (dx / d3) * p.speed;
           p.vy = (dy / d3) * p.speed;
-          // C64 mr.asm:$F63B-$F66A: glide bombs (Paveway/Rockeye) glide downward without climbing
+          // C64 mr.asm:$F63B-$F66A: glide bombs (Paveway/Rockeye) follow the true 3D glide slope without climbing
           const rawVz = (dz / d3) * p.speed;
-          p.vz = p.isGlideBomb ? Math.min(-18, rawVz) : rawVz;
+          p.vz = p.isGlideBomb ? Math.min(-1, rawVz) : rawVz;
           p.heading = wrapAngle(Math.atan2(dx, dy));
         } else {
           // C64 sb.asm:$8F42-$8F55: target already destroyed -> second missile goes ballistic
@@ -1576,11 +1587,17 @@ function checkGroundImpact(
     minReleaseAlt: number;
     maxReleaseAlt: number;
     releaseAlt: number;
+    targetGroundSlot?: number | null;
+    isGuided?: boolean;
   }
 ): void {
   const maskBits = [0x7f, 0xbf, 0xdf, 0xef, 0xf7]; // C64 $8F90
   const blastRadius = p.kind === 'player_cannon' ? 105 : 220;
 
+  // Gather all overlapping alive targets, then prioritize:
+  // 1) armor-vulnerable targets over armor-immune neighbors (e.g. Durandal runway vs adjacent tower),
+  // 2) exact guided targetGroundSlot, 3) closest impact distance.
+  const candidates: { t: GroundTargetState; dist: number; isLocked: boolean; isVulnerable: boolean }[] = [];
   for (const t of state.groundTargets) {
     if (!t.alive) continue;
     const dx = Math.abs(wrappedDelta(t.x, p.x));
@@ -1588,7 +1605,21 @@ function checkGroundImpact(
     if (dx > Math.max(blastRadius, t.hitboxHalfX * 2.2) || dy > Math.max(blastRadius, t.hitboxHalfY * 2.2)) {
       continue;
     }
+    const armorBit = 1 << (t.armorClass & 7);
+    const isVulnerable = (p.armorHitMask & armorBit) !== 0;
+    const isLocked = Boolean(p.isGuided) && p.targetGroundSlot !== null && p.targetGroundSlot !== undefined && t.slot === p.targetGroundSlot;
+    candidates.push({ t, dist: Math.hypot(dx, dy), isLocked, isVulnerable });
+  }
+  if (candidates.length === 0) return;
 
+  candidates.sort((a, b) => {
+    if (a.isVulnerable !== b.isVulnerable) return a.isVulnerable ? -1 : 1;
+    if (a.isLocked !== b.isLocked) return a.isLocked ? -1 : 1;
+    return a.dist - b.dist;
+  });
+
+  const t = candidates[0].t;
+  {
     // Verified C64 sb.asm:$8E41-$8E5B: release altitude envelope checked at impact
     if (
       p.kind !== 'player_cannon' &&
@@ -1619,9 +1650,12 @@ function checkGroundImpact(
     for (const other of state.projectiles) {
       if (other.targetGroundSlot === t.slot) other.isGuided = false;
     }
-    const bitMask = maskBits[t.maskBitIndex] ?? 0x7f;
-    if (state.aliveMask[t.worldRow] && state.aliveMask[t.worldRow][t.worldCol] !== undefined) {
-      state.aliveMask[t.worldRow][t.worldCol] &= bitMask;
+    if (t.maskBitIndex >= 0 && t.maskBitIndex < maskBits.length) {
+      if (state.aliveMask[t.worldRow] && state.aliveMask[t.worldRow][t.worldCol] !== undefined) {
+        state.aliveMask[t.worldRow][t.worldCol] &= maskBits[t.maskBitIndex];
+      }
+    } else if (t.maskBitIndex >= maskBits.length) {
+      state.destroyedExtraPlacements.add(`${t.worldRow},${t.worldCol},${t.maskBitIndex}`);
     }
 
     // Authentic C64 linked SAM Radar / SAM Launcher coupling (sb.asm:$8EE6-$8F02):
@@ -1663,7 +1697,7 @@ function checkGroundImpact(
       state.hudMessage = `WARNING! FRIENDLY TARGET HIT (${t.name})!`;
       pushRadioLog(state, 'FRIENDLY HIT!');
       state.hudMessageTimer = 4.0;
-    } else if (t.slot === state.mission.primaryTargetSlot && !state.primaryDestroyed) {
+    } else if (!state.mission.isRecon && t.slot === state.mission.primaryTargetSlot && !state.primaryDestroyed) {
       // Verified ng.asm:$A17C: Primary target does NOT double-count into groundKills ($CF34)!
       state.primaryDestroyed = true;
       state.hudMessage = `PRIMARY TARGET DESTROYED: ${t.name}!${linkedNote} RTB NOW!`;

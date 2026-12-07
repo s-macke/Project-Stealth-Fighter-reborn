@@ -320,21 +320,20 @@ function drawHorizonAndSky(
   }
 }
 
-/** Draw a decoded 24x21 `lh` sprite centered on its actual active-pixel centroid using run-length rects. */
-function drawLhSprite(
+/** Draw a decoded 24x21 `lh` sprite at an exact top-left box coordinate (for stitched multi-sprite pairs). */
+function drawLhSpriteBox(
   ctx: CanvasRenderingContext2D,
   assets: GameAssets,
   spriteIdx: number,
-  centerX: number,
-  centerY: number,
+  topLeftX: number,
+  topLeftY: number,
   color: string,
   pixelScale: number
 ): void {
   const rows = assets.lhSprites.sprites[spriteIdx];
   if (!rows) return;
-  const [centX, centY] = assets.lhCentroids[spriteIdx] ?? [12, 10.5];
-  const ox = Math.round(centerX - centX * pixelScale);
-  const oy = Math.round(centerY - centY * pixelScale);
+  const ox = Math.round(topLeftX);
+  const oy = Math.round(topLeftY);
   ctx.fillStyle = color;
   for (let y = 0; y < 21; y++) {
     const bits = rows[y];
@@ -355,6 +354,28 @@ function drawLhSprite(
       }
     }
   }
+}
+
+/** Draw a decoded 24x21 `lh` sprite centered on its actual active-pixel centroid using run-length rects. */
+function drawLhSprite(
+  ctx: CanvasRenderingContext2D,
+  assets: GameAssets,
+  spriteIdx: number,
+  centerX: number,
+  centerY: number,
+  color: string,
+  pixelScale: number
+): void {
+  const [centX, centY] = assets.lhCentroids[spriteIdx] ?? [12, 10.5];
+  drawLhSpriteBox(
+    ctx,
+    assets,
+    spriteIdx,
+    centerX - centX * pixelScale,
+    centerY - centY * pixelScale,
+    color,
+    pixelScale
+  );
 }
 
 function drawWorldObject(
@@ -474,10 +495,15 @@ export function render3DViewport(
   ctx.clip();
 
   // Authentic C64 hit/crash/buffeting/rough-ground vertical viewport shake (`sb.asm:$8782-$87B3`)
+  // Clear viewport before translating so exposed top/bottom strips never smear stale pixels from prior frames!
   if (state.screenShakeTimer > 0) {
     const amp = state.screenShakeMag * scale * Math.min(1, state.screenShakeTimer * 2.5);
-    const dyShake = Math.sin(state.uiClockSec * 95) * amp;
-    ctx.translate(0, Math.round(dyShake));
+    const dyShake = Math.round(Math.sin(state.uiClockSec * 95) * amp);
+    if (dyShake !== 0) {
+      ctx.fillStyle = '#000000';
+      ctx.fillRect(0, 0, vw, vh);
+      ctx.translate(0, dyShake);
+    }
   }
 
   const region = state.mission.config.region;
@@ -611,8 +637,11 @@ export function render3DViewport(
       if (placements.length === 0) continue;
 
       let maskShift = aliveByte | 0x07; // reloaded per pass per sb.asm:$9645
-      for (const pl of placements) {
-        const isAlive = (maskShift & 0x80) !== 0;
+      for (let pIdx = 0; pIdx < placements.length; pIdx++) {
+        const pl = placements[pIdx];
+        const isAlive = pIdx < 5
+          ? (maskShift & 0x80) !== 0
+          : !state.destroyedExtraPlacements?.has(`${t.row},${t.col},${pIdx}`);
         maskShift = ((maskShift << 1) | 1) & 0xff; // exact `SEC; ROL $EB` ($A0A4)
 
         const odx = t.dx + pl.offset_xyz[0];
@@ -877,11 +906,12 @@ export function render3DViewport(
     const sz = Math.max(0.65, scale * Math.min(1.6, 950 / Math.max(220, fc.z)));
     if (fx.kind === 'explosion' && fc.z < 2400) {
       // Authentic C64 48x21 two-sprite stitched explosion: lh[33..39] left + lh[40..46] right (`sb.asm:$8964`)
+      // Use exact fixed 24x21 sprite-box offsets so the two halves stitch seamlessly without drifting or overlapping.
       const leftIdx = 33 + frame;
       const rightIdx = 40 + frame;
-      const halfSpan = 12 * sz;
-      drawLhSprite(ctx, assets, leftIdx, sp.sx - halfSpan * 0.5, sp.sy, col, sz);
-      drawLhSprite(ctx, assets, rightIdx, sp.sx + halfSpan * 0.5, sp.sy, col, sz);
+      const topY = sp.sy - 10.5 * sz;
+      drawLhSpriteBox(ctx, assets, leftIdx, sp.sx - 24 * sz, topY, col, sz);
+      drawLhSpriteBox(ctx, assets, rightIdx, sp.sx, topY, col, sz);
     } else {
       // Distant air explosions & flak/chaff/flare bursts: lh[47..53] (`sb.asm:$98CA`)
       drawLhSprite(ctx, assets, 47 + frame, sp.sx, sp.sy, col, sz);
@@ -893,11 +923,11 @@ export function render3DViewport(
     const pFrac = 1 - Math.min(1, state.launchPlumeTimer / 0.52);
     const pFrame = Math.min(9, Math.floor(pFrac * 10));
     const pCol = pFrame < 4 ? C64_PALETTE[7] : C64_PALETTE[8];
-    const px = vw * 0.5;
-    const pyTop = vh - 26 * scale;
-    const pyBot = vh - 9 * scale;
-    drawLhSprite(ctx, assets, 7 + pFrame, px, pyTop, pCol, scale * 0.95);
-    drawLhSprite(ctx, assets, 17 + pFrame, px, pyBot, pCol, scale * 0.95);
+    const plScale = scale * 0.95;
+    const leftX = vw * 0.5 - 12 * plScale;
+    const topY = vh - 42 * plScale;
+    drawLhSpriteBox(ctx, assets, 7 + pFrame, leftX, topY, pCol, plScale);
+    drawLhSpriteBox(ctx, assets, 17 + pFrame, leftX, topY + 21 * plScale, pCol, plScale);
   }
 
   // 6. Front-View F-19 HUD Overlay
@@ -995,7 +1025,7 @@ function drawBombingCcipAndCameraCue(
   cam: CameraBasis,
   scale: number
 ): void {
-  if (state.onGround) return;
+  if (state.onGround || state.weaponsSafe || state.selectedWeaponType === 'gun') return;
   const bay = state.bays[state.activeBay];
   if (!bay || bay.weaponId < 0 || bay.ammo <= 0) return;
   const wdef = assets.weapons[bay.weaponId];
@@ -1091,7 +1121,9 @@ function drawBombingCcipAndCameraCue(
           : onTarget
             ? 'CCIP: ON TARGET - DROP!'
             : 'CCIP: IN ENVELOPE';
-    drawHudShadowText(ctx, assets, ccipStatus, cx, 16 * scale, pipperColor, scale * 0.62, 'center');
+    if (state.weaponReleasedTimer <= 0) {
+      drawHudShadowText(ctx, assets, ccipStatus, cx, 16 * scale, pipperColor, scale * 0.62, 'center');
+    }
     return;
   }
 
@@ -1643,7 +1675,7 @@ function drawHudOverlay(
   const hudAirTargetId =
     state.lockedTargetKind === 'air' && state.lockedEnemyId !== null
       ? state.lockedEnemyId
-      : activeWdef?.category === 'air_to_air'
+      : !state.weaponsSafe && state.selectedWeaponType !== 'gun' && activeWdef?.category === 'air_to_air'
         ? airReleaseCue(state, activeWdef).targetId
         : null;
 

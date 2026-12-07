@@ -175,7 +175,9 @@ export interface FlightSimState {
   mountainTerrain: ReturnType<typeof buildMountainTerrain>;
   /** Mutable 32x32 copy of WORLD_ALIVE_MASK ($1200-$15FF) */
   aliveMask: number[][];
-  terrainMaskZones: TerrainMaskZone[];
+  /** Destroyed placements with maskBitIndex >= 5 (e.g., North Cape tile 22/19 SAMs), keyed as "row,col,index" */
+  destroyedExtraPlacements: Set<string>;
+  terrainMaskZones: (TerrainMaskZone | null)[];
 
   // Player aircraft kinematics (C64 PLAYER_Z scale: 6..4040, 1 unit = 10 ft)
   x: number;
@@ -328,17 +330,20 @@ export interface FlightSimState {
   endReason: string;
 }
 
-function parseTerrainMaskZones(stagingBlock: number[] | undefined): TerrainMaskZone[] {
+function parseTerrainMaskZones(stagingBlock: number[] | undefined): (TerrainMaskZone | null)[] {
   if (!stagingBlock || stagingBlock.length < 87) return [];
-  // Per in.asm:$3B80-$3C20, staging_block_87bytes holds up to 8 mask zone rects
-  const zones: TerrainMaskZone[] = [];
+  // Per in.asm:$3B80-$3C20 & m.asm:$3C5B-$3C80, staging_block_87bytes holds 8 indexed mask zone rects (0..7)
+  const zones: (TerrainMaskZone | null)[] = [];
   for (let i = 0; i < 8; i++) {
     const xMin = stagingBlock[47 + i] ?? 0;
     const xMax = stagingBlock[55 + i] ?? 0;
     const yMin = stagingBlock[63 + i] ?? 0;
     const yMax = stagingBlock[71 + i] ?? 0;
     const maxZHi = stagingBlock[79 + i] ?? 0;
-    if (xMin === 0 && xMax === 0 && yMin === 0 && yMax === 0) continue;
+    if (xMin === 0 && xMax === 0 && yMin === 0 && yMax === 0) {
+      zones.push(null);
+      continue;
+    }
     zones.push({ xHiMin: xMin, xHiMax: xMax, yHiMin: yMin, yHiMax: yMax, maxZHi });
   }
   return zones;
@@ -426,10 +431,15 @@ export function missionWaypoints(mission: GeneratedMission): FlightSimState['way
   return waypoints;
 }
 
-export function missionGroundTargets(assets: GameAssets, mission: GeneratedMission, zoneCount = 0): GroundTargetState[] {
+export function missionGroundTargets(
+  assets: GameAssets,
+  mission: GeneratedMission,
+  terrainMaskZones: (TerrainMaskZone | null)[] = []
+): GroundTargetState[] {
   const theater = assets.theaters[mission.config.region];
   const theaterCfg = assets.missionConfigs.theater_configs[mission.config.region];
   const siteTable = theaterCfg.sam_site_indices_31bytes ?? [];
+  const stagingBlock = theaterCfg.staging_block_87bytes ?? [];
   // Element zero is the count, then three aircraft and the ground entity IDs (slot + 4).
   const groundIds = siteTable.slice(4, 1 + siteTable[0]);
   const profile = assets.missions.defense_profiles[mission.config.region][mission.config.tension * 3 + mission.config.enemyQuality];
@@ -495,7 +505,14 @@ export function missionGroundTargets(assets: GameAssets, mission: GeneratedMissi
       samMaxRange,
       samMaxAlt,
       samIsIr,
-      maskZoneIdx: zoneCount > 0 ? t.slot % zoneCount : -1,
+      // Authentic C64 m.asm:$3C5B: $F0E6,X (stagingBlock[20 + groundIdx] for X=3..29); >=$80 means no mask zone
+      maskZoneIdx: (() => {
+        const gIdx = groundIds.indexOf(t.slot + 4);
+        if (gIdx < 0 || 20 + gIdx >= stagingBlock.length) return -1;
+        const zIdx = stagingBlock[20 + gIdx];
+        if (zIdx >= 0x80 || !terrainMaskZones[zIdx]) return -1;
+        return zIdx;
+      })(),
     };
   });
 
@@ -509,7 +526,7 @@ export function createInitialFlightState(
   const theaterCfg = assets.missionConfigs.theater_configs[mission.config.region];
   const aliveMask = theater.alive_mask.map((row) => [...row]);
   const terrainMaskZones = parseTerrainMaskZones(theaterCfg?.staging_block_87bytes);
-  const groundTargets = missionGroundTargets(assets, mission, terrainMaskZones.length);
+  const groundTargets = missionGroundTargets(assets, mission, terrainMaskZones);
 
   // Load 4 internal weapons bays from mission.bayWeapons (Fuel tanks stay in bay until transferred!)
   const bays = mission.bayWeapons.map((wid) => {
@@ -537,6 +554,7 @@ export function createInitialFlightState(
     theater,
     mountainTerrain: buildMountainTerrain(theater, assets.worldObjectByAddr[theater.region_id]),
     aliveMask,
+    destroyedExtraPlacements: new Set<string>(),
     terrainMaskZones,
 
     x: mission.takeoffX,

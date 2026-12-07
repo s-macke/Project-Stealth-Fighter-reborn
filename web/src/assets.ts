@@ -168,19 +168,22 @@ export interface EnemyAircraftStat {
   id: number;
   label_hint: string;
   raw_6bytes?: number[];
-  is_fighter_flag: boolean;
-  speed_class: number;
-  agility_class: number;
-  perf_bytes: number[];
+  radar_range_bucket: number;
+  aam_range_bucket: number;
+  patrol_throttle: number;
+  corner_throttle: number;
+  burner_throttle: number;
+  ir_split_bucket: number;
 }
 
 export interface SamStat {
   id: number;
-  radar_type: number;
-  max_range: number;
-  min_alt_or_ceiling: number;
-  missile_speed_or_power: number;
-  guidance_flags: number;
+  raw_5bytes?: number[];
+  speed: number;
+  agility: number;
+  flight_ticks: number;
+  homing_flags: number;
+  max_alt: number;
 }
 
 export interface EnemiesFile {

@@ -7,6 +7,7 @@ interface Slope {
   b: Vertex;
   c: Vertex;
   aliveBit: number;
+  placementIndex: number;
   structure?: string;
 }
 
@@ -28,7 +29,7 @@ export function buildMountainTerrain(theater: TheaterData, models: Map<string, W
         // The original renderer reloads its alive bits for each placement pass.
         const aliveBit = index < 5 ? 0x80 >> index : 0;
         for (const [a, b, c] of model.mountain_faces ?? []) {
-          slopes.push({ a: vertices[a], b: vertices[b], c: vertices[c], aliveBit });
+          slopes.push({ a: vertices[a], b: vertices[b], c: vertices[c], aliveBit, placementIndex: index });
         }
         for (const [left, bottom, right, top, z] of model.obstacle_roofs ?? []) {
           const a: Vertex = [left + dx, bottom + dy, z + dz];
@@ -37,7 +38,10 @@ export function buildMountainTerrain(theater: TheaterData, models: Map<string, W
           const d: Vertex = [left + dx, top + dy, z + dz];
           const structure = model.target_index ? model.name.toUpperCase() : 'STRUCTURE';
           reach = Math.max(reach, Math.abs(a[0]), Math.abs(a[1]), Math.abs(c[0]), Math.abs(c[1]));
-          slopes.push({ a, b, c, aliveBit, structure }, { a, b: c, c: d, aliveBit, structure });
+          slopes.push(
+            { a, b, c, aliveBit, placementIndex: index, structure },
+            { a, b: c, c: d, aliveBit, placementIndex: index, structure }
+          );
         }
       });
     }
@@ -103,6 +107,12 @@ export function pointMountainContact(
       for (const slope of terrain.tiles[tileId]) {
         if (slope.structure && !includeStructures) continue;
         if (slope.aliveBit && !(alive & slope.aliveBit)) continue;
+        if (
+          slope.placementIndex >= 5 &&
+          state.destroyedExtraPlacements?.has(`${row & 31},${col & 31},${slope.placementIndex}`)
+        ) {
+          continue;
+        }
         const hit = slopeContact(slope, x - col * 2048, y - row * 2048, z, dx, dy, dz, floor);
         if (hit && (!first || hit.time < first.time || (hit.time === first.time && hit.height > first.height))) {
           first = { ...hit, structure: slope.structure };

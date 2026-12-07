@@ -70,7 +70,11 @@ export class DebriefScreen {
   }
 
   private rankedPilotName(): string {
-    const abbr = RANK_ABBR[this.pilot.rank] ?? '2nd Lt.';
+    // Authentic C64 ng.asm:$A591-$A598: narrative & promotion citation refer to the pilot's pre-promotion rank
+    const displayRank = this.evalResult.promoted
+      ? Math.max(0, this.evalResult.newRank - 1)
+      : this.pilot.rank;
+    const abbr = RANK_ABBR[displayRank] ?? '2nd Lt.';
     return `${abbr} ${this.pilot.callsign}`;
   }
 
@@ -83,8 +87,8 @@ export class DebriefScreen {
     const sentences: string[] = [];
 
     if (this.mission.config.region === 0 && r.pilotStatus !== 0) {
-      const prefix = p.training_real_prefix ?? 'If this had been a REAL mission, ';
-      sentences.push(`${prefix}${name} ${p.training_would_be_dead} ${ok ? p.mission_success : p.mission_failed}`);
+      const prefix = (p.training_real_prefix ?? 'If this had been a REAL mission,').trimEnd();
+      sentences.push(`${prefix} ${name} ${p.training_would_be_dead} ${ok ? p.mission_success : p.mission_failed}`);
     } else if (r.pilotStatus !== 0) {
       sentences.push(`${name} ${ok ? p.kia_success : p.kia_failed}`);
     } else if (r.outcomeCode === 3) {
@@ -115,12 +119,12 @@ export class DebriefScreen {
           sentences.push(`${extraGround} ${p.ground_cold_multi}`);
         }
       } else {
-        const warPre = p.ground_war_prefix ?? 'USAF command appreciated the effort put forth to hit the ';
+        const warPre = (p.ground_war_prefix ?? 'USAF command appreciated the effort put forth to hit the').trimEnd();
         const warSuf =
           extraGround === 1
-            ? p.ground_war_one_suffix ?? 'additional ground target.'
-            : `${extraGround}${p.ground_war_multi_suffix ?? ' additional ground targets.'}`;
-        sentences.push(`${warPre}${warSuf}`);
+            ? (p.ground_war_one_suffix ?? 'additional ground target.').trimStart()
+            : `${extraGround} ${(p.ground_war_multi_suffix ?? 'additional ground targets.').trimStart()}`;
+        sentences.push(`${warPre} ${warSuf}`);
       }
     }
 
